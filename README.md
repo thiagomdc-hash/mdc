@@ -73,7 +73,9 @@ Máquina de estados: `idle → start → working ⇄ (pause/resume) paused → s
 
 Autenticação (qualquer uma serve):
 
-- **Navegador/PWA:** `POST /api/login {"pin": "..."}` → cookie de sessão HttpOnly assinado.
+- **Navegador/PWA:** login com Google (`GET /api/auth/google/login`) ou `POST /api/login {"pin": "..."}` →
+  cookie de sessão HttpOnly assinado. `GET /api/auth/config` (público) informa quais métodos estão ativos
+  e `GET /api/me` mostra quem está conectado.
 - **Widgets/scripts:** `Authorization: Bearer <API_TOKEN>`, `X-API-Key: <API_TOKEN>` ou `?token=<API_TOKEN>`.
 - **Somente leitura:** `STATUS_TOKEN` (opcional) só vale em `GET /api/status`. Use esse no KWGT.
 
@@ -159,6 +161,36 @@ docker compose logs -f
 
 O Caddy emite e renova o certificado Let's Encrypt sozinho. Depois é só abrir `https://SEU_DOMINIO`.
 
+### 3.4 Login com Google (opcional)
+
+O login usa OpenID Connect com PKCE e não precisa de bibliotecas extras. Só entram as contas
+listadas em `ALLOWED_EMAILS`.
+
+1. Acesse o [Google Cloud Console](https://console.cloud.google.com/) e crie um projeto (ex.: "Ponto").
+2. **APIs e serviços → Tela de consentimento OAuth** (ou *Google Auth Platform*):
+   - tipo de usuário **Externo**; nome do app "Ponto"; e-mail de suporte;
+   - escopos: nenhum além dos padrão (`openid`, `email`). Como são escopos básicos, não é
+     preciso passar por verificação do Google;
+   - em **Público-alvo / Usuários de teste**, adicione o(s) seu(s) e-mail(s). Para uso pessoal, o app
+     pode ficar em modo *Teste* para sempre.
+3. **Credenciais (ou Clientes) → Criar ID do cliente OAuth** → tipo **Aplicativo da Web**:
+   - **URIs de redirecionamento autorizados:** `https://SEU_DOMINIO/api/auth/google/callback`.
+     O Google exige HTTPS. A única exceção é `http://localhost`, útil em desenvolvimento.
+4. Copie o *ID do cliente* e a *chave secreta* para o `.env`:
+   ```env
+   GOOGLE_CLIENT_ID=1234567890-abc.apps.googleusercontent.com
+   GOOGLE_CLIENT_SECRET=GOCSPX-...
+   ALLOWED_EMAILS=voce@gmail.com
+   PUBLIC_URL=https://SEU_DOMINIO
+   APP_PIN=            # vazio = só Google; preenchido = Google + PIN como reserva
+   ```
+5. `docker compose --profile https up -d` e o botão **Fazer login com o Google** aparece na
+   tela de entrada.
+
+Se você tirar um e-mail de `ALLOWED_EMAILS` e reiniciar, as sessões abertas por essa conta
+caem na hora. Para derrubar *todas* as sessões, troque o `SECRET_KEY`. Os widgets não são
+afetados: eles continuam usando o `API_TOKEN`.
+
 > **Teste rápido sem domínio:** troque a porta do serviço `ponto` para `"8000:8000"`, defina
 > `COOKIE_SECURE=false` e rode `docker compose up -d`. Abra a porta 8000 na Security List e no
 > iptables e acesse `http://IP:8000`. Tudo funciona, menos instalação do PWA e service worker.
@@ -166,7 +198,7 @@ O Caddy emite e renova o certificado Let's Encrypt sozinho. Depois é só abrir 
 > **Docker Hub com limite de downloads?** Use um espelho da mesma imagem oficial:
 > `docker compose build --build-arg PYTHON_IMAGE=mirror.gcr.io/library/python:3.12-slim`.
 
-### 3.4 Operação
+### 3.5 Operação
 
 ```bash
 # atualizar
@@ -260,8 +292,12 @@ DB_PATH=./data/ponto.db APP_PIN=1234 API_TOKEN=dev uvicorn app.main:app --reload
 
 ## Segurança
 
-- O PIN abre um cookie `HttpOnly`, `SameSite=Strict`, assinado com HMAC e com validade
-  configurável. Após 8 erros em 15 min, o IP fica bloqueado temporariamente.
+- O login (Google ou PIN) abre um cookie `HttpOnly`, `SameSite=Strict`, assinado com HMAC e com
+  validade configurável. A permissão é conferida de novo a cada requisição. No PIN, após 8 erros
+  em 15 min, o IP fica bloqueado temporariamente.
+- O login com Google valida `state`, `nonce`, PKCE (S256), emissor, audiência, expiração,
+  e-mail verificado e a lista `ALLOWED_EMAILS`. O `id_token` vem direto do endpoint de token do
+  Google por TLS.
 - Tokens são comparados em tempo constante. Respostas da API saem com `Cache-Control: no-store`
   e o service worker nunca guarda `/api/*` em cache.
 - O container roda como usuário sem privilégios (uid 1000) e o app só fica exposto em

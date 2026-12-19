@@ -7,6 +7,7 @@ rodar com poucos MB de RAM numa VPS Always Free (ARM64 ou AMD64).
 from __future__ import annotations
 
 import asyncio
+import base64
 import csv
 import hashlib
 import hmac
@@ -18,6 +19,8 @@ import secrets
 import sqlite3
 import tempfile
 import time
+import urllib.error
+import urllib.parse
 import urllib.request
 from contextlib import asynccontextmanager, contextmanager
 from datetime import date, datetime, timedelta
@@ -26,7 +29,7 @@ from typing import Any, Iterator, Literal, Optional
 from zoneinfo import ZoneInfo
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
-from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 from starlette.background import BackgroundTask
@@ -46,6 +49,16 @@ SESSION_DAYS = int(os.getenv("SESSION_DAYS", "90"))
 ALERT_INTERVAL = int(os.getenv("ALERT_CHECK_SECONDS", "60"))
 STATIC_DIR = Path(__file__).parent / "static"
 COOKIE_NAME = "ponto_session"
+
+# Login com Google (OpenID Connect). Fica ativo quando as três variáveis abaixo existem.
+GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "").strip()
+GOOGLE_CLIENT_SECRET = os.getenv("GOOGLE_CLIENT_SECRET", "").strip()
+ALLOWED_EMAILS = {e.strip().lower() for e in os.getenv("ALLOWED_EMAILS", "").split(",") if e.strip()}
+PUBLIC_URL = os.getenv("PUBLIC_URL", "").strip().rstrip("/")
+GOOGLE_ENABLED = bool(GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET and ALLOWED_EMAILS)
+GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
+GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
+OAUTH_COOKIE = "ponto_oauth"
 
 log = logging.getLogger("ponto")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -399,7 +412,7 @@ def apply_action(conn: sqlite3.Connection, action: str, source: str, note: Optio
 
 
 # ---------------------------------------------------------------------------
-# Autenticação: PIN -> cookie assinado (PWA) | Bearer/API key/?token= (widgets)
+# Autenticação: PIN ou Google -> cookie assinado (PWA) | Bearer/API key/?token= (widgets)
 # ---------------------------------------------------------------------------
 _failed_logins: dict[str, list[float]] = {}
 
@@ -408,21 +421,44 @@ def _sign(payload: str) -> str:
     return hmac.new(SECRET_KEY.encode(), payload.encode(), hashlib.sha256).hexdigest()
 
 
-def make_session_cookie() -> str:
+def _b64e(raw: bytes) -> str:
+    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
+
+
+def _b64d(text: str) -> bytes:
+    return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
+
+
+def make_session_cookie(subject: str) -> str:
+    """Cookie `exp.nonce.sujeito.assinatura`. Sujeito: 'pin' ou 'google:email'."""
     exp = str(int(time.time()) + SESSION_DAYS * 86400)
-    nonce = secrets.token_hex(8)
-    payload = f"{exp}.{nonce}"
+    payload = f"{exp}.{secrets.token_hex(8)}.{_b64e(subject.encode())}"
     return f"{payload}.{_sign(payload)}"
 
 
-def valid_session_cookie(value: str) -> bool:
+def session_subject(value: Optional[str]) -> Optional[str]:
+    """Devolve o sujeito de um cookie válido e ainda autorizado, ou None."""
     try:
-        exp, nonce, sig = value.split(".")
-    except ValueError:
-        return False
-    if not hmac.compare_digest(sig, _sign(f"{exp}.{nonce}")):
-        return False
-    return int(exp) > time.time()
+        exp, nonce, subj, sig = (value or "").split(".")
+        if not hmac.compare_digest(sig, _sign(f"{exp}.{nonce}.{subj}")) or int(exp) <= time.time():
+            return None
+        subject = _b64d(subj).decode()
+    except (ValueError, UnicodeDecodeError):
+        return None
+    # Revalida a cada requisição: tirar o e-mail de ALLOWED_EMAILS (ou desativar o PIN)
+    # derruba as sessões abertas por esse meio.
+    if subject == "pin":
+        return subject if APP_PIN else None
+    if subject.startswith("google:"):
+        return subject if GOOGLE_ENABLED and subject[7:] in ALLOWED_EMAILS else None
+    return None
+
+
+def set_session(response: Response, subject: str) -> None:
+    response.set_cookie(
+        COOKIE_NAME, make_session_cookie(subject), max_age=SESSION_DAYS * 86400, httponly=True,
+        samesite="strict", secure=COOKIE_SECURE, path="/",
+    )
 
 
 def _token_ok(token: Optional[str]) -> bool:
@@ -435,8 +471,7 @@ def require_auth(request: Request) -> str:
         return "api"
     if _token_ok(request.headers.get("x-api-key")) or _token_ok(request.query_params.get("token")):
         return "api"
-    cookie = request.cookies.get(COOKIE_NAME)
-    if cookie and valid_session_cookie(cookie):
+    if session_subject(request.cookies.get(COOKIE_NAME)):
         return "web"
     raise HTTPException(401, "Não autenticado", headers={"WWW-Authenticate": "Bearer"})
 
@@ -505,8 +540,10 @@ async def alert_loop() -> None:
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     init_db()
-    if not APP_PIN:
-        log.warning("APP_PIN não definido: o login pelo navegador ficará indisponível.")
+    if (GOOGLE_CLIENT_ID or GOOGLE_CLIENT_SECRET) and not GOOGLE_ENABLED:
+        log.warning("Login com Google desativado: defina GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET e ALLOWED_EMAILS.")
+    if not APP_PIN and not GOOGLE_ENABLED:
+        log.warning("Nem APP_PIN nem login com Google configurados: o login pelo navegador ficará indisponível.")
     if not API_TOKEN:
         log.warning("API_TOKEN não definido: os endpoints de widget ficarão indisponíveis.")
     task = asyncio.create_task(alert_loop()) if ALERT_INTERVAL > 0 else None
@@ -613,10 +650,7 @@ def login(body: LoginIn, request: Request, response: Response):
         time.sleep(0.6)
         raise HTTPException(401, "PIN incorreto")
     _failed_logins.pop(ip, None)
-    response.set_cookie(
-        COOKIE_NAME, make_session_cookie(), max_age=SESSION_DAYS * 86400, httponly=True,
-        samesite="strict", secure=COOKIE_SECURE, path="/",
-    )
+    set_session(response, "pin")
     return {"ok": True}
 
 
@@ -624,6 +658,107 @@ def login(body: LoginIn, request: Request, response: Response):
 def logout(response: Response):
     response.delete_cookie(COOKIE_NAME, path="/")
     return {"ok": True}
+
+
+@app.get("/api/auth/config")
+def auth_config():
+    """Público: diz à tela de login quais métodos mostrar."""
+    return {"pin": bool(APP_PIN), "google": GOOGLE_ENABLED}
+
+
+@app.get("/api/me")
+def me(request: Request, who: str = Depends(require_auth)):
+    subject = session_subject(request.cookies.get(COOKIE_NAME)) if who == "web" else None
+    if subject and subject.startswith("google:"):
+        return {"via": "google", "email": subject[7:]}
+    return {"via": subject or who, "email": None}
+
+
+def _redirect_uri(request: Request) -> str:
+    base = PUBLIC_URL or str(request.base_url).rstrip("/")
+    return f"{base}/api/auth/google/callback"
+
+
+def _login_error(code: str) -> RedirectResponse:
+    resp = RedirectResponse(f"/?auth_error={code}", status_code=303)
+    resp.delete_cookie(OAUTH_COOKIE, path="/api/auth/google")
+    return resp
+
+
+def google_exchange_code(code: str, verifier: str, redirect_uri: str) -> dict:
+    """Troca o código pelo id_token direto com o Google (via TLS) e devolve as claims.
+
+    Como o id_token chega diretamente do endpoint de token do Google, o OpenID Connect
+    (Core §3.1.3.7) permite validar só as claims, sem checar a assinatura.
+    """
+    data = urllib.parse.urlencode({
+        "code": code, "client_id": GOOGLE_CLIENT_ID, "client_secret": GOOGLE_CLIENT_SECRET,
+        "redirect_uri": redirect_uri, "grant_type": "authorization_code", "code_verifier": verifier,
+    }).encode()
+    req = urllib.request.Request(GOOGLE_TOKEN_URL, data=data,
+                                 headers={"Content-Type": "application/x-www-form-urlencoded"})
+    with urllib.request.urlopen(req, timeout=10) as r:
+        token = json.load(r)
+    return json.loads(_b64d(token["id_token"].split(".")[1]))
+
+
+@app.get("/api/auth/google/login", include_in_schema=False)
+def google_login(request: Request):
+    if not GOOGLE_ENABLED:
+        return _login_error("config")
+    state, nonce, verifier = secrets.token_urlsafe(24), secrets.token_urlsafe(24), secrets.token_urlsafe(48)
+    challenge = _b64e(hashlib.sha256(verifier.encode()).digest())
+    params = {
+        "client_id": GOOGLE_CLIENT_ID, "redirect_uri": _redirect_uri(request), "response_type": "code",
+        "scope": "openid email", "state": state, "nonce": nonce, "prompt": "select_account",
+        "code_challenge": challenge, "code_challenge_method": "S256",
+    }
+    if len(ALLOWED_EMAILS) == 1:
+        params["login_hint"] = next(iter(ALLOWED_EMAILS))
+    resp = RedirectResponse(f"{GOOGLE_AUTH_URL}?{urllib.parse.urlencode(params)}", status_code=302)
+    payload = f"{state}.{nonce}.{verifier}.{int(time.time()) + 600}"
+    # SameSite=Lax: o cookie precisa voltar no redirecionamento vindo do Google
+    resp.set_cookie(OAUTH_COOKIE, f"{payload}.{_sign(payload)}", max_age=600, httponly=True,
+                    samesite="lax", secure=COOKIE_SECURE, path="/api/auth/google")
+    return resp
+
+
+@app.get("/api/auth/google/callback", include_in_schema=False)
+def google_callback(request: Request, code: Optional[str] = None, state: Optional[str] = None,
+                    error: Optional[str] = None):
+    if not GOOGLE_ENABLED:
+        return _login_error("config")
+    if error:
+        return _login_error("denied")
+    try:
+        c_state, c_nonce, verifier, exp, sig = request.cookies.get(OAUTH_COOKIE, "").split(".")
+    except ValueError:
+        return _login_error("state")
+    if (not hmac.compare_digest(sig, _sign(f"{c_state}.{c_nonce}.{verifier}.{exp}"))
+            or int(exp) < time.time() or not state or not hmac.compare_digest(state, c_state) or not code):
+        return _login_error("state")
+    try:
+        claims = google_exchange_code(code, verifier, _redirect_uri(request))
+    except (urllib.error.URLError, KeyError, ValueError, IndexError) as exc:
+        log.warning("falha na troca do código OAuth: %s", exc)
+        return _login_error("token")
+    email = str(claims.get("email", "")).lower()
+    valid = (
+        claims.get("iss") in ("accounts.google.com", "https://accounts.google.com")
+        and claims.get("aud") == GOOGLE_CLIENT_ID
+        and int(claims.get("exp", 0)) > time.time()
+        and claims.get("nonce") == c_nonce
+    )
+    if not valid:
+        return _login_error("token")
+    if not claims.get("email_verified") or email not in ALLOWED_EMAILS:
+        log.warning("login Google recusado para %s", email or "?")
+        return _login_error("email")
+    log.info("login Google: %s", email)
+    resp = RedirectResponse("/", status_code=303)
+    resp.delete_cookie(OAUTH_COOKIE, path="/api/auth/google")
+    set_session(resp, f"google:{email}")
+    return resp
 
 
 @app.get("/api/health")

@@ -407,6 +407,11 @@ textarea.input { height: auto; padding: 10px 11px; resize: vertical; min-height:
 .login h1 { font-size: 24px; letter-spacing: -0.02em; margin: 0 0 4px; }
 .login p { color: var(--muted); margin: 0 0 24px; }
 .pin { width: 100%; height: 56px; text-align: center; font-size: 26px; letter-spacing: .5em; border-radius: 16px; margin-bottom: 12px; }
+.btn.google { height: 50px; gap: 12px; text-decoration: none; background: #fff; color: #1f1f1f; border: 1px solid #dadce0; font-weight: 600; position: relative; }
+@media (prefers-color-scheme: dark) { .btn.google { background: #131314; color: #e3e3e3; border-color: #8e918f; } }
+.btn.google.busy { opacity: .7; pointer-events: none; }
+.divider { display: flex; align-items: center; gap: 12px; margin: 18px 0; color: var(--muted); font-size: 12.5px; }
+.divider::before, .divider::after { content: ""; flex: 1; height: 1px; background: var(--border-strong); }
 .shake { animation: shake .4s; }
 @keyframes shake { 20%, 60% { transform: translateX(-8px); } 40%, 80% { transform: translateX(8px); } }
 

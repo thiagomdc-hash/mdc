@@ -12,6 +12,10 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setenv("APP_PIN", "1234")
     monkeypatch.setenv("API_TOKEN", "tok")
     monkeypatch.setenv("STATUS_TOKEN", "ro")
+    monkeypatch.setenv("GOOGLE_CLIENT_ID", "cid.apps.googleusercontent.com")
+    monkeypatch.setenv("GOOGLE_CLIENT_SECRET", "secret")
+    monkeypatch.setenv("ALLOWED_EMAILS", "Eu@Example.com, outro@example.com")
+    monkeypatch.setenv("PUBLIC_URL", "https://ponto.test")
     monkeypatch.setenv("ALERT_CHECK_SECONDS", "0")
     import app.main as m
     m = importlib.reload(m)
@@ -141,3 +145,59 @@ def test_plain_and_status_token(client):
     anon = {"Authorization": ""}
     assert client.get("/api/status?token=ro", headers=anon).status_code == 200
     assert client.post("/api/action/pause?token=ro", headers=anon).status_code == 401
+
+
+def _google_flow(client, claims_override=None, tamper_state=False):
+    import time, urllib.parse
+    m = client.m
+    c = TestClient(m.app, follow_redirects=False)
+    r = c.get("/api/auth/google/login")
+    assert r.status_code == 302
+    q = urllib.parse.parse_qs(urllib.parse.urlparse(r.headers["location"]).query)
+    assert q["redirect_uri"] == ["https://ponto.test/api/auth/google/callback"]
+    assert q["code_challenge_method"] == ["S256"] and "nonce" in q
+    claims = {"iss": "https://accounts.google.com", "aud": m.GOOGLE_CLIENT_ID, "exp": time.time() + 300,
+              "nonce": q["nonce"][0], "email": "eu@example.com", "email_verified": True}
+    claims.update(claims_override or {})
+    seen = {}
+
+    def fake_exchange(code, verifier, redirect_uri):
+        seen["verifier"] = verifier
+        return claims
+
+    m.google_exchange_code = fake_exchange
+    state = "x" if tamper_state else q["state"][0]
+    return c, c.get(f"/api/auth/google/callback?code=abc&state={state}"), seen
+
+
+def test_auth_config(client):
+    assert client.get("/api/auth/config").json() == {"pin": True, "google": True}
+
+
+def test_google_login_ok(client):
+    c, r, seen = _google_flow(client)
+    assert r.status_code == 303 and r.headers["location"] == "/"
+    assert seen["verifier"]
+    assert c.get("/api/status").status_code == 200
+    assert c.get("/api/me").json() == {"via": "google", "email": "eu@example.com"}
+
+
+def test_google_login_rejections(client):
+    _, r, _ = _google_flow(client, {"email": "intruso@example.com"})
+    assert r.headers["location"] == "/?auth_error=email"
+    _, r, _ = _google_flow(client, {"email_verified": False})
+    assert r.headers["location"] == "/?auth_error=email"
+    _, r, _ = _google_flow(client, {"aud": "outro-app"})
+    assert r.headers["location"] == "/?auth_error=token"
+    _, r, _ = _google_flow(client, {"nonce": "errado"})
+    assert r.headers["location"] == "/?auth_error=token"
+    c, r, _ = _google_flow(client, tamper_state=True)
+    assert r.headers["location"] == "/?auth_error=state"
+    assert c.get("/api/status").status_code == 401
+
+
+def test_google_session_revoked_when_email_removed(client):
+    c, r, _ = _google_flow(client)
+    assert c.get("/api/status").status_code == 200
+    client.m.ALLOWED_EMAILS.discard("eu@example.com")
+    assert c.get("/api/status").status_code == 401

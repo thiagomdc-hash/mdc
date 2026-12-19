@@ -49,7 +49,9 @@ const ST_LABEL = { idle: "Não iniciado", working: "Trabalhando", paused: "Em pa
 const S = {
   day: null, fetchedAt: 0, settings: null, ticker: null, poller: null, busy: false,
   rep: { mode: "week", anchor: new Date(), tag: "" },
-  pendingAction: new URLSearchParams(location.search).get("action"),
+  pendingAction: new URLSearchParams(location.search).get("action") || sessionStorage.getItem("ponto-action"),
+  authError: new URLSearchParams(location.search).get("auth_error"),
+  authCfg: null,
 };
 
 // ---------------------------------------------------------------- api
@@ -100,17 +102,40 @@ function sheet(html, onMount) {
 }
 
 // ---------------------------------------------------------------- login
-function renderLogin() {
+const AUTH_ERRORS = {
+  email: "Esta conta Google não tem acesso a este Ponto.",
+  denied: "Login com Google cancelado.",
+  state: "A sessão de login expirou. Tente de novo.",
+  token: "Não foi possível validar o login com o Google.",
+  config: "Login com Google não está configurado no servidor.",
+};
+const GOOGLE_G = '<svg viewBox="0 0 48 48" width="18" height="18" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>';
+
+async function renderLogin() {
   stopTimers();
+  if (!S.authCfg) S.authCfg = await fetch("/api/auth/config").then((r) => r.json()).catch(() => ({ pin: true, google: false }));
+  const { pin, google } = S.authCfg;
+  const sub = google && pin ? "Entre com sua conta Google ou com o PIN" : google ? "Entre com sua conta Google" : pin ? "Digite seu PIN para continuar" : "Nenhum método de login configurado no servidor.";
   $("#root").innerHTML = `
-    <div class="login"><form class="box" id="login-form">
+    <div class="login"><div class="box view">
       <img class="logo" src="/icons/icon.svg" alt="">
-      <h1>Ponto</h1><p>Digite seu PIN para continuar</p>
-      <input class="input pin" id="pin" type="password" inputmode="numeric" autocomplete="current-password" autofocus aria-label="PIN">
-      <button class="btn primary block" type="submit">Entrar</button>
-    </form></div>`;
+      <h1>Ponto</h1><p>${sub}</p>
+      ${S.authError ? `<div class="alert" role="alert" style="text-align:left;margin:0 0 16px">${I.alert}<span>${esc(AUTH_ERRORS[S.authError] || "Falha no login.")}</span></div>` : ""}
+      ${google ? `<a class="btn block google" id="google-btn" href="/api/auth/google/login">${GOOGLE_G}<span>Fazer login com o Google</span></a>` : ""}
+      ${google && pin ? `<div class="divider"><span>ou</span></div>` : ""}
+      ${pin ? `<form id="login-form">
+        <input class="input pin" id="pin" type="password" inputmode="numeric" autocomplete="current-password" aria-label="PIN" ${google ? 'placeholder="PIN"' : "autofocus"}>
+        <button class="btn ${google ? "" : "primary"} block" type="submit">Entrar com PIN</button>
+      </form>` : ""}
+    </div></div>`;
+  S.authError = null;
+  $("#google-btn")?.addEventListener("click", (e) => {
+    if (S.pendingAction) sessionStorage.setItem("ponto-action", S.pendingAction);
+    e.currentTarget.classList.add("busy");
+  });
   const f = $("#login-form");
-  setTimeout(() => $("#pin").focus(), 50);
+  if (!f) return;
+  if (!google) setTimeout(() => $("#pin").focus(), 50);
   f.addEventListener("submit", async (e) => {
     e.preventDefault();
     try {
@@ -685,7 +710,7 @@ async function renderSettings() {
     </div></section>
 
     <div class="section-head"><span class="section-title">Sessão</span><span class="link">Fuso: ${esc(st.timezone)}</span></div>
-    <section class="card group"><div class="field"><div class="fl">Sair deste dispositivo</div><button class="btn danger" id="logout">Sair</button></div></section>
+    <section class="card group"><div class="field"><div><div class="fl">Sair deste dispositivo</div><div class="hint" id="me"></div></div><button class="btn danger" id="logout">Sair</button></div></section>
   `, "settings");
 
   const save = async (patch, msg = "Salvo") => {
@@ -719,6 +744,7 @@ async function renderSettings() {
   };
   $$("[data-hdel]").forEach((b) => b.onclick = async () => { try { await api(`/api/holidays/${b.dataset.hdel}`, { method: "DELETE" }); renderSettings(); } catch (e) { fail(e); } });
   $("#exp-csv").onclick = () => { const m = $("#exp-month").value; if (m) location.href = `/api/export/csv?month=${m}`; };
+  api("/api/me").then((m) => { $("#me").textContent = m.via === "google" ? `Conectado como ${m.email}` : m.via === "pin" ? "Conectado com PIN" : ""; }).catch(() => {});
   $("#logout").onclick = async () => { await api("/api/logout", { method: "POST" }).catch(() => {}); renderLogin(); };
 }
 
@@ -736,7 +762,7 @@ async function route() {
     await loadToday();
     renderHome();
     if (S.pendingAction) {
-      const a = S.pendingAction; S.pendingAction = null;
+      const a = S.pendingAction; S.pendingAction = null; sessionStorage.removeItem("ponto-action");
       history.replaceState(null, "", "/" + location.hash);
       if (a === "stop") askStop();
       else if (a === "play" || a === "pause") doAction(a, a === "pause" ? $("#b-pause") : $("#b-play"));
@@ -744,6 +770,7 @@ async function route() {
   } catch (e) { fail(e); }
 }
 
+if (S.authError) history.replaceState(null, "", "/" + location.hash);
 window.addEventListener("hashchange", route);
 document.addEventListener("visibilitychange", () => { if (!document.hidden && $("#timer")) refreshHome(true); });
 let resizeT; window.addEventListener("resize", () => { clearTimeout(resizeT); resizeT = setTimeout(() => $("#chart") && renderReports(), 250); });
