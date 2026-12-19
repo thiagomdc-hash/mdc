@@ -120,6 +120,53 @@ Modificadores das ações e do status: `?plain=1` devolve só uma linha de texto
 `VM.Standard.E2.1.Micro` (AMD64, 1 GB) também roda bem. A imagem é a mesma nas duas
 arquiteturas: o `docker build` na própria VM gera a versão certa.
 
+### 3.0 Caminho rápido: instalação automática pelo console (recomendado)
+
+O script [`deploy/oracle-cloud-init.sh`](deploy/oracle-cloud-init.sh) faz sozinho tudo o que as
+seções 3.1 a 3.3 descrevem: swap, Docker, firewall da VM, clone do código, `.env` com segredos
+aleatórios, HTTPS e backup diário. Sem domínio próprio, ele usa `<ip-com-traços>.sslip.io`,
+um nome gratuito que aponta para o IP da VM e já recebe certificado HTTPS.
+
+No [console da Oracle](https://cloud.oracle.com/?region=sa-saopaulo-1), região **Brazil East (São Paulo)**:
+
+1. **Menu ☰ → Compute → Instances → Create instance.**
+2. **Image and shape:**
+   - *Change image* → **Canonical Ubuntu 24.04**;
+   - *Change shape* → **Ampere → VM.Standard.A1.Flex**, 1 OCPU e 6 GB (*Always Free eligible*).
+     Se aparecer *Out of capacity*, tente de novo mais tarde ou use **VM.Standard.E2.1.Micro** (AMD).
+3. **Networking:** *Create new virtual cloud network* + *public subnet*, com
+   **Assign a public IPv4 address** marcado.
+4. **Add SSH keys:** *Generate a key pair for me* → **baixe a chave privada** (é a única chance).
+5. **Show advanced options → Management → Paste cloud-init script:** cole o conteúdo de
+   `deploy/oracle-cloud-init.sh`, trocando antes o `APP_PIN` no topo (e o `DOMAIN`/Google, se for usar).
+6. **Create.** Anote o *Public IP address* da instância.
+7. **Abra as portas na rede da Oracle:** na página da instância → *Subnet* → *Security Lists* →
+   *Default Security List* → **Add Ingress Rules**:
+   - Source CIDR `0.0.0.0/0`, IP Protocol **TCP**, Destination Port Range **80,443**;
+   - (opcional) mais uma regra **UDP** porta **443**, para HTTP/3.
+8. Espere uns **5–10 minutos** (o build roda na própria VM) e abra
+   `https://SEU-IP-COM-TRACOS.sslip.io`. Por exemplo, o IP `150.230.10.20` vira
+   `https://150-230-10-20.sslip.io`.
+
+Para ver o andamento ou os segredos (`API_TOKEN` dos widgets, `STATUS_TOKEN` do KWGT):
+
+```bash
+ssh -i chave-baixada.key ubuntu@SEU_IP
+sudo tail -f /var/log/ponto-install.log   # andamento da instalação
+sudo cat ~/ponto/.env                      # segredos gerados
+```
+
+(Em vez de SSH local, você pode usar o **Cloud Shell**, ícone `>_` no topo do console.)
+
+> Se o certificado HTTPS não sair (por limite de emissão do Let's Encrypt no sslip.io),
+> crie um subdomínio grátis no [DuckDNS](https://www.duckdns.org) apontando para o IP, coloque-o
+> em `DOMAIN` e `PUBLIC_URL` no `~/ponto/.env` e rode `docker compose --profile https up -d`.
+>
+> Para o **login com Google**, o URI de redirecionamento é `https://SEU_DOMINIO/api/auth/google/callback`
+> (seção 3.4). Depois de editar o `.env`, rode `cd ~/ponto && docker compose --profile https up -d`.
+
+As seções abaixo descrevem o mesmo processo à mão.
+
 ### 3.1 Preparar a VM (Ubuntu 22.04/24.04)
 
 ```bash
