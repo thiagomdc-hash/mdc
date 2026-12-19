@@ -1,0 +1,1060 @@
+"""
+Ponto — controle de jornada de trabalho self-hosted.
+
+FastAPI + SQLite (stdlib). Um único arquivo de backend, sem ORM, pensado para
+rodar com poucos MB de RAM numa VPS Always Free (ARM64 ou AMD64).
+"""
+from __future__ import annotations
+
+import asyncio
+import csv
+import hashlib
+import hmac
+import io
+import json
+import logging
+import os
+import secrets
+import sqlite3
+import tempfile
+import time
+import urllib.request
+from contextlib import asynccontextmanager, contextmanager
+from datetime import date, datetime, timedelta
+from pathlib import Path
+from typing import Any, Iterator, Literal, Optional
+from zoneinfo import ZoneInfo
+
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field, field_validator
+from starlette.background import BackgroundTask
+
+# ---------------------------------------------------------------------------
+# Configuração
+# ---------------------------------------------------------------------------
+DB_PATH = os.getenv("DB_PATH", "/data/ponto.db")
+TZ_NAME = os.getenv("TZ", "America/Sao_Paulo")
+TZ = ZoneInfo(TZ_NAME)
+APP_PIN = os.getenv("APP_PIN", "")
+API_TOKEN = os.getenv("API_TOKEN", "")
+STATUS_TOKEN = os.getenv("STATUS_TOKEN", "")  # opcional: token somente-leitura p/ /api/status (KWGT)
+SECRET_KEY = os.getenv("SECRET_KEY") or hashlib.sha256(f"ponto:{API_TOKEN}:{APP_PIN}".encode()).hexdigest()
+COOKIE_SECURE = os.getenv("COOKIE_SECURE", "false").lower() in ("1", "true", "yes")
+SESSION_DAYS = int(os.getenv("SESSION_DAYS", "90"))
+ALERT_INTERVAL = int(os.getenv("ALERT_CHECK_SECONDS", "60"))
+STATIC_DIR = Path(__file__).parent / "static"
+COOKIE_NAME = "ponto_session"
+
+log = logging.getLogger("ponto")
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+
+TS_FMT = "%Y-%m-%dT%H:%M:%S"
+EVENT_TYPES = ("start", "pause", "resume", "stop")
+# máquina de estados: estado atual -> eventos permitidos
+TRANSITIONS: dict[str, dict[str, str]] = {
+    "idle": {"start": "working"},
+    "working": {"pause": "paused", "stop": "closed"},
+    "paused": {"resume": "working", "stop": "closed"},
+    "closed": {"resume": "working"},
+}
+WEEKDAYS_PT = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"]
+
+DEFAULT_SETTINGS: dict[str, Any] = {
+    # minutos por dia da semana (0 = segunda ... 6 = domingo)
+    "weekday_targets": [480, 480, 480, 480, 480, 0, 0],
+    "lunch_goal_minutes": 60,
+    "pause_alert_minutes": 75,
+    "max_continuous_minutes": 600,
+    "tags": ["Presencial", "Home Office", "Viagem"],
+    "default_tag": "",
+    "webhook_url": os.getenv("WEBHOOK_URL", ""),
+    "webhook_format": os.getenv("WEBHOOK_FORMAT", "ntfy"),  # ntfy | json
+}
+
+
+# ---------------------------------------------------------------------------
+# Banco de dados
+# ---------------------------------------------------------------------------
+SCHEMA = """
+PRAGMA journal_mode = WAL;
+PRAGMA foreign_keys = ON;
+
+CREATE TABLE IF NOT EXISTS daily_sessions (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    work_date   TEXT    NOT NULL UNIQUE,              -- YYYY-MM-DD (dia em que a jornada começou)
+    status      TEXT    NOT NULL DEFAULT 'idle'
+                CHECK (status IN ('idle','working','paused','closed')),
+    tag         TEXT,
+    note        TEXT,
+    created_at  TEXT    NOT NULL,
+    updated_at  TEXT    NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS time_events (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id   INTEGER NOT NULL REFERENCES daily_sessions(id) ON DELETE CASCADE,
+    event_type   TEXT    NOT NULL CHECK (event_type IN ('start','pause','resume','stop')),
+    ts           TEXT    NOT NULL,                    -- YYYY-MM-DDTHH:MM:SS (hora local)
+    source       TEXT    NOT NULL DEFAULT 'web',      -- web | api | manual
+    note         TEXT,
+    original_ts  TEXT,                                -- preenchido quando editado manualmente
+    edited_at    TEXT,
+    created_at   TEXT    NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_events_session_ts ON time_events(session_id, ts);
+
+CREATE TABLE IF NOT EXISTS settings (
+    key    TEXT PRIMARY KEY,
+    value  TEXT NOT NULL                              -- JSON
+);
+
+CREATE TABLE IF NOT EXISTS holidays (
+    id     INTEGER PRIMARY KEY AUTOINCREMENT,
+    date   TEXT NOT NULL UNIQUE,                      -- YYYY-MM-DD
+    name   TEXT NOT NULL
+);
+"""
+
+
+def init_db() -> None:
+    Path(DB_PATH).parent.mkdir(parents=True, exist_ok=True)
+    with db() as conn:
+        conn.executescript(SCHEMA)
+
+
+@contextmanager
+def db() -> Iterator[sqlite3.Connection]:
+    conn = sqlite3.connect(DB_PATH, timeout=10)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    try:
+        yield conn
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+# ---------------------------------------------------------------------------
+# Utilidades de tempo
+# ---------------------------------------------------------------------------
+def now_local() -> datetime:
+    return datetime.now(TZ).replace(tzinfo=None, microsecond=0)
+
+
+def fmt_ts(dt: datetime) -> str:
+    return dt.strftime(TS_FMT)
+
+
+def parse_ts(s: str) -> datetime:
+    return datetime.strptime(s[:19], TS_FMT)
+
+
+def hms(seconds: int | float, signed: bool = False) -> str:
+    s = int(round(seconds))
+    sign = "-" if s < 0 else ("+" if signed else "")
+    s = abs(s)
+    return f"{sign}{s // 3600:02d}:{s % 3600 // 60:02d}:{s % 60:02d}"
+
+
+def hm(seconds: int | float, signed: bool = False) -> str:
+    m = int(seconds / 60)  # trunca em direção a zero: -59s vira +00:00, nunca "-00:00"
+    sign = "-" if m < 0 else ("+" if signed else "")
+    m = abs(m)
+    return f"{sign}{m // 60:02d}:{m % 60:02d}"
+
+
+# ---------------------------------------------------------------------------
+# Configurações e feriados
+# ---------------------------------------------------------------------------
+def get_settings(conn: sqlite3.Connection) -> dict[str, Any]:
+    out = dict(DEFAULT_SETTINGS)
+    for row in conn.execute("SELECT key, value FROM settings"):
+        if row["key"] in DEFAULT_SETTINGS:
+            out[row["key"]] = json.loads(row["value"])
+    return out
+
+
+def holidays_between(conn: sqlite3.Connection, start: date, end: date) -> dict[str, str]:
+    rows = conn.execute(
+        "SELECT date, name FROM holidays WHERE date BETWEEN ? AND ?", (start.isoformat(), end.isoformat())
+    )
+    return {r["date"]: r["name"] for r in rows}
+
+
+def target_minutes_for(d: date, settings: dict[str, Any], holidays: dict[str, str]) -> int:
+    if d.isoformat() in holidays:
+        return 0
+    return int(settings["weekday_targets"][d.weekday()])
+
+
+# ---------------------------------------------------------------------------
+# Regras de cálculo da jornada
+# ---------------------------------------------------------------------------
+def compute_day(events: list[dict], now: datetime, target_minutes: int, settings: dict[str, Any]) -> dict[str, Any]:
+    """Percorre os eventos em ordem e soma intervalos trabalhados e em pausa.
+
+    - start/resume -> pause|stop  : tempo trabalhado
+    - pause        -> resume|stop : tempo em pausa
+    - stop         -> resume      : fora do expediente (não conta)
+    Se a jornada estiver aberta, o intervalo corrente vai até `now`.
+    """
+    state = "idle"
+    worked = pause = 0.0
+    last: Optional[datetime] = None
+    first_start: Optional[datetime] = None
+    pauses_count = 0
+    for ev in events:
+        t = parse_ts(ev["ts"])
+        if last is not None:
+            delta = max(0.0, (t - last).total_seconds())
+            if state == "working":
+                worked += delta
+            elif state == "paused":
+                pause += delta
+        if ev["event_type"] == "start" and first_start is None:
+            first_start = t
+        if ev["event_type"] == "pause":
+            pauses_count += 1
+        state = TRANSITIONS.get(state, {}).get(ev["event_type"], state)
+        last = t
+
+    current_pause = 0.0
+    current_stint = 0.0
+    if last is not None and now > last:
+        tail = (now - last).total_seconds()
+        if state == "working":
+            worked += tail
+            current_stint = tail
+        elif state == "paused":
+            pause += tail
+            current_pause = tail
+
+    target_s = target_minutes * 60
+    remaining = max(0.0, target_s - worked)
+    balance = worked - target_s
+
+    expected_exit = expected_exit_lunch = None
+    if state in ("working", "paused") and target_s > 0:
+        # Hora de ir embora = agora + o que falta (as pausas já feitas estão descontadas,
+        # pois só o tempo líquido trabalhado conta). Em pausa, assume retorno imediato.
+        exit_dt = now + timedelta(seconds=remaining)
+        expected_exit = exit_dt
+        lunch_s = settings["lunch_goal_minutes"] * 60
+        if pauses_count == 0 and lunch_s > 0 and remaining > 0:
+            expected_exit_lunch = exit_dt + timedelta(seconds=lunch_s)
+        elif state == "paused" and current_pause < lunch_s and remaining > 0:
+            expected_exit_lunch = exit_dt + timedelta(seconds=lunch_s - current_pause)
+        else:
+            expected_exit_lunch = exit_dt
+
+    alerts = []
+    if state == "paused" and current_pause > settings["pause_alert_minutes"] * 60:
+        alerts.append({
+            "kind": "pause_too_long",
+            "message": f"Pausa em andamento há {hm(current_pause)} (limite {hm(settings['pause_alert_minutes'] * 60)}).",
+        })
+    span = (now - first_start).total_seconds() if first_start and state in ("working", "paused") else 0
+    if span > settings["max_continuous_minutes"] * 60:
+        alerts.append({
+            "kind": "long_journey",
+            "message": f"Jornada aberta há {hm(span)}. Esqueceu de encerrar?",
+        })
+    if state == "working" and target_s > 0 and remaining == 0:
+        alerts.append({"kind": "goal_reached", "message": "Meta do dia atingida. Hora de ir embora!"})
+
+    return {
+        "state": state,
+        "worked_seconds": int(worked),
+        "pause_seconds": int(pause),
+        "current_pause_seconds": int(current_pause),
+        "current_stint_seconds": int(current_stint),
+        "target_minutes": target_minutes,
+        "remaining_seconds": int(remaining),
+        "balance_seconds": int(balance),
+        "first_start": fmt_ts(first_start) if first_start else None,
+        "expected_exit": fmt_ts(expected_exit) if expected_exit else None,
+        "expected_exit_with_lunch": fmt_ts(expected_exit_lunch) if expected_exit_lunch else None,
+        "pauses_count": pauses_count,
+        "alerts": alerts,
+    }
+
+
+def validate_sequence(events: list[dict]) -> None:
+    """Garante que a lista ordenada de eventos forma uma sequência válida."""
+    state = "idle"
+    for ev in events:
+        nxt = TRANSITIONS[state].get(ev["event_type"])
+        if nxt is None:
+            raise HTTPException(
+                422,
+                f"Sequência inválida: '{ev['event_type']}' às {ev['ts'][11:]} não pode ocorrer "
+                f"quando o estado é '{state}'.",
+            )
+        state = nxt
+
+
+def session_events(conn: sqlite3.Connection, session_id: int) -> list[dict]:
+    rows = conn.execute(
+        "SELECT * FROM time_events WHERE session_id = ? ORDER BY ts, id", (session_id,)
+    ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def refresh_status(conn: sqlite3.Connection, session_id: int) -> str:
+    evs = session_events(conn, session_id)
+    state = "idle"
+    for ev in evs:
+        state = TRANSITIONS[state].get(ev["event_type"], state)
+    conn.execute(
+        "UPDATE daily_sessions SET status = ?, updated_at = ? WHERE id = ?",
+        (state, fmt_ts(now_local()), session_id),
+    )
+    return state
+
+
+def get_or_create_session(conn: sqlite3.Connection, work_date: str) -> dict:
+    row = conn.execute("SELECT * FROM daily_sessions WHERE work_date = ?", (work_date,)).fetchone()
+    if row:
+        return dict(row)
+    s = get_settings(conn)
+    ts = fmt_ts(now_local())
+    conn.execute(
+        "INSERT INTO daily_sessions (work_date, status, tag, created_at, updated_at) VALUES (?, 'idle', ?, ?, ?)",
+        (work_date, s.get("default_tag") or None, ts, ts),
+    )
+    return dict(conn.execute("SELECT * FROM daily_sessions WHERE work_date = ?", (work_date,)).fetchone())
+
+
+def active_session(conn: sqlite3.Connection, now: datetime) -> dict:
+    """Sessão sobre a qual as ações rápidas operam.
+
+    Uma jornada aberta (trabalhando/pausada) de um dia anterior continua sendo a
+    ativa (turnos que viram a meia-noite). Caso contrário, usa-se a de hoje.
+    """
+    row = conn.execute(
+        "SELECT * FROM daily_sessions WHERE status IN ('working','paused') ORDER BY work_date DESC LIMIT 1"
+    ).fetchone()
+    if row:
+        return dict(row)
+    return get_or_create_session(conn, now.date().isoformat())
+
+
+def day_payload(conn: sqlite3.Connection, session: dict, now: Optional[datetime] = None) -> dict:
+    now = now or now_local()
+    settings = get_settings(conn)
+    d = date.fromisoformat(session["work_date"])
+    hol = holidays_between(conn, d, d)
+    target = target_minutes_for(d, settings, hol)
+    evs = session_events(conn, session["id"]) if session.get("id") else []
+    calc = compute_day(evs, now, target, settings)
+    last = evs[-1] if evs else None
+    return {
+        "work_date": session["work_date"],
+        "session_id": session.get("id"),
+        "tag": session.get("tag"),
+        "note": session.get("note"),
+        "is_weekend": d.weekday() >= 5,
+        "holiday": hol.get(d.isoformat()),
+        **calc,
+        "worked_hms": hms(calc["worked_seconds"]),
+        "pause_hms": hms(calc["pause_seconds"]),
+        "balance_hms": hms(calc["balance_seconds"], signed=True),
+        "last_event": {"type": last["event_type"], "ts": last["ts"]} if last else None,
+        "events": evs,
+        "server_time": fmt_ts(now),
+    }
+
+
+def apply_action(conn: sqlite3.Connection, action: str, source: str, note: Optional[str] = None) -> dict:
+    now = now_local()
+    session = active_session(conn, now)
+    state = session["status"]
+    mapping = {
+        "play": {"idle": "start", "paused": "resume", "closed": "resume"},
+        "pause": {"working": "pause"},
+        "stop_end": {"working": "stop", "paused": "stop"},
+        "stop_pause": {"working": "pause"},
+    }[action]
+    ev_type = mapping.get(state)
+    if ev_type is None:
+        labels = {"idle": "não iniciada", "working": "em andamento", "paused": "em pausa", "closed": "encerrada"}
+        raise HTTPException(409, f"Ação indisponível: jornada {labels[state]}.")
+    # Garante ordem estritamente crescente mesmo com cliques no mesmo segundo
+    evs = session_events(conn, session["id"])
+    ts = now
+    if evs and parse_ts(evs[-1]["ts"]) >= ts:
+        ts = parse_ts(evs[-1]["ts"]) + timedelta(seconds=1)
+    conn.execute(
+        "INSERT INTO time_events (session_id, event_type, ts, source, note, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+        (session["id"], ev_type, fmt_ts(ts), source, note, fmt_ts(now)),
+    )
+    refresh_status(conn, session["id"])
+    session = dict(conn.execute("SELECT * FROM daily_sessions WHERE id = ?", (session["id"],)).fetchone())
+    return day_payload(conn, session, now)
+
+
+# ---------------------------------------------------------------------------
+# Autenticação: PIN -> cookie assinado (PWA) | Bearer/API key/?token= (widgets)
+# ---------------------------------------------------------------------------
+_failed_logins: dict[str, list[float]] = {}
+
+
+def _sign(payload: str) -> str:
+    return hmac.new(SECRET_KEY.encode(), payload.encode(), hashlib.sha256).hexdigest()
+
+
+def make_session_cookie() -> str:
+    exp = str(int(time.time()) + SESSION_DAYS * 86400)
+    nonce = secrets.token_hex(8)
+    payload = f"{exp}.{nonce}"
+    return f"{payload}.{_sign(payload)}"
+
+
+def valid_session_cookie(value: str) -> bool:
+    try:
+        exp, nonce, sig = value.split(".")
+    except ValueError:
+        return False
+    if not hmac.compare_digest(sig, _sign(f"{exp}.{nonce}")):
+        return False
+    return int(exp) > time.time()
+
+
+def _token_ok(token: Optional[str]) -> bool:
+    return bool(API_TOKEN) and bool(token) and hmac.compare_digest(token.encode(), API_TOKEN.encode())
+
+
+def require_auth(request: Request) -> str:
+    auth = request.headers.get("authorization", "")
+    if auth.lower().startswith("bearer ") and _token_ok(auth[7:].strip()):
+        return "api"
+    if _token_ok(request.headers.get("x-api-key")) or _token_ok(request.query_params.get("token")):
+        return "api"
+    cookie = request.cookies.get(COOKIE_NAME)
+    if cookie and valid_session_cookie(cookie):
+        return "web"
+    raise HTTPException(401, "Não autenticado", headers={"WWW-Authenticate": "Bearer"})
+
+
+def require_status_auth(request: Request) -> str:
+    """Como require_auth, mas também aceita o STATUS_TOKEN (somente leitura)."""
+    if STATUS_TOKEN:
+        cand = request.query_params.get("token") or request.headers.get("x-api-key") or ""
+        auth = request.headers.get("authorization", "")
+        if auth.lower().startswith("bearer "):
+            cand = auth[7:].strip()
+        if cand and hmac.compare_digest(cand.encode(), STATUS_TOKEN.encode()):
+            return "status"
+    return require_auth(request)
+
+
+# ---------------------------------------------------------------------------
+# Notificações (webhook / ntfy) em segundo plano
+# ---------------------------------------------------------------------------
+_sent_alerts: set[tuple] = set()
+
+
+def send_webhook(url: str, fmt: str, title: str, message: str, kind: str) -> None:
+    try:
+        if fmt == "json":
+            data = json.dumps({"title": title, "message": message, "kind": kind}).encode()
+            headers = {"Content-Type": "application/json"}
+        else:  # ntfy (texto puro + cabeçalhos) — funciona com ntfy.sh ou instância própria
+            data = message.encode()
+            headers = {"Title": title.encode("ascii", "ignore").decode() or "Ponto",
+                       "Tags": "alarm_clock", "Priority": "high"}
+        req = urllib.request.Request(url, data=data, headers=headers, method="POST")
+        urllib.request.urlopen(req, timeout=10).read()
+        log.info("webhook enviado: %s", kind)
+    except Exception as exc:  # noqa: BLE001
+        log.warning("falha ao enviar webhook: %s", exc)
+
+
+def check_alerts_once() -> None:
+    with db() as conn:
+        settings = get_settings(conn)
+        url = settings.get("webhook_url")
+        if not url:
+            return
+        rows = conn.execute("SELECT * FROM daily_sessions WHERE status IN ('working','paused')").fetchall()
+        payloads = [day_payload(conn, dict(r)) for r in rows]
+    for p in payloads:
+        anchor = p["last_event"]["ts"] if p["last_event"] else ""
+        for a in p["alerts"]:
+            key = (p["session_id"], a["kind"], anchor if a["kind"] == "pause_too_long" else p["work_date"])
+            if key in _sent_alerts:
+                continue
+            _sent_alerts.add(key)
+            send_webhook(url, settings.get("webhook_format", "ntfy"), "Ponto", a["message"], a["kind"])
+
+
+async def alert_loop() -> None:
+    while True:
+        try:
+            await asyncio.to_thread(check_alerts_once)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("verificação de alertas falhou: %s", exc)
+        await asyncio.sleep(ALERT_INTERVAL)
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    init_db()
+    if not APP_PIN:
+        log.warning("APP_PIN não definido: o login pelo navegador ficará indisponível.")
+    if not API_TOKEN:
+        log.warning("API_TOKEN não definido: os endpoints de widget ficarão indisponíveis.")
+    task = asyncio.create_task(alert_loop()) if ALERT_INTERVAL > 0 else None
+    yield
+    if task:
+        task.cancel()
+
+
+app = FastAPI(title="Ponto", version="1.0.0", lifespan=lifespan, docs_url="/api/docs", redoc_url=None,
+              openapi_url="/api/openapi.json")
+
+
+@app.middleware("http")
+async def no_cache_api(request: Request, call_next):
+    response = await call_next(request)
+    if request.url.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    return response
+
+
+# ---------------------------------------------------------------------------
+# Modelos de entrada
+# ---------------------------------------------------------------------------
+class LoginIn(BaseModel):
+    pin: str
+
+
+class EventIn(BaseModel):
+    event_type: Literal["start", "pause", "resume", "stop"]
+    time: str = Field(description="HH:MM ou HH:MM:SS, ou timestamp ISO completo")
+    note: Optional[str] = None
+
+
+class EventPatch(BaseModel):
+    time: Optional[str] = None
+    event_type: Optional[Literal["start", "pause", "resume", "stop"]] = None
+    note: Optional[str] = None
+
+
+class SessionPatch(BaseModel):
+    tag: Optional[str] = None
+    note: Optional[str] = None
+
+
+class HolidayIn(BaseModel):
+    date: date
+    name: str = Field(min_length=1, max_length=80)
+
+
+class SettingsIn(BaseModel):
+    weekday_targets: Optional[list[int]] = None
+    lunch_goal_minutes: Optional[int] = Field(None, ge=0, le=600)
+    pause_alert_minutes: Optional[int] = Field(None, ge=1, le=1440)
+    max_continuous_minutes: Optional[int] = Field(None, ge=60, le=2880)
+    tags: Optional[list[str]] = None
+    default_tag: Optional[str] = None
+    webhook_url: Optional[str] = None
+    webhook_format: Optional[Literal["ntfy", "json"]] = None
+
+    @field_validator("weekday_targets")
+    @classmethod
+    def _targets(cls, v):
+        if v is not None and (len(v) != 7 or any(x < 0 or x > 1440 for x in v)):
+            raise ValueError("weekday_targets precisa de 7 valores entre 0 e 1440 minutos")
+        return v
+
+    @field_validator("webhook_url")
+    @classmethod
+    def _url(cls, v):
+        if v and not v.startswith(("http://", "https://")):
+            raise ValueError("webhook_url precisa começar com http:// ou https://")
+        return v
+
+
+def resolve_ts(work_date: str, value: str) -> str:
+    value = value.strip()
+    try:
+        if "T" in value or len(value) > 8:
+            return fmt_ts(parse_ts(value.replace(" ", "T")))
+        parts = [int(p) for p in value.split(":")]
+        while len(parts) < 3:
+            parts.append(0)
+        h, m, s = parts
+        base = datetime.fromisoformat(work_date)
+        return fmt_ts(base.replace(hour=h, minute=m, second=s))
+    except (ValueError, TypeError):
+        raise HTTPException(422, f"Horário inválido: {value!r}")
+
+
+# ---------------------------------------------------------------------------
+# Rotas: autenticação
+# ---------------------------------------------------------------------------
+@app.post("/api/login")
+def login(body: LoginIn, request: Request, response: Response):
+    ip = request.client.host if request.client else "?"
+    recent = [t for t in _failed_logins.get(ip, []) if time.time() - t < 900]
+    if len(recent) >= 8:
+        raise HTTPException(429, "Muitas tentativas. Aguarde alguns minutos.")
+    if not APP_PIN or not hmac.compare_digest(body.pin.encode(), APP_PIN.encode()):
+        recent.append(time.time())
+        _failed_logins[ip] = recent
+        time.sleep(0.6)
+        raise HTTPException(401, "PIN incorreto")
+    _failed_logins.pop(ip, None)
+    response.set_cookie(
+        COOKIE_NAME, make_session_cookie(), max_age=SESSION_DAYS * 86400, httponly=True,
+        samesite="strict", secure=COOKIE_SECURE, path="/",
+    )
+    return {"ok": True}
+
+
+@app.post("/api/logout")
+def logout(response: Response):
+    response.delete_cookie(COOKIE_NAME, path="/")
+    return {"ok": True}
+
+
+@app.get("/api/health")
+def health():
+    return {"ok": True, "time": fmt_ts(now_local()), "tz": TZ_NAME}
+
+
+# ---------------------------------------------------------------------------
+# Rotas: ações rápidas e status (widget / PWA)
+# ---------------------------------------------------------------------------
+STATE_ICON = {"idle": "○", "working": "▶", "paused": "❚❚", "closed": "■"}
+STATE_LABEL = {"idle": "Não iniciado", "working": "Trabalhando", "paused": "Em pausa", "closed": "Encerrado"}
+
+
+def compact_status(p: dict) -> dict:
+    exit_hm = p["expected_exit"][11:16] if p["expected_exit"] else None
+    parts = [f"{STATE_ICON[p['state']]} {STATE_LABEL[p['state']]}", hm(p["worked_seconds"])]
+    if exit_hm and p["remaining_seconds"] > 0:
+        parts.append(f"sai {exit_hm}")
+    elif p["target_minutes"]:
+        parts.append(f"saldo {hm(p['balance_seconds'], signed=True)}")
+    return {
+        "state": p["state"],
+        "state_label": STATE_LABEL[p["state"]],
+        "work_date": p["work_date"],
+        "worked": hm(p["worked_seconds"]),
+        "worked_seconds": p["worked_seconds"],
+        "pause": hm(p["pause_seconds"]),
+        "pause_seconds": p["pause_seconds"],
+        "balance": hm(p["balance_seconds"], signed=True),
+        "balance_seconds": p["balance_seconds"],
+        "target": hm(p["target_minutes"] * 60),
+        "expected_exit": exit_hm,
+        "expected_exit_with_lunch": p["expected_exit_with_lunch"][11:16] if p["expected_exit_with_lunch"] else None,
+        "last_event": (
+            {"type": p["last_event"]["type"], "time": p["last_event"]["ts"][11:19]} if p["last_event"] else None
+        ),
+        "tag": p["tag"],
+        "alerts": [a["message"] for a in p["alerts"]],
+        "text": " · ".join(parts),
+    }
+
+
+def _render(p: dict, full: bool, plain: bool):
+    if plain:  # texto curto, ideal para toast do HTTP Shortcuts / Tasker
+        return PlainTextResponse(compact_status(p)["text"])
+    return p if full else compact_status(p)
+
+
+@app.get("/api/status")
+def status(full: bool = False, plain: bool = False, _: str = Depends(require_status_auth)):
+    with db() as conn:
+        p = day_payload(conn, active_session(conn, now_local()))
+    return _render(p, full, plain)
+
+
+def _action(action: str, who: str, note: Optional[str], full: bool, plain: bool = False):
+    with db() as conn:
+        try:
+            p = apply_action(conn, action, "api" if who == "api" else "web", note)
+        except HTTPException as exc:
+            if plain:
+                return PlainTextResponse(f"⚠ {exc.detail}", status_code=exc.status_code)
+            raise
+    return _render(p, full, plain)
+
+
+@app.api_route("/api/action/play", methods=["POST", "GET"])
+def action_play(note: Optional[str] = None, full: bool = False, plain: bool = False,
+                who: str = Depends(require_auth)):
+    return _action("play", who, note, full, plain)
+
+
+@app.api_route("/api/action/pause", methods=["POST", "GET"])
+def action_pause(note: Optional[str] = None, full: bool = False, plain: bool = False,
+                who: str = Depends(require_auth)):
+    return _action("pause", who, note, full, plain)
+
+
+@app.api_route("/api/action/stop", methods=["POST", "GET"])
+def action_stop(
+    mode: Optional[Literal["end", "pause"]] = Query(None, description="end = encerrar dia | pause = apenas pausa"),
+    note: Optional[str] = None,
+    full: bool = False,
+    plain: bool = False,
+    who: str = Depends(require_auth),
+):
+    """Trava de segurança: sem `mode` explícito nada é gravado e a API pede confirmação."""
+    if mode is None:
+        return JSONResponse(
+            status_code=409,
+            content={
+                "detail": "Confirmação necessária: você está encerrando o expediente de hoje ou fazendo apenas uma pausa?",
+                "needs_confirmation": True,
+                "options": {"end": "/api/action/stop?mode=end", "pause": "/api/action/stop?mode=pause"},
+            },
+        )
+    return _action("stop_end" if mode == "end" else "stop_pause", who, note, full, plain)
+
+
+# ---------------------------------------------------------------------------
+# Rotas: dias, eventos e edição manual
+# ---------------------------------------------------------------------------
+def _session_by_date(conn: sqlite3.Connection, work_date: str, create: bool = False) -> Optional[dict]:
+    try:
+        date.fromisoformat(work_date)
+    except ValueError:
+        raise HTTPException(422, "Data inválida (use YYYY-MM-DD)")
+    row = conn.execute("SELECT * FROM daily_sessions WHERE work_date = ?", (work_date,)).fetchone()
+    if row:
+        return dict(row)
+    return get_or_create_session(conn, work_date) if create else None
+
+
+@app.get("/api/day/{work_date}")
+def get_day(work_date: str, _: str = Depends(require_auth)):
+    with db() as conn:
+        s = _session_by_date(conn, work_date) or {"work_date": work_date, "id": None, "tag": None, "note": None}
+        return day_payload(conn, s)
+
+
+@app.patch("/api/day/{work_date}")
+def patch_day(work_date: str, body: SessionPatch, _: str = Depends(require_auth)):
+    with db() as conn:
+        s = _session_by_date(conn, work_date, create=True)
+        fields = body.model_dump(exclude_unset=True)
+        for k, v in fields.items():
+            conn.execute(f"UPDATE daily_sessions SET {k} = ?, updated_at = ? WHERE id = ?",
+                         (v or None, fmt_ts(now_local()), s["id"]))
+        s = _session_by_date(conn, work_date)
+        return day_payload(conn, s)
+
+
+@app.post("/api/day/{work_date}/events", status_code=201)
+def add_event(work_date: str, body: EventIn, _: str = Depends(require_auth)):
+    with db() as conn:
+        s = _session_by_date(conn, work_date, create=True)
+        ts = resolve_ts(work_date, body.time)
+        evs = session_events(conn, s["id"]) + [{"event_type": body.event_type, "ts": ts, "id": 10**12}]
+        evs.sort(key=lambda e: (e["ts"], e["id"]))
+        validate_sequence(evs)
+        if parse_ts(ts) > now_local() + timedelta(minutes=1):
+            raise HTTPException(422, "Não é possível registrar um evento no futuro.")
+        n = now_local()
+        conn.execute(
+            "INSERT INTO time_events (session_id, event_type, ts, source, note, original_ts, edited_at, created_at)"
+            " VALUES (?, ?, ?, 'manual', ?, NULL, ?, ?)",
+            (s["id"], body.event_type, ts, body.note, fmt_ts(n), fmt_ts(n)),
+        )
+        refresh_status(conn, s["id"])
+        return day_payload(conn, _session_by_date(conn, work_date))
+
+
+@app.patch("/api/events/{event_id}")
+def patch_event(event_id: int, body: EventPatch, _: str = Depends(require_auth)):
+    with db() as conn:
+        ev = conn.execute("SELECT * FROM time_events WHERE id = ?", (event_id,)).fetchone()
+        if not ev:
+            raise HTTPException(404, "Evento não encontrado")
+        ev = dict(ev)
+        s = dict(conn.execute("SELECT * FROM daily_sessions WHERE id = ?", (ev["session_id"],)).fetchone())
+        new_ts = resolve_ts(s["work_date"], body.time) if body.time else ev["ts"]
+        new_type = body.event_type or ev["event_type"]
+        if parse_ts(new_ts) > now_local() + timedelta(minutes=1):
+            raise HTTPException(422, "Não é possível mover um evento para o futuro.")
+        evs = [e if e["id"] != event_id else {**e, "ts": new_ts, "event_type": new_type}
+               for e in session_events(conn, s["id"])]
+        evs.sort(key=lambda e: (e["ts"], e["id"]))
+        validate_sequence(evs)
+        changed = new_ts != ev["ts"] or new_type != ev["event_type"]
+        conn.execute(
+            "UPDATE time_events SET ts = ?, event_type = ?, note = ?, original_ts = COALESCE(original_ts, ?),"
+            " edited_at = ? WHERE id = ?",
+            (new_ts, new_type, body.note if body.note is not None else ev["note"],
+             ev["ts"] if changed else None, fmt_ts(now_local()), event_id),
+        )
+        refresh_status(conn, s["id"])
+        return day_payload(conn, _session_by_date(conn, s["work_date"]))
+
+
+@app.delete("/api/events/{event_id}")
+def delete_event(event_id: int, _: str = Depends(require_auth)):
+    with db() as conn:
+        ev = conn.execute("SELECT * FROM time_events WHERE id = ?", (event_id,)).fetchone()
+        if not ev:
+            raise HTTPException(404, "Evento não encontrado")
+        s = dict(conn.execute("SELECT * FROM daily_sessions WHERE id = ?", (ev["session_id"],)).fetchone())
+        evs = [e for e in session_events(conn, s["id"]) if e["id"] != event_id]
+        validate_sequence(evs)
+        conn.execute("DELETE FROM time_events WHERE id = ?", (event_id,))
+        refresh_status(conn, s["id"])
+        return day_payload(conn, _session_by_date(conn, s["work_date"]))
+
+
+# ---------------------------------------------------------------------------
+# Relatórios
+# ---------------------------------------------------------------------------
+def build_report(conn: sqlite3.Connection, start: date, end: date, tag: Optional[str]) -> dict:
+    if end < start:
+        raise HTTPException(422, "Período inválido")
+    if (end - start).days > 400:
+        raise HTTPException(422, "Período máximo: 400 dias")
+    now = now_local()
+    today = now.date()
+    settings = get_settings(conn)
+    hol = holidays_between(conn, start, end)
+    sessions = {
+        r["work_date"]: dict(r)
+        for r in conn.execute(
+            "SELECT * FROM daily_sessions WHERE work_date BETWEEN ? AND ?", (start.isoformat(), end.isoformat())
+        )
+    }
+    days = []
+    d = start
+    while d <= end:
+        iso = d.isoformat()
+        s = sessions.get(iso)
+        target = target_minutes_for(d, settings, hol)
+        if s:
+            evs = session_events(conn, s["id"])
+            calc = compute_day(evs, now, target, settings)
+            first = evs[0]["ts"][11:16] if evs else None
+            last = evs[-1]["ts"][11:16] if evs and calc["state"] == "closed" else None
+        else:
+            calc = {"worked_seconds": 0, "pause_seconds": 0, "state": "idle"}
+            first = last = None
+        future = d > today
+        include = (not tag) or (s is not None and s.get("tag") == tag)
+        worked = calc["worked_seconds"]
+        balance = 0 if future else worked - target * 60
+        days.append({
+            "date": iso,
+            "weekday": WEEKDAYS_PT[d.weekday()],
+            "is_weekend": d.weekday() >= 5,
+            "holiday": hol.get(iso),
+            "tag": s.get("tag") if s else None,
+            "note": s.get("note") if s else None,
+            "state": calc["state"],
+            "first_in": first,
+            "last_out": last,
+            "worked_seconds": worked,
+            "pause_seconds": calc["pause_seconds"],
+            "target_minutes": target,
+            "balance_seconds": balance,
+            "future": future,
+            "included": include,
+        })
+        d += timedelta(days=1)
+
+    inc = [x for x in days if x["included"] and not x["future"]]
+    worked_days = [x for x in inc if x["worked_seconds"] > 0]
+    total_worked = sum(x["worked_seconds"] for x in inc)
+    bank = sum(x["balance_seconds"] for x in inc)
+    above = sum(1 for x in worked_days if x["target_minutes"] > 0 and x["balance_seconds"] > 0)
+    above_free = sum(1 for x in worked_days if x["target_minutes"] == 0)
+    avg = total_worked / len(worked_days) if worked_days else 0
+    return {
+        "start": start.isoformat(),
+        "end": end.isoformat(),
+        "tag": tag,
+        "summary": {
+            "days_worked": len(worked_days),
+            "total_worked_seconds": total_worked,
+            "total_worked": hm(total_worked),
+            "average_seconds": int(avg),
+            "average": hm(avg),
+            "bank_seconds": bank,
+            "bank": hm(bank, signed=True),
+            "days_above_target": above,
+            "days_on_off_days": above_free,
+            "expected_seconds": sum(x["target_minutes"] * 60 for x in inc),
+        },
+        "days": days,
+    }
+
+
+@app.get("/api/report")
+def report(
+    start: date, end: date, tag: Optional[str] = None, _: str = Depends(require_auth),
+):
+    with db() as conn:
+        return build_report(conn, start, end, tag or None)
+
+
+def _month_range(month: str) -> tuple[date, date]:
+    try:
+        y, m = (int(x) for x in month.split("-"))
+        first = date(y, m, 1)
+    except (ValueError, TypeError):
+        raise HTTPException(422, "Mês inválido (use YYYY-MM)")
+    nxt = date(y + (m == 12), m % 12 + 1, 1)
+    return first, nxt - timedelta(days=1)
+
+
+@app.get("/api/export/csv")
+def export_csv(month: str, tag: Optional[str] = None, _: str = Depends(require_auth)):
+    """Espelho de ponto do mês. Separador ';' e BOM UTF-8 para abrir direto no Excel pt-BR."""
+    start, end = _month_range(month)
+    with db() as conn:
+        rep = build_report(conn, start, end, tag or None)
+        ev_rows = conn.execute(
+            "SELECT s.work_date, e.event_type, e.ts, e.note FROM time_events e"
+            " JOIN daily_sessions s ON s.id = e.session_id"
+            " WHERE s.work_date BETWEEN ? AND ? ORDER BY e.ts",
+            (start.isoformat(), end.isoformat()),
+        ).fetchall()
+    by_day: dict[str, list] = {}
+    for r in ev_rows:
+        by_day.setdefault(r["work_date"], []).append(r)
+    labels = {"start": "Entrada", "pause": "Pausa", "resume": "Retorno", "stop": "Saída"}
+
+    buf = io.StringIO()
+    buf.write("\ufeff")
+    w = csv.writer(buf, delimiter=";", lineterminator="\r\n")
+    w.writerow(["Data", "Dia", "Tipo", "Etiqueta", "Marcações", "Trabalhado", "Pausas", "Meta",
+                "Saldo", "Trabalhado (h decimal)", "Saldo (h decimal)", "Observação"])
+    for d in rep["days"]:
+        if not d["included"]:
+            continue
+        kind = f"Feriado: {d['holiday']}" if d["holiday"] else ("Fim de semana" if d["is_weekend"] else "Útil")
+        marks = " | ".join(f"{labels[r['event_type']]} {r['ts'][11:19]}" for r in by_day.get(d["date"], []))
+        notes = [d["note"]] if d["note"] else []
+        notes += [f"{r['ts'][11:16]} {r['note']}" for r in by_day.get(d["date"], []) if r["note"]]
+        w.writerow([
+            date.fromisoformat(d["date"]).strftime("%d/%m/%Y"), d["weekday"], kind, d["tag"] or "", marks,
+            hm(d["worked_seconds"]), hm(d["pause_seconds"]), hm(d["target_minutes"] * 60),
+            hm(d["balance_seconds"], signed=True),
+            f"{d['worked_seconds'] / 3600:.2f}".replace(".", ","),
+            f"{d['balance_seconds'] / 3600:.2f}".replace(".", ","),
+            " / ".join(notes),
+        ])
+    s = rep["summary"]
+    w.writerow([])
+    w.writerow(["Total trabalhado", s["total_worked"]])
+    w.writerow(["Média diária", s["average"]])
+    w.writerow(["Banco de horas", s["bank"]])
+    w.writerow(["Dias acima da meta", s["days_above_target"]])
+    return StreamingResponse(
+        iter([buf.getvalue().encode("utf-8")]),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="espelho-ponto-{month}.csv"'},
+    )
+
+
+@app.get("/api/backup")
+def backup(_: str = Depends(require_auth)):
+    """Cópia consistente do SQLite via API de backup (seguro com o app rodando)."""
+    fd, tmp = tempfile.mkstemp(suffix=".db")
+    os.close(fd)
+    src = sqlite3.connect(DB_PATH)
+    dst = sqlite3.connect(tmp)
+    try:
+        src.backup(dst)
+    finally:
+        dst.close()
+        src.close()
+    stamp = now_local().strftime("%Y%m%d-%H%M")
+    return FileResponse(tmp, filename=f"ponto-backup-{stamp}.db", media_type="application/x-sqlite3",
+                        background=BackgroundTask(os.unlink, tmp))
+
+
+# ---------------------------------------------------------------------------
+# Configurações e feriados
+# ---------------------------------------------------------------------------
+@app.get("/api/settings")
+def read_settings(_: str = Depends(require_auth)):
+    with db() as conn:
+        return {**get_settings(conn), "timezone": TZ_NAME}
+
+
+@app.put("/api/settings")
+def write_settings(body: SettingsIn, _: str = Depends(require_auth)):
+    data = body.model_dump(exclude_unset=True)
+    if "tags" in data and data["tags"] is not None:
+        data["tags"] = [t.strip()[:30] for t in data["tags"] if t.strip()][:20]
+    with db() as conn:
+        for k, v in data.items():
+            if v is None:
+                continue
+            conn.execute(
+                "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                (k, json.dumps(v)),
+            )
+        return {**get_settings(conn), "timezone": TZ_NAME}
+
+
+@app.post("/api/settings/test-webhook")
+def test_webhook(_: str = Depends(require_auth)):
+    with db() as conn:
+        s = get_settings(conn)
+    if not s.get("webhook_url"):
+        raise HTTPException(422, "Configure a URL do webhook primeiro.")
+    send_webhook(s["webhook_url"], s["webhook_format"], "Ponto", "Notificação de teste do Ponto ✔", "test")
+    return {"ok": True}
+
+
+@app.get("/api/holidays")
+def list_holidays(year: Optional[int] = None, _: str = Depends(require_auth)):
+    with db() as conn:
+        if year:
+            rows = conn.execute("SELECT * FROM holidays WHERE date LIKE ? ORDER BY date", (f"{year}-%",))
+        else:
+            rows = conn.execute("SELECT * FROM holidays ORDER BY date")
+        return [dict(r) for r in rows]
+
+
+@app.post("/api/holidays", status_code=201)
+def add_holiday(body: HolidayIn, _: str = Depends(require_auth)):
+    with db() as conn:
+        conn.execute(
+            "INSERT INTO holidays (date, name) VALUES (?, ?) ON CONFLICT(date) DO UPDATE SET name = excluded.name",
+            (body.date.isoformat(), body.name.strip()),
+        )
+        return dict(conn.execute("SELECT * FROM holidays WHERE date = ?", (body.date.isoformat(),)).fetchone())
+
+
+@app.delete("/api/holidays/{holiday_id}")
+def delete_holiday(holiday_id: int, _: str = Depends(require_auth)):
+    with db() as conn:
+        conn.execute("DELETE FROM holidays WHERE id = ?", (holiday_id,))
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------------------
+# Frontend estático (PWA) — montado por último para não sombrear a API
+# ---------------------------------------------------------------------------
+@app.get("/sw.js", include_in_schema=False)
+def service_worker():
+    return FileResponse(STATIC_DIR / "sw.js", media_type="application/javascript",
+                        headers={"Cache-Control": "no-cache", "Service-Worker-Allowed": "/"})
+
+
+if STATIC_DIR.exists():
+    app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="static")

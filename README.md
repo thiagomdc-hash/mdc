@@ -1,0 +1,270 @@
+# Ponto — controle de jornada self-hosted
+
+App minimalista para registrar a jornada de trabalho com controles estilo *player* (▶ ❚❚ ■),
+previsão de "hora de ir embora", relatórios com linha de meta, banco de horas, exportação CSV,
+PWA instalável e endpoints prontos para widgets no Android.
+
+**Stack:** FastAPI + SQLite (stdlib, sem ORM) · PWA em HTML/CSS/JS puro (sem build, sem CDN; o
+gráfico é SVG próprio) · Docker multi-arch (`linux/arm64` e `linux/amd64`). O container usa
+cerca de 35 MB de RAM.
+
+| Hoje (claro) | Hoje (escuro) | Trava do Stop |
+|---|---|---|
+| ![](docs/home-light.png) | ![](docs/home-dark.png) | ![](docs/stop-modal.png) |
+
+![Relatórios](docs/reports.png)
+
+---
+
+## 1. Estrutura de pastas
+
+```
+.
+├── app/
+│   ├── main.py                  # backend completo (API, regras, alertas, CSV, backup)
+│   └── static/                  # PWA servido pelo próprio FastAPI
+│       ├── index.html
+│       ├── app.js               # telas Hoje / Dia / Relatórios / Ajustes
+│       ├── styles.css           # design tokens, claro/escuro automáticos
+│       ├── sw.js                # service worker (shell offline, API sempre online)
+│       ├── manifest.webmanifest # PWA + atalhos de ícone (Play/Pausa/Stop)
+│       └── icons/
+├── tests/test_app.py            # testes das regras de cálculo e da API
+├── Dockerfile                   # multi-stage, usuário não-root, healthcheck
+├── docker-compose.yml           # app + Caddy (HTTPS) opcional
+├── .env.example
+└── requirements.txt
+```
+
+### Modelagem do banco (SQLite em `/data/ponto.db`)
+
+```sql
+daily_sessions (id, work_date UNIQUE 'YYYY-MM-DD', status idle|working|paused|closed,
+                tag, note, created_at, updated_at)
+time_events    (id, session_id → daily_sessions, event_type start|pause|resume|stop,
+                ts 'YYYY-MM-DDTHH:MM:SS', source web|api|manual, note,
+                original_ts  -- horário original quando editado manualmente
+                edited_at, created_at)
+settings       (key PRIMARY KEY, value JSON)
+holidays       (id, date UNIQUE, name)
+```
+
+Os horários são gravados na hora local (`TZ`), com precisão de segundos. `status` é um cache
+derivado dos eventos e é recalculado a cada alteração.
+
+### Regras de cálculo
+
+Máquina de estados: `idle → start → working ⇄ (pause/resume) paused → stop → closed → resume → working`.
+
+- **Trabalhado líquido** = soma dos intervalos `start|resume → pause|stop` (o intervalo em
+  andamento conta até agora).
+- **Pausas** = soma dos intervalos `pause → resume|stop`.
+- **Saldo** = trabalhado − meta do dia. A meta vem do dia da semana; feriados têm meta 0.
+- **Hora de ir embora** = agora + (meta − trabalhado). Como só o tempo líquido conta, as pausas já
+  feitas ficam automaticamente descontadas. Se ainda não houve pausa, também é mostrada a previsão
+  *com almoço*, usando a meta de almoço configurada.
+- Uma jornada que passa da meia-noite continua pertencendo ao dia em que começou.
+- Edições manuais são validadas: a sequência de eventos tem que continuar coerente (ex.: não
+  existe "retorno" antes do "início") e não se registra nada no futuro.
+
+---
+
+## 2. API
+
+Autenticação (qualquer uma serve):
+
+- **Navegador/PWA:** `POST /api/login {"pin": "..."}` → cookie de sessão HttpOnly assinado.
+- **Widgets/scripts:** `Authorization: Bearer <API_TOKEN>`, `X-API-Key: <API_TOKEN>` ou `?token=<API_TOKEN>`.
+- **Somente leitura:** `STATUS_TOKEN` (opcional) só vale em `GET /api/status`. Use esse no KWGT.
+
+| Método | Rota | Descrição |
+|---|---|---|
+| POST/GET | `/api/action/play` | Inicia o dia ou retoma após pausa/encerramento |
+| POST/GET | `/api/action/pause` | Registra uma pausa |
+| POST/GET | `/api/action/stop?mode=end` | Encerra o dia |
+| POST/GET | `/api/action/stop?mode=pause` | O Stop vira "apenas pausa" |
+| POST/GET | `/api/action/stop` *(sem mode)* | **Trava:** não grava nada e responde `409 needs_confirmation` |
+| GET | `/api/status` | Estado atual (JSON enxuto) |
+| GET | `/api/day/{data}` · PATCH | Dia completo com eventos · altera etiqueta/observação |
+| POST | `/api/day/{data}/events` | Marcação manual (`event_type`, `time`, `note`) |
+| PATCH/DELETE | `/api/events/{id}` | Corrige horário/tipo/justificativa · exclui |
+| GET | `/api/report?start=&end=&tag=` | Dias + resumo (média, banco de horas, dias acima da meta) |
+| GET | `/api/export/csv?month=YYYY-MM` | Espelho de ponto (`;` + BOM UTF-8, abre direto no Excel) |
+| GET | `/api/backup` | Cópia consistente do SQLite |
+| GET/PUT | `/api/settings` | Metas por dia da semana, almoço, alertas, etiquetas, webhook |
+| GET/POST/DELETE | `/api/holidays` | Feriados |
+| GET | `/api/docs` | Swagger |
+
+Modificadores das ações e do status: `?plain=1` devolve só uma linha de texto (bom para toast),
+`?full=1` devolve o dia completo com os eventos.
+
+```json
+// GET /api/status
+{
+  "state": "working", "state_label": "Trabalhando", "work_date": "2026-12-14",
+  "worked": "04:44", "pause": "00:52", "balance": "-03:16", "target": "08:00",
+  "expected_exit": "17:50", "expected_exit_with_lunch": "17:50",
+  "last_event": {"type": "resume", "time": "13:24:05"},
+  "tag": "Home Office", "alerts": [],
+  "text": "▶ Trabalhando · 04:44 · sai 17:50"
+}
+```
+
+---
+
+## 3. Deploy na Oracle Cloud (Always Free)
+
+**Shape:** a `VM.Standard.A1.Flex` (ARM64, ex.: 1 OCPU / 6 GB) é a mais folgada. A
+`VM.Standard.E2.1.Micro` (AMD64, 1 GB) também roda bem. A imagem é a mesma nas duas
+arquiteturas: o `docker build` na própria VM gera a versão certa.
+
+### 3.1 Preparar a VM (Ubuntu 22.04/24.04)
+
+```bash
+# Docker + plugin compose
+curl -fsSL https://get.docker.com | sudo sh
+sudo usermod -aG docker $USER && newgrp docker
+```
+
+**Liberar portas 80/443.** Na Oracle isso é feito em dois lugares:
+
+1. **Console OCI** → Networking → VCN → *Security List* (ou NSG) da sub-rede → *Add Ingress Rules*:
+   origem `0.0.0.0/0`, TCP, portas `80` e `443`.
+2. **Firewall da VM.** As imagens Ubuntu da Oracle vêm com regras `iptables` que bloqueiam tudo:
+   ```bash
+   sudo iptables -I INPUT 6 -m state --state NEW -p tcp --dport 80  -j ACCEPT
+   sudo iptables -I INPUT 6 -m state --state NEW -p tcp --dport 443 -j ACCEPT
+   sudo netfilter-persistent save
+   ```
+   (Oracle Linux: `sudo firewall-cmd --permanent --add-service={http,https} && sudo firewall-cmd --reload`.)
+
+### 3.2 Domínio
+
+O PWA (service worker, instalação, notificações) **exige HTTPS**. Aponte um registro DNS `A` para o
+IP público da VM. Sem domínio próprio, um subdomínio gratuito do [DuckDNS](https://www.duckdns.org)
+resolve (ex.: `meuponto.duckdns.org`).
+
+### 3.3 Subir
+
+```bash
+git clone <este-repo> ponto && cd ponto
+cp .env.example .env
+# gere segredos fortes:
+sed -i "s/^API_TOKEN=.*/API_TOKEN=$(openssl rand -hex 24)/; s/^SECRET_KEY=.*/SECRET_KEY=$(openssl rand -hex 32)/" .env
+nano .env        # defina APP_PIN e DOMAIN (e STATUS_TOKEN se for usar KWGT)
+
+docker compose --profile https up -d --build
+docker compose logs -f
+```
+
+O Caddy emite e renova o certificado Let's Encrypt sozinho. Depois é só abrir `https://SEU_DOMINIO`.
+
+> **Teste rápido sem domínio:** troque a porta do serviço `ponto` para `"8000:8000"`, defina
+> `COOKIE_SECURE=false` e rode `docker compose up -d`. Abra a porta 8000 na Security List e no
+> iptables e acesse `http://IP:8000`. Tudo funciona, menos instalação do PWA e service worker.
+
+> **Docker Hub com limite de downloads?** Use um espelho da mesma imagem oficial:
+> `docker compose build --build-arg PYTHON_IMAGE=mirror.gcr.io/library/python:3.12-slim`.
+
+### 3.4 Operação
+
+```bash
+# atualizar
+git pull && docker compose --profile https up -d --build
+
+# backup diário do banco (cron do host), usando a API de backup consistente
+0 23 * * * curl -fsS -H "Authorization: Bearer SEU_API_TOKEN" https://SEU_DOMINIO/api/backup -o ~/backups/ponto-$(date +\%F).db
+
+# restaurar um backup
+docker compose stop ponto
+docker run --rm -v ponto_ponto_data:/data -v $PWD:/b alpine sh -c "cp /b/ponto-AAAA-MM-DD.db /data/ponto.db && rm -f /data/ponto.db-wal /data/ponto.db-shm && chown 1000:1000 /data/ponto.db"
+docker compose start ponto
+```
+
+(O nome do volume é `<pasta>_ponto_data`. Confira com `docker volume ls`.)
+
+---
+
+## 4. Android
+
+### 4.1 Instalar o PWA
+
+Abra o site no Chrome → menu ⋮ → **Instalar app**. Com toque longo no ícone aparecem os
+atalhos **Play / Pausa / Stop**. O Stop sempre abre o modal de confirmação.
+
+### 4.2 Botões na tela inicial com **HTTP Shortcuts** (gratuito, recomendado)
+
+Instale o [HTTP Shortcuts](https://http-shortcuts.rmy.ch/) (Play Store / F-Droid) e crie três atalhos
+do tipo *Regular Shortcut*:
+
+| Atalho | Método | URL |
+|---|---|---|
+| ▶ Play | POST | `https://SEU_DOMINIO/api/action/play?plain=1` |
+| ❚❚ Pausa | POST | `https://SEU_DOMINIO/api/action/pause?plain=1` |
+| ■ Stop | POST | `https://SEU_DOMINIO/api/action/stop?mode=end&plain=1` |
+
+Em cada atalho:
+
+1. **Authentication** → *Bearer Authentication* → cole o `API_TOKEN`.
+2. **Response Handling** → *On success*: **Show as toast** (mostra algo como `▶ Trabalhando · 04:44 · sai 17:50`).
+   Em caso de erro (ex.: pausar algo que já está pausado) o toast mostra `⚠ Ação indisponível…`.
+3. **Só no Stop:** *Trigger & Execution Settings* → ative **Require Confirmation**. Assim o
+   Android pede confirmação nativa antes de encerrar o dia.
+
+**Stop com as mesmas opções do app (recomendado):** crie uma variável global do tipo
+**Select** chamada `modo`, com as opções `Encerrar Dia` → valor `end` e `Apenas Pausa` → valor
+`pause`. Use a URL `https://SEU_DOMINIO/api/action/stop?mode={modo}&plain=1`. Ao tocar, aparece
+o mesmo diálogo do app, e *Cancelar* não envia nada.
+
+Para colocar na tela inicial: toque longo no atalho → **Place on Home Screen**, ou adicione o widget
+*HTTP Shortcuts* e escolha o atalho. Dá para agrupar os três numa categoria e usar o widget de
+categoria.
+
+Um quarto atalho `GET /api/status?plain=1` serve como "consultar" rápido.
+
+### 4.3 Widget de status com **KWGT** (opcional)
+
+O KWGT não envia cabeçalhos, então use o token somente-leitura na URL:
+
+- Texto do widget: `$wg("https://SEU_DOMINIO/api/status?token=SEU_STATUS_TOKEN", json, .text)$`
+- Outros campos: `.worked`, `.expected_exit`, `.balance`, `.state_label`
+- Cor por estado: `$if(wg("…", json, .state) = working, #34D399, wg("…", json, .state) = paused, #FBBF5C, #94A3B8)$`
+- Botões: *Touch* → **Launch Shortcut** → escolha os atalhos do HTTP Shortcuts criados acima.
+
+Ajuste a atualização do KWGT para 1–5 min. O `STATUS_TOKEN` não consegue registrar ações.
+
+### 4.4 Notificações push (pausa longa, jornada esquecida, meta atingida)
+
+O servidor verifica a cada minuto e envia um webhook uma única vez por ocorrência. Com o app
+[ntfy](https://ntfy.sh) (gratuito):
+
+1. No app ntfy, assine um tópico difícil de adivinhar, ex.: `ponto-7f3a9c2e1b`.
+2. Em **Ajustes → Notificações** do Ponto, cole `https://ntfy.sh/ponto-7f3a9c2e1b`, formato
+   *ntfy*, e toque em **Testar**.
+
+O formato *JSON genérico* (`{"title","message","kind"}`) serve para Home Assistant, n8n, Gotify
+via bridge e afins. Com o app aberto, também existem alertas visuais e notificações do navegador
+(ative em Ajustes).
+
+---
+
+## Desenvolvimento local
+
+```bash
+python -m venv .venv && . .venv/bin/activate
+pip install -r requirements-dev.txt
+pytest -q
+DB_PATH=./data/ponto.db APP_PIN=1234 API_TOKEN=dev uvicorn app.main:app --reload
+# http://localhost:8000  (localhost conta como contexto seguro: o service worker funciona)
+```
+
+## Segurança
+
+- O PIN abre um cookie `HttpOnly`, `SameSite=Strict`, assinado com HMAC e com validade
+  configurável. Após 8 erros em 15 min, o IP fica bloqueado temporariamente.
+- Tokens são comparados em tempo constante. Respostas da API saem com `Cache-Control: no-store`
+  e o service worker nunca guarda `/api/*` em cache.
+- O container roda como usuário sem privilégios (uid 1000) e o app só fica exposto em
+  `127.0.0.1`. O acesso externo passa pelo Caddy com HTTPS.
+- Prefira `POST` com cabeçalho `Authorization`. `GET` com `?token=` existe para
+  automações que não enviam cabeçalhos, mas deixa o token em logs e históricos.

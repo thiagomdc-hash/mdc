@@ -1,0 +1,41 @@
+services:
+  ponto:
+    build: .
+    image: ponto:latest
+    container_name: ponto
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      TZ: ${TZ:-America/Sao_Paulo}
+      DB_PATH: /data/ponto.db
+    volumes:
+      - ponto_data:/data            # banco SQLite em /data/ponto.db
+    ports:
+      # Só localhost: o acesso externo passa pelo Caddy (HTTPS).
+      # Para testar sem domínio, troque por "8000:8000" (sem PWA/Service Worker fora de HTTPS).
+      - "127.0.0.1:8000:8000"
+    mem_limit: 256m
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  # HTTPS automático (Let's Encrypt). Suba com: docker compose --profile https up -d
+  caddy:
+    image: caddy:2-alpine
+    profiles: ["https"]
+    restart: unless-stopped
+    depends_on: [ponto]
+    command: caddy reverse-proxy --from ${DOMAIN:?defina DOMAIN no .env} --to ponto:8000
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+    mem_limit: 128m
+
+volumes:
+  ponto_data:
+  caddy_data:
+  caddy_config:

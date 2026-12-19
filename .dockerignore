@@ -1,0 +1,10 @@
+.git
+.env
+data/
+tests/
+**/__pycache__
+**/*.pyc
+*.db
+*.db-*
+README.md
+docs/
