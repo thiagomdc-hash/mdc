@@ -50,12 +50,16 @@ ALERT_INTERVAL = int(os.getenv("ALERT_CHECK_SECONDS", "60"))
 STATIC_DIR = Path(__file__).parent / "static"
 COOKIE_NAME = "ponto_session"
 
-# Login com Google (OpenID Connect). Fica ativo quando as três variáveis abaixo existem.
+# Login com Google (OpenID Connect). Fica ativo quando client id/secret existem.
+# Se ALLOWED_EMAILS ficar vazio, QUALQUER conta Google verificada pode entrar
+# (sem lista de permissão) — use com cuidado, pois qualquer pessoa com o link
+# e uma conta Google passa a acessar os registros de ponto.
 GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "").strip()
 GOOGLE_CLIENT_SECRET = os.getenv("GOOGLE_CLIENT_SECRET", "").strip()
 ALLOWED_EMAILS = {e.strip().lower() for e in os.getenv("ALLOWED_EMAILS", "").split(",") if e.strip()}
 PUBLIC_URL = os.getenv("PUBLIC_URL", "").strip().rstrip("/")
-GOOGLE_ENABLED = bool(GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET and ALLOWED_EMAILS)
+GOOGLE_ENABLED = bool(GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET)
+GOOGLE_OPEN_LOGIN = GOOGLE_ENABLED and not ALLOWED_EMAILS
 GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
 OAUTH_COOKIE = "ponto_oauth"
@@ -450,7 +454,7 @@ def session_subject(value: Optional[str]) -> Optional[str]:
     if subject == "pin":
         return subject if APP_PIN else None
     if subject.startswith("google:"):
-        return subject if GOOGLE_ENABLED and subject[7:] in ALLOWED_EMAILS else None
+        return subject if GOOGLE_ENABLED and (GOOGLE_OPEN_LOGIN or subject[7:] in ALLOWED_EMAILS) else None
     return None
 
 
@@ -541,7 +545,9 @@ async def alert_loop() -> None:
 async def lifespan(_: FastAPI):
     init_db()
     if (GOOGLE_CLIENT_ID or GOOGLE_CLIENT_SECRET) and not GOOGLE_ENABLED:
-        log.warning("Login com Google desativado: defina GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET e ALLOWED_EMAILS.")
+        log.warning("Login com Google desativado: defina GOOGLE_CLIENT_ID e GOOGLE_CLIENT_SECRET.")
+    if GOOGLE_OPEN_LOGIN:
+        log.warning("ALLOWED_EMAILS vazio: QUALQUER conta Google poderá entrar no Ponto.")
     if not APP_PIN and not GOOGLE_ENABLED:
         log.warning("Nem APP_PIN nem login com Google configurados: o login pelo navegador ficará indisponível.")
     if not API_TOKEN:
@@ -751,7 +757,7 @@ def google_callback(request: Request, code: Optional[str] = None, state: Optiona
     )
     if not valid:
         return _login_error("token")
-    if not claims.get("email_verified") or email not in ALLOWED_EMAILS:
+    if not claims.get("email_verified") or (not GOOGLE_OPEN_LOGIN and email not in ALLOWED_EMAILS):
         log.warning("login Google recusado para %s", email or "?")
         return _login_error("email")
     log.info("login Google: %s", email)

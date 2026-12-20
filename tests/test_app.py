@@ -221,3 +221,16 @@ def test_google_session_revoked_when_email_removed(client):
     assert c.get("/api/status").status_code == 200
     client.m.ALLOWED_EMAILS.discard("eu@example.com")
     assert c.get("/api/status").status_code == 401
+
+
+def test_google_open_login_allows_any_email(client):
+    # Com ALLOWED_EMAILS vazio (login aberto), qualquer e-mail verificado é aceito.
+    client.m.ALLOWED_EMAILS.clear()
+    client.m.GOOGLE_OPEN_LOGIN = True
+    c, r, _ = _google_flow(client, {"email": "qualquer@gmail.com"})
+    assert r.status_code == 303 and r.headers["location"] == "/"
+    assert c.get("/api/status").status_code == 200
+    assert c.get("/api/me").json() == {"via": "google", "email": "qualquer@gmail.com"}
+    # e-mail não verificado continua recusado mesmo com login aberto
+    _, r2, _ = _google_flow(client, {"email": "outro@gmail.com", "email_verified": False})
+    assert r2.headers["location"] == "/?auth_error=email"

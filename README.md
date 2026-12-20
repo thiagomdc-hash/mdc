@@ -238,8 +238,11 @@ O Caddy emite e renova o certificado Let's Encrypt sozinho. Depois é só abrir 
 
 ### 3.4 Login com Google (opcional)
 
-O login usa OpenID Connect com PKCE e não precisa de bibliotecas extras. Só entram as contas
-listadas em `ALLOWED_EMAILS`.
+O login usa OpenID Connect com PKCE e não precisa de bibliotecas extras. Por padrão, só entram
+as contas listadas em `ALLOWED_EMAILS`. Se você deixar `ALLOWED_EMAILS` vazio, **qualquer conta
+Google verificada poderá entrar** — não há mais controle de quem acessa os registros de ponto, então
+use essa opção só se tiver certeza de que não há problema em compartilhar o acesso com qualquer
+pessoa que tenha o link.
 
 1. Acesse o [Google Cloud Console](https://console.cloud.google.com/) e crie um projeto (ex.: "Ponto").
 2. **APIs e serviços → Tela de consentimento OAuth** (ou *Google Auth Platform*):
@@ -247,7 +250,9 @@ listadas em `ALLOWED_EMAILS`.
    - escopos: nenhum além dos padrão (`openid`, `email`). Como são escopos básicos, não é
      preciso passar por verificação do Google;
    - em **Público-alvo / Usuários de teste**, adicione o(s) seu(s) e-mail(s). Para uso pessoal, o app
-     pode ficar em modo *Teste* para sempre.
+     pode ficar em modo *Teste* para sempre — mas nesse modo **só os e-mails cadastrados aqui como
+     usuários de teste conseguem logar**, mesmo com `ALLOWED_EMAILS` vazio no `.env`. Para liberar
+     qualquer conta Google (sem lista), é preciso publicar o app em **Produção** nesta tela.
 3. **Credenciais (ou Clientes) → Criar ID do cliente OAuth** → tipo **Aplicativo da Web**:
    - **URIs de redirecionamento autorizados:** `https://SEU_DOMINIO/api/auth/google/callback`.
      O Google exige HTTPS. A única exceção é `http://localhost`, útil em desenvolvimento.
@@ -255,7 +260,7 @@ listadas em `ALLOWED_EMAILS`.
    ```env
    GOOGLE_CLIENT_ID=1234567890-abc.apps.googleusercontent.com
    GOOGLE_CLIENT_SECRET=GOCSPX-...
-   ALLOWED_EMAILS=voce@gmail.com
+   ALLOWED_EMAILS=voce@gmail.com   # vazio = qualquer conta Google pode entrar
    PUBLIC_URL=https://SEU_DOMINIO
    APP_PIN=            # vazio = só Google; preenchido = Google + PIN como reserva
    ```
