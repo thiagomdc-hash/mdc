@@ -20,6 +20,11 @@ services:
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       ALLOWED_EMAILS: ${ALLOWED_EMAILS:-}
+      # Dono dos registros quando o acesso é via API_TOKEN/STATUS_TOKEN (widget de
+      # celular, HTTP Shortcuts, KWGT), já que esse acesso não carrega cookie de
+      # login. Padrão 'pin'. Para apontar o widget para uma conta Google específica,
+      # use "google:seu-email@gmail.com".
+      WIDGET_OWNER: ${WIDGET_OWNER:-pin}
       WEBHOOK_URL: ${WEBHOOK_URL:-}
       WEBHOOK_FORMAT: ${WEBHOOK_FORMAT:-ntfy}
       ALERT_CHECK_SECONDS: ${ALERT_CHECK_SECONDS:-60}

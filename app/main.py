@@ -60,6 +60,10 @@ ALLOWED_EMAILS = {e.strip().lower() for e in os.getenv("ALLOWED_EMAILS", "").spl
 PUBLIC_URL = os.getenv("PUBLIC_URL", "").strip().rstrip("/")
 GOOGLE_ENABLED = bool(GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET)
 GOOGLE_OPEN_LOGIN = GOOGLE_ENABLED and not ALLOWED_EMAILS
+# Dono usado para acesso via token de API/widget (não carrega cookie, logo não dá
+# para saber "quem" fez a chamada). Por padrão cai no mesmo dono do PIN, mas pode
+# ser apontado para uma conta Google específica (ex.: "google:voce@gmail.com").
+WIDGET_OWNER = os.getenv("WIDGET_OWNER", "pin").strip() or "pin"
 GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
 OAUTH_COOKIE = "ponto_oauth"
@@ -100,13 +104,15 @@ PRAGMA foreign_keys = ON;
 
 CREATE TABLE IF NOT EXISTS daily_sessions (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    work_date   TEXT    NOT NULL UNIQUE,              -- YYYY-MM-DD (dia em que a jornada começou)
+    owner       TEXT    NOT NULL DEFAULT 'pin',        -- 'pin' ou 'google:email' — quem é o dono do dia
+    work_date   TEXT    NOT NULL,                      -- YYYY-MM-DD (dia em que a jornada começou)
     status      TEXT    NOT NULL DEFAULT 'idle'
                 CHECK (status IN ('idle','working','paused','closed')),
     tag         TEXT,
     note        TEXT,
     created_at  TEXT    NOT NULL,
-    updated_at  TEXT    NOT NULL
+    updated_at  TEXT    NOT NULL,
+    UNIQUE (owner, work_date)
 );
 
 CREATE TABLE IF NOT EXISTS time_events (
@@ -123,21 +129,84 @@ CREATE TABLE IF NOT EXISTS time_events (
 CREATE INDEX IF NOT EXISTS idx_events_session_ts ON time_events(session_id, ts);
 
 CREATE TABLE IF NOT EXISTS settings (
-    key    TEXT PRIMARY KEY,
-    value  TEXT NOT NULL                              -- JSON
+    owner  TEXT NOT NULL DEFAULT 'pin',
+    key    TEXT NOT NULL,
+    value  TEXT NOT NULL,                              -- JSON
+    PRIMARY KEY (owner, key)
 );
 
 CREATE TABLE IF NOT EXISTS holidays (
     id     INTEGER PRIMARY KEY AUTOINCREMENT,
-    date   TEXT NOT NULL UNIQUE,                      -- YYYY-MM-DD
+    date   TEXT NOT NULL UNIQUE,                      -- YYYY-MM-DD (compartilhado entre todos os usuários)
     name   TEXT NOT NULL
 );
 """
 
 
+def _migrate_to_per_owner(conn: sqlite3.Connection) -> None:
+    """Esquemas antigos tinham `daily_sessions.work_date` e `settings.key` como
+    chave única global (sem conceito de dono). Esta migração recria as duas
+    tabelas no novo formato, preservando os dados existentes sob o dono 'pin'
+    (o comportamento até então era de fato um único usuário compartilhado)."""
+    tables = {r["name"] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    cols_sessions = (
+        {r["name"] for r in conn.execute("PRAGMA table_info(daily_sessions)")} if "daily_sessions" in tables else set()
+    )
+    cols_settings = {r["name"] for r in conn.execute("PRAGMA table_info(settings)")} if "settings" in tables else set()
+    needs_sessions = bool(cols_sessions) and "owner" not in cols_sessions
+    needs_settings = bool(cols_settings) and "owner" not in cols_settings
+    if not (needs_sessions or needs_settings):
+        return
+    # Importante: desligar a checagem de FK durante a migração. `time_events` referencia
+    # daily_sessions com ON DELETE CASCADE, e o SQLite dispara esse cascade também no
+    # DROP TABLE do nome antigo (após o RENAME) quando a checagem está ligada — o que
+    # apagaria todos os eventos já registrados.
+    fk_was_on = conn.execute("PRAGMA foreign_keys").fetchone()[0]
+    conn.execute("PRAGMA foreign_keys = OFF")
+    try:
+        if needs_sessions:
+            log.warning("Migrando daily_sessions para separar registros por usuário (owner).")
+            conn.executescript("""
+                ALTER TABLE daily_sessions RENAME TO daily_sessions_old;
+                CREATE TABLE daily_sessions (
+                    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                    owner       TEXT    NOT NULL DEFAULT 'pin',
+                    work_date   TEXT    NOT NULL,
+                    status      TEXT    NOT NULL DEFAULT 'idle'
+                                CHECK (status IN ('idle','working','paused','closed')),
+                    tag         TEXT,
+                    note        TEXT,
+                    created_at  TEXT    NOT NULL,
+                    updated_at  TEXT    NOT NULL,
+                    UNIQUE (owner, work_date)
+                );
+                INSERT INTO daily_sessions (id, owner, work_date, status, tag, note, created_at, updated_at)
+                    SELECT id, 'pin', work_date, status, tag, note, created_at, updated_at FROM daily_sessions_old;
+                DROP TABLE daily_sessions_old;
+            """)
+            n = conn.execute("SELECT COUNT(*) FROM time_events").fetchone()[0]
+            log.warning("Migração concluída: %d evento(s) preservado(s) em time_events.", n)
+        if needs_settings:
+            log.warning("Migrando settings para separar preferências por usuário (owner).")
+            conn.executescript("""
+                ALTER TABLE settings RENAME TO settings_old;
+                CREATE TABLE settings (
+                    owner  TEXT NOT NULL DEFAULT 'pin',
+                    key    TEXT NOT NULL,
+                    value  TEXT NOT NULL,
+                    PRIMARY KEY (owner, key)
+                );
+                INSERT INTO settings (owner, key, value) SELECT 'pin', key, value FROM settings_old;
+                DROP TABLE settings_old;
+            """)
+    finally:
+        conn.execute(f"PRAGMA foreign_keys = {'ON' if fk_was_on else 'OFF'}")
+
+
 def init_db() -> None:
     Path(DB_PATH).parent.mkdir(parents=True, exist_ok=True)
     with db() as conn:
+        _migrate_to_per_owner(conn)
         conn.executescript(SCHEMA)
 
 
@@ -188,9 +257,9 @@ def hm(seconds: int | float, signed: bool = False) -> str:
 # ---------------------------------------------------------------------------
 # Configurações e feriados
 # ---------------------------------------------------------------------------
-def get_settings(conn: sqlite3.Connection) -> dict[str, Any]:
+def get_settings(conn: sqlite3.Connection, owner: str) -> dict[str, Any]:
     out = dict(DEFAULT_SETTINGS)
-    for row in conn.execute("SELECT key, value FROM settings"):
+    for row in conn.execute("SELECT key, value FROM settings WHERE owner = ?", (owner,)):
         if row["key"] in DEFAULT_SETTINGS:
             out[row["key"]] = json.loads(row["value"])
     return out
@@ -334,36 +403,43 @@ def refresh_status(conn: sqlite3.Connection, session_id: int) -> str:
     return state
 
 
-def get_or_create_session(conn: sqlite3.Connection, work_date: str) -> dict:
-    row = conn.execute("SELECT * FROM daily_sessions WHERE work_date = ?", (work_date,)).fetchone()
+def get_or_create_session(conn: sqlite3.Connection, owner: str, work_date: str) -> dict:
+    row = conn.execute(
+        "SELECT * FROM daily_sessions WHERE owner = ? AND work_date = ?", (owner, work_date)
+    ).fetchone()
     if row:
         return dict(row)
-    s = get_settings(conn)
+    s = get_settings(conn, owner)
     ts = fmt_ts(now_local())
     conn.execute(
-        "INSERT INTO daily_sessions (work_date, status, tag, created_at, updated_at) VALUES (?, 'idle', ?, ?, ?)",
-        (work_date, s.get("default_tag") or None, ts, ts),
+        "INSERT INTO daily_sessions (owner, work_date, status, tag, created_at, updated_at)"
+        " VALUES (?, ?, 'idle', ?, ?, ?)",
+        (owner, work_date, s.get("default_tag") or None, ts, ts),
     )
-    return dict(conn.execute("SELECT * FROM daily_sessions WHERE work_date = ?", (work_date,)).fetchone())
+    return dict(conn.execute(
+        "SELECT * FROM daily_sessions WHERE owner = ? AND work_date = ?", (owner, work_date)
+    ).fetchone())
 
 
-def active_session(conn: sqlite3.Connection, now: datetime) -> dict:
-    """Sessão sobre a qual as ações rápidas operam.
+def active_session(conn: sqlite3.Connection, owner: str, now: datetime) -> dict:
+    """Sessão sobre a qual as ações rápidas operam (escopada ao dono/usuário).
 
     Uma jornada aberta (trabalhando/pausada) de um dia anterior continua sendo a
     ativa (turnos que viram a meia-noite). Caso contrário, usa-se a de hoje.
     """
     row = conn.execute(
-        "SELECT * FROM daily_sessions WHERE status IN ('working','paused') ORDER BY work_date DESC LIMIT 1"
+        "SELECT * FROM daily_sessions WHERE owner = ? AND status IN ('working','paused')"
+        " ORDER BY work_date DESC LIMIT 1",
+        (owner,),
     ).fetchone()
     if row:
         return dict(row)
-    return get_or_create_session(conn, now.date().isoformat())
+    return get_or_create_session(conn, owner, now.date().isoformat())
 
 
-def day_payload(conn: sqlite3.Connection, session: dict, now: Optional[datetime] = None) -> dict:
+def day_payload(conn: sqlite3.Connection, owner: str, session: dict, now: Optional[datetime] = None) -> dict:
     now = now or now_local()
-    settings = get_settings(conn)
+    settings = get_settings(conn, owner)
     d = date.fromisoformat(session["work_date"])
     hol = holidays_between(conn, d, d)
     target = target_minutes_for(d, settings, hol)
@@ -387,9 +463,9 @@ def day_payload(conn: sqlite3.Connection, session: dict, now: Optional[datetime]
     }
 
 
-def apply_action(conn: sqlite3.Connection, action: str, source: str, note: Optional[str] = None) -> dict:
+def apply_action(conn: sqlite3.Connection, owner: str, action: str, source: str, note: Optional[str] = None) -> dict:
     now = now_local()
-    session = active_session(conn, now)
+    session = active_session(conn, owner, now)
     state = session["status"]
     mapping = {
         "play": {"idle": "start", "paused": "resume", "closed": "resume"},
@@ -412,7 +488,7 @@ def apply_action(conn: sqlite3.Connection, action: str, source: str, note: Optio
     )
     refresh_status(conn, session["id"])
     session = dict(conn.execute("SELECT * FROM daily_sessions WHERE id = ?", (session["id"],)).fetchone())
-    return day_payload(conn, session, now)
+    return day_payload(conn, owner, session, now)
 
 
 # ---------------------------------------------------------------------------
@@ -492,6 +568,31 @@ def require_status_auth(request: Request) -> str:
     return require_auth(request)
 
 
+def current_owner(request: Request, who: str) -> str:
+    """Identifica de quem são os registros desta requisição.
+
+    Login web (cookie) -> o próprio sujeito autenticado ('pin' ou 'google:email'),
+    de modo que cada conta Google enxergue só os seus próprios dias. Acesso via
+    token de API/widget não carrega cookie, então usa um dono fixo (WIDGET_OWNER).
+    """
+    if who == "web":
+        subject = session_subject(request.cookies.get(COOKIE_NAME))
+        if subject:
+            return subject
+    return WIDGET_OWNER
+
+
+def identity(request: Request) -> tuple[str, str]:
+    """Dependência única: devolve (who, owner) para as rotas autenticadas."""
+    who = require_auth(request)
+    return who, current_owner(request, who)
+
+
+def status_identity(request: Request) -> tuple[str, str]:
+    who = require_status_auth(request)
+    return who, current_owner(request, who)
+
+
 # ---------------------------------------------------------------------------
 # Notificações (webhook / ntfy) em segundo plano
 # ---------------------------------------------------------------------------
@@ -516,20 +617,32 @@ def send_webhook(url: str, fmt: str, title: str, message: str, kind: str) -> Non
 
 def check_alerts_once() -> None:
     with db() as conn:
-        settings = get_settings(conn)
-        url = settings.get("webhook_url")
-        if not url:
-            return
-        rows = conn.execute("SELECT * FROM daily_sessions WHERE status IN ('working','paused')").fetchall()
-        payloads = [day_payload(conn, dict(r)) for r in rows]
-    for p in payloads:
-        anchor = p["last_event"]["ts"] if p["last_event"] else ""
-        for a in p["alerts"]:
-            key = (p["session_id"], a["kind"], anchor if a["kind"] == "pause_too_long" else p["work_date"])
-            if key in _sent_alerts:
+        owners = [
+            r["owner"] for r in conn.execute(
+                "SELECT DISTINCT owner FROM daily_sessions WHERE status IN ('working','paused')"
+            )
+        ]
+        to_send = []
+        for owner in owners:
+            settings = get_settings(conn, owner)
+            url = settings.get("webhook_url")
+            if not url:
                 continue
-            _sent_alerts.add(key)
-            send_webhook(url, settings.get("webhook_format", "ntfy"), "Ponto", a["message"], a["kind"])
+            rows = conn.execute(
+                "SELECT * FROM daily_sessions WHERE owner = ? AND status IN ('working','paused')", (owner,)
+            ).fetchall()
+            for r in rows:
+                p = day_payload(conn, owner, dict(r))
+                anchor = p["last_event"]["ts"] if p["last_event"] else ""
+                for a in p["alerts"]:
+                    key = (owner, p["session_id"], a["kind"],
+                           anchor if a["kind"] == "pause_too_long" else p["work_date"])
+                    if key in _sent_alerts:
+                        continue
+                    _sent_alerts.add(key)
+                    to_send.append((url, settings.get("webhook_format", "ntfy"), a["message"], a["kind"]))
+    for url, fmt, message, kind in to_send:
+        send_webhook(url, fmt, "Ponto", message, kind)
 
 
 async def alert_loop() -> None:
@@ -673,11 +786,11 @@ def auth_config():
 
 
 @app.get("/api/me")
-def me(request: Request, who: str = Depends(require_auth)):
-    subject = session_subject(request.cookies.get(COOKIE_NAME)) if who == "web" else None
-    if subject and subject.startswith("google:"):
-        return {"via": "google", "email": subject[7:]}
-    return {"via": subject or who, "email": None}
+def me(ident: tuple[str, str] = Depends(identity)):
+    who, owner = ident
+    if owner.startswith("google:"):
+        return {"via": "google", "email": owner[7:], "owner": owner}
+    return {"via": owner if who == "web" else who, "email": None, "owner": owner}
 
 
 def _redirect_uri(request: Request) -> str:
@@ -815,16 +928,17 @@ def _render(p: dict, full: bool, plain: bool):
 
 
 @app.get("/api/status")
-def status(full: bool = False, plain: bool = False, _: str = Depends(require_status_auth)):
+def status(full: bool = False, plain: bool = False, ident: tuple[str, str] = Depends(status_identity)):
+    _, owner = ident
     with db() as conn:
-        p = day_payload(conn, active_session(conn, now_local()))
+        p = day_payload(conn, owner, active_session(conn, owner, now_local()))
     return _render(p, full, plain)
 
 
-def _action(action: str, who: str, note: Optional[str], full: bool, plain: bool = False):
+def _action(action: str, who: str, owner: str, note: Optional[str], full: bool, plain: bool = False):
     with db() as conn:
         try:
-            p = apply_action(conn, action, "api" if who == "api" else "web", note)
+            p = apply_action(conn, owner, action, "api" if who == "api" else "web", note)
         except HTTPException as exc:
             if plain:
                 return PlainTextResponse(f"⚠ {exc.detail}", status_code=exc.status_code)
@@ -834,14 +948,16 @@ def _action(action: str, who: str, note: Optional[str], full: bool, plain: bool 
 
 @app.api_route("/api/action/play", methods=["POST", "GET"])
 def action_play(note: Optional[str] = None, full: bool = False, plain: bool = False,
-                who: str = Depends(require_auth)):
-    return _action("play", who, note, full, plain)
+                ident: tuple[str, str] = Depends(identity)):
+    who, owner = ident
+    return _action("play", who, owner, note, full, plain)
 
 
 @app.api_route("/api/action/pause", methods=["POST", "GET"])
 def action_pause(note: Optional[str] = None, full: bool = False, plain: bool = False,
-                who: str = Depends(require_auth)):
-    return _action("pause", who, note, full, plain)
+                ident: tuple[str, str] = Depends(identity)):
+    who, owner = ident
+    return _action("pause", who, owner, note, full, plain)
 
 
 @app.api_route("/api/action/stop", methods=["POST", "GET"])
@@ -850,9 +966,10 @@ def action_stop(
     note: Optional[str] = None,
     full: bool = False,
     plain: bool = False,
-    who: str = Depends(require_auth),
+    ident: tuple[str, str] = Depends(identity),
 ):
     """Trava de segurança: sem `mode` explícito nada é gravado e a API pede confirmação."""
+    who, owner = ident
     if mode is None:
         return JSONResponse(
             status_code=409,
@@ -862,46 +979,67 @@ def action_stop(
                 "options": {"end": "/api/action/stop?mode=end", "pause": "/api/action/stop?mode=pause"},
             },
         )
-    return _action("stop_end" if mode == "end" else "stop_pause", who, note, full, plain)
+    return _action("stop_end" if mode == "end" else "stop_pause", who, owner, note, full, plain)
 
 
 # ---------------------------------------------------------------------------
 # Rotas: dias, eventos e edição manual
 # ---------------------------------------------------------------------------
-def _session_by_date(conn: sqlite3.Connection, work_date: str, create: bool = False) -> Optional[dict]:
+def _session_by_date(conn: sqlite3.Connection, owner: str, work_date: str, create: bool = False) -> Optional[dict]:
     try:
         date.fromisoformat(work_date)
     except ValueError:
         raise HTTPException(422, "Data inválida (use YYYY-MM-DD)")
-    row = conn.execute("SELECT * FROM daily_sessions WHERE work_date = ?", (work_date,)).fetchone()
+    row = conn.execute(
+        "SELECT * FROM daily_sessions WHERE owner = ? AND work_date = ?", (owner, work_date)
+    ).fetchone()
     if row:
         return dict(row)
-    return get_or_create_session(conn, work_date) if create else None
+    return get_or_create_session(conn, owner, work_date) if create else None
+
+
+def _event_session_or_404(conn: sqlite3.Connection, owner: str, event_id: int) -> tuple[dict, dict]:
+    """Busca o evento e a sessão-dona, garantindo que pertencem ao `owner` atual.
+    Evento de outro usuário é tratado como inexistente (não vaza se existe ou não)."""
+    ev = conn.execute("SELECT * FROM time_events WHERE id = ?", (event_id,)).fetchone()
+    if not ev:
+        raise HTTPException(404, "Evento não encontrado")
+    ev = dict(ev)
+    s = conn.execute("SELECT * FROM daily_sessions WHERE id = ?", (ev["session_id"],)).fetchone()
+    s = dict(s) if s else None
+    if not s or s["owner"] != owner:
+        raise HTTPException(404, "Evento não encontrado")
+    return ev, s
 
 
 @app.get("/api/day/{work_date}")
-def get_day(work_date: str, _: str = Depends(require_auth)):
+def get_day(work_date: str, ident: tuple[str, str] = Depends(identity)):
+    _, owner = ident
     with db() as conn:
-        s = _session_by_date(conn, work_date) or {"work_date": work_date, "id": None, "tag": None, "note": None}
-        return day_payload(conn, s)
+        s = _session_by_date(conn, owner, work_date) or {
+            "work_date": work_date, "id": None, "tag": None, "note": None,
+        }
+        return day_payload(conn, owner, s)
 
 
 @app.patch("/api/day/{work_date}")
-def patch_day(work_date: str, body: SessionPatch, _: str = Depends(require_auth)):
+def patch_day(work_date: str, body: SessionPatch, ident: tuple[str, str] = Depends(identity)):
+    _, owner = ident
     with db() as conn:
-        s = _session_by_date(conn, work_date, create=True)
+        s = _session_by_date(conn, owner, work_date, create=True)
         fields = body.model_dump(exclude_unset=True)
         for k, v in fields.items():
             conn.execute(f"UPDATE daily_sessions SET {k} = ?, updated_at = ? WHERE id = ?",
                          (v or None, fmt_ts(now_local()), s["id"]))
-        s = _session_by_date(conn, work_date)
-        return day_payload(conn, s)
+        s = _session_by_date(conn, owner, work_date)
+        return day_payload(conn, owner, s)
 
 
 @app.post("/api/day/{work_date}/events", status_code=201)
-def add_event(work_date: str, body: EventIn, _: str = Depends(require_auth)):
+def add_event(work_date: str, body: EventIn, ident: tuple[str, str] = Depends(identity)):
+    _, owner = ident
     with db() as conn:
-        s = _session_by_date(conn, work_date, create=True)
+        s = _session_by_date(conn, owner, work_date, create=True)
         ts = resolve_ts(work_date, body.time)
         evs = session_events(conn, s["id"]) + [{"event_type": body.event_type, "ts": ts, "id": 10**12}]
         evs.sort(key=lambda e: (e["ts"], e["id"]))
@@ -915,17 +1053,14 @@ def add_event(work_date: str, body: EventIn, _: str = Depends(require_auth)):
             (s["id"], body.event_type, ts, body.note, fmt_ts(n), fmt_ts(n)),
         )
         refresh_status(conn, s["id"])
-        return day_payload(conn, _session_by_date(conn, work_date))
+        return day_payload(conn, owner, _session_by_date(conn, owner, work_date))
 
 
 @app.patch("/api/events/{event_id}")
-def patch_event(event_id: int, body: EventPatch, _: str = Depends(require_auth)):
+def patch_event(event_id: int, body: EventPatch, ident: tuple[str, str] = Depends(identity)):
+    _, owner = ident
     with db() as conn:
-        ev = conn.execute("SELECT * FROM time_events WHERE id = ?", (event_id,)).fetchone()
-        if not ev:
-            raise HTTPException(404, "Evento não encontrado")
-        ev = dict(ev)
-        s = dict(conn.execute("SELECT * FROM daily_sessions WHERE id = ?", (ev["session_id"],)).fetchone())
+        ev, s = _event_session_or_404(conn, owner, event_id)
         new_ts = resolve_ts(s["work_date"], body.time) if body.time else ev["ts"]
         new_type = body.event_type or ev["event_type"]
         if parse_ts(new_ts) > now_local() + timedelta(minutes=1):
@@ -942,52 +1077,52 @@ def patch_event(event_id: int, body: EventPatch, _: str = Depends(require_auth))
              ev["ts"] if changed else None, fmt_ts(now_local()), event_id),
         )
         refresh_status(conn, s["id"])
-        return day_payload(conn, _session_by_date(conn, s["work_date"]))
+        return day_payload(conn, owner, _session_by_date(conn, owner, s["work_date"]))
 
 
 @app.delete("/api/day/{work_date}/events")
-def clear_day(work_date: str, _: str = Depends(require_auth)):
+def clear_day(work_date: str, ident: tuple[str, str] = Depends(identity)):
     """Apaga todas as marcações do dia de uma vez (sem validar sequência passo a
     passo, já que ao final não sobra nenhum evento para formar uma sequência)."""
+    _, owner = ident
     with db() as conn:
-        s = _session_by_date(conn, work_date)
+        s = _session_by_date(conn, owner, work_date)
         if not s:
-            return day_payload(conn, {"work_date": work_date, "id": None, "tag": None, "note": None})
+            return day_payload(conn, owner, {"work_date": work_date, "id": None, "tag": None, "note": None})
         conn.execute("DELETE FROM time_events WHERE session_id = ?", (s["id"],))
         refresh_status(conn, s["id"])
-        return day_payload(conn, _session_by_date(conn, work_date))
+        return day_payload(conn, owner, _session_by_date(conn, owner, work_date))
 
 
 @app.delete("/api/events/{event_id}")
-def delete_event(event_id: int, _: str = Depends(require_auth)):
+def delete_event(event_id: int, ident: tuple[str, str] = Depends(identity)):
+    _, owner = ident
     with db() as conn:
-        ev = conn.execute("SELECT * FROM time_events WHERE id = ?", (event_id,)).fetchone()
-        if not ev:
-            raise HTTPException(404, "Evento não encontrado")
-        s = dict(conn.execute("SELECT * FROM daily_sessions WHERE id = ?", (ev["session_id"],)).fetchone())
+        ev, s = _event_session_or_404(conn, owner, event_id)
         evs = [e for e in session_events(conn, s["id"]) if e["id"] != event_id]
         validate_sequence(evs)
         conn.execute("DELETE FROM time_events WHERE id = ?", (event_id,))
         refresh_status(conn, s["id"])
-        return day_payload(conn, _session_by_date(conn, s["work_date"]))
+        return day_payload(conn, owner, _session_by_date(conn, owner, s["work_date"]))
 
 
 # ---------------------------------------------------------------------------
 # Relatórios
 # ---------------------------------------------------------------------------
-def build_report(conn: sqlite3.Connection, start: date, end: date, tag: Optional[str]) -> dict:
+def build_report(conn: sqlite3.Connection, owner: str, start: date, end: date, tag: Optional[str]) -> dict:
     if end < start:
         raise HTTPException(422, "Período inválido")
     if (end - start).days > 400:
         raise HTTPException(422, "Período máximo: 400 dias")
     now = now_local()
     today = now.date()
-    settings = get_settings(conn)
+    settings = get_settings(conn, owner)
     hol = holidays_between(conn, start, end)
     sessions = {
         r["work_date"]: dict(r)
         for r in conn.execute(
-            "SELECT * FROM daily_sessions WHERE work_date BETWEEN ? AND ?", (start.isoformat(), end.isoformat())
+            "SELECT * FROM daily_sessions WHERE owner = ? AND work_date BETWEEN ? AND ?",
+            (owner, start.isoformat(), end.isoformat()),
         )
     }
     days = []
@@ -1056,10 +1191,11 @@ def build_report(conn: sqlite3.Connection, start: date, end: date, tag: Optional
 
 @app.get("/api/report")
 def report(
-    start: date, end: date, tag: Optional[str] = None, _: str = Depends(require_auth),
+    start: date, end: date, tag: Optional[str] = None, ident: tuple[str, str] = Depends(identity),
 ):
+    _, owner = ident
     with db() as conn:
-        return build_report(conn, start, end, tag or None)
+        return build_report(conn, owner, start, end, tag or None)
 
 
 def _month_range(month: str) -> tuple[date, date]:
@@ -1073,16 +1209,17 @@ def _month_range(month: str) -> tuple[date, date]:
 
 
 @app.get("/api/export/csv")
-def export_csv(month: str, tag: Optional[str] = None, _: str = Depends(require_auth)):
+def export_csv(month: str, tag: Optional[str] = None, ident: tuple[str, str] = Depends(identity)):
     """Espelho de ponto do mês. Separador ';' e BOM UTF-8 para abrir direto no Excel pt-BR."""
+    _, owner = ident
     start, end = _month_range(month)
     with db() as conn:
-        rep = build_report(conn, start, end, tag or None)
+        rep = build_report(conn, owner, start, end, tag or None)
         ev_rows = conn.execute(
             "SELECT s.work_date, e.event_type, e.ts, e.note FROM time_events e"
             " JOIN daily_sessions s ON s.id = e.session_id"
-            " WHERE s.work_date BETWEEN ? AND ? ORDER BY e.ts",
-            (start.isoformat(), end.isoformat()),
+            " WHERE s.owner = ? AND s.work_date BETWEEN ? AND ? ORDER BY e.ts",
+            (owner, start.isoformat(), end.isoformat()),
         ).fetchall()
     by_day: dict[str, list] = {}
     for r in ev_rows:
@@ -1143,13 +1280,15 @@ def backup(_: str = Depends(require_auth)):
 # Configurações e feriados
 # ---------------------------------------------------------------------------
 @app.get("/api/settings")
-def read_settings(_: str = Depends(require_auth)):
+def read_settings(ident: tuple[str, str] = Depends(identity)):
+    _, owner = ident
     with db() as conn:
-        return {**get_settings(conn), "timezone": TZ_NAME}
+        return {**get_settings(conn, owner), "timezone": TZ_NAME}
 
 
 @app.put("/api/settings")
-def write_settings(body: SettingsIn, _: str = Depends(require_auth)):
+def write_settings(body: SettingsIn, ident: tuple[str, str] = Depends(identity)):
+    _, owner = ident
     data = body.model_dump(exclude_unset=True)
     if "tags" in data and data["tags"] is not None:
         data["tags"] = [t.strip()[:30] for t in data["tags"] if t.strip()][:20]
@@ -1158,16 +1297,18 @@ def write_settings(body: SettingsIn, _: str = Depends(require_auth)):
             if v is None:
                 continue
             conn.execute(
-                "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                (k, json.dumps(v)),
+                "INSERT INTO settings (owner, key, value) VALUES (?, ?, ?)"
+                " ON CONFLICT(owner, key) DO UPDATE SET value = excluded.value",
+                (owner, k, json.dumps(v)),
             )
-        return {**get_settings(conn), "timezone": TZ_NAME}
+        return {**get_settings(conn, owner), "timezone": TZ_NAME}
 
 
 @app.post("/api/settings/test-webhook")
-def test_webhook(_: str = Depends(require_auth)):
+def test_webhook(ident: tuple[str, str] = Depends(identity)):
+    _, owner = ident
     with db() as conn:
-        s = get_settings(conn)
+        s = get_settings(conn, owner)
     if not s.get("webhook_url"):
         raise HTTPException(422, "Configure a URL do webhook primeiro.")
     send_webhook(s["webhook_url"], s["webhook_format"], "Ponto", "Notificação de teste do Ponto ✔", "test")

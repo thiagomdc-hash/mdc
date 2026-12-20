@@ -199,7 +199,9 @@ def test_google_login_ok(client):
     assert r.status_code == 303 and r.headers["location"] == "/"
     assert seen["verifier"]
     assert c.get("/api/status").status_code == 200
-    assert c.get("/api/me").json() == {"via": "google", "email": "eu@example.com"}
+    assert c.get("/api/me").json() == {
+        "via": "google", "email": "eu@example.com", "owner": "google:eu@example.com",
+    }
 
 
 def test_google_login_rejections(client):
@@ -230,7 +232,45 @@ def test_google_open_login_allows_any_email(client):
     c, r, _ = _google_flow(client, {"email": "qualquer@gmail.com"})
     assert r.status_code == 303 and r.headers["location"] == "/"
     assert c.get("/api/status").status_code == 200
-    assert c.get("/api/me").json() == {"via": "google", "email": "qualquer@gmail.com"}
+    assert c.get("/api/me").json() == {
+        "via": "google", "email": "qualquer@gmail.com", "owner": "google:qualquer@gmail.com",
+    }
     # e-mail não verificado continua recusado mesmo com login aberto
     _, r2, _ = _google_flow(client, {"email": "outro@gmail.com", "email_verified": False})
     assert r2.headers["location"] == "/?auth_error=email"
+
+
+def test_each_user_has_separate_records(client):
+    """Cada conta (PIN ou Google) deve ter seus próprios dias, eventos e
+    configurações — regressão do bug em que todo mundo compartilhava o mesmo
+    registro global de ponto."""
+    client.m.ALLOWED_EMAILS.clear()
+    client.m.GOOGLE_OPEN_LOGIN = True
+
+    # dono do token de API (widget) cai no WIDGET_OWNER == 'pin' por padrão
+    at(client, 8, 0)
+    assert client.post("/api/action/play").json()["state"] == "working"
+
+    alice, _, _ = _google_flow(client, {"email": "alice@example.com"})
+    bob, _, _ = _google_flow(client, {"email": "bob@example.com"})
+
+    # Alice bate o ponto; Bob, que acabou de logar, não deve ver nada disso
+    assert alice.post("/api/action/play").json()["state"] == "working"
+    assert bob.get("/api/status").json()["state"] == "idle"
+
+    today = "2026-12-14"
+    assert len(alice.get(f"/api/day/{today}").json()["events"]) == 1
+    assert len(bob.get(f"/api/day/{today}").json()["events"]) == 0
+    assert len(client.get(f"/api/day/{today}").json()["events"]) == 1  # dono 'pin', via token
+
+    # configurações (ex.: etiquetas) também são por conta
+    alice.put("/api/settings", json={"tags": ["SoAlice"]})
+    assert alice.get("/api/settings").json()["tags"] == ["SoAlice"]
+    assert bob.get("/api/settings").json()["tags"] != ["SoAlice"]
+
+    # Bob não consegue editar nem apagar um evento que é da Alice
+    ev_id = alice.get(f"/api/day/{today}").json()["events"][0]["id"]
+    assert bob.patch(f"/api/events/{ev_id}", json={"note": "indevido"}).status_code == 404
+    assert bob.delete(f"/api/events/{ev_id}").status_code == 404
+    # mas a própria Alice consegue
+    assert alice.patch(f"/api/events/{ev_id}", json={"note": "ok"}).status_code == 200

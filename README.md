@@ -185,7 +185,7 @@ Se o servidor já tem Docker e Portainer:
    | `SECRET_KEY` | outra sequência longa e aleatória |
    | `DOMAIN` | seu domínio, ou `SEU-IP-COM-TRACOS.sslip.io` |
    | `TZ` | `America/Sao_Paulo` |
-   | `STATUS_TOKEN`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `ALLOWED_EMAILS`, `WEBHOOK_URL` | opcionais |
+   | `STATUS_TOKEN`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `ALLOWED_EMAILS`, `WEBHOOK_URL`, `WIDGET_OWNER` | opcionais |
 
    Para gerar os tokens, rode `openssl rand -hex 24` em qualquer terminal (inclusive o Cloud Shell
    da Oracle), ou use um gerador de senhas com 40 ou mais caracteres.
@@ -240,9 +240,15 @@ O Caddy emite e renova o certificado Let's Encrypt sozinho. Depois é só abrir 
 
 O login usa OpenID Connect com PKCE e não precisa de bibliotecas extras. Por padrão, só entram
 as contas listadas em `ALLOWED_EMAILS`. Se você deixar `ALLOWED_EMAILS` vazio, **qualquer conta
-Google verificada poderá entrar** — não há mais controle de quem acessa os registros de ponto, então
-use essa opção só se tiver certeza de que não há problema em compartilhar o acesso com qualquer
-pessoa que tenha o link.
+Google verificada poderá entrar** — não há mais controle de quem *acessa* o app, então use essa
+opção só se tiver certeza de que não há problema em deixar qualquer pessoa com o link criar uma
+conta.
+
+Cada conta Google (cada e-mail) tem seu próprio dia, seus próprios eventos, etiquetas e
+configurações — ninguém vê ou mexe no registro de outra pessoa. A única identidade compartilhada
+é o login por **PIN** (`APP_PIN`): como o PIN não identifica quem o digitou, todo mundo que usa o
+PIN cai no mesmo registro. Se mais de uma pessoa for usar o app, cada uma deve entrar com a sua
+própria conta Google em vez do PIN.
 
 1. Acesse o [Google Cloud Console](https://console.cloud.google.com/) e crie um projeto (ex.: "Ponto").
 2. **APIs e serviços → Tela de consentimento OAuth** (ou *Google Auth Platform*):
