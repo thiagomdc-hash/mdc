@@ -8,9 +8,9 @@ PWA instalável e endpoints prontos para widgets no Android.
 gráfico é SVG próprio) · Docker multi-arch (`linux/arm64` e `linux/amd64`). O container usa
 cerca de 35 MB de RAM.
 
-| Hoje (claro) | Hoje (escuro) | Trava do Stop |
-|---|---|---|
-| ![](docs/home-light.png) | ![](docs/home-dark.png) | ![](docs/stop-modal.png) |
+| Hoje | Trava do Stop |
+|---|---|
+| ![](docs/home-light.png) | ![](docs/stop-modal.png) |
 
 ![Relatórios](docs/reports.png)
 
@@ -25,7 +25,7 @@ cerca de 35 MB de RAM.
 │   └── static/                  # PWA servido pelo próprio FastAPI
 │       ├── index.html
 │       ├── app.js               # telas Hoje / Dia / Relatórios / Ajustes
-│       ├── styles.css           # design tokens, claro/escuro automáticos
+│       ├── styles.css           # design tokens (tema claro)
 │       ├── sw.js                # service worker (shell offline, API sempre online)
 │       ├── manifest.webmanifest # PWA + atalhos de ícone (Play/Pausa/Stop)
 │       └── icons/
