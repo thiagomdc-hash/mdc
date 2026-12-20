@@ -238,24 +238,30 @@ O Caddy emite e renova o certificado Let's Encrypt sozinho. Depois é só abrir 
 
 ### 3.4 Login com Google (opcional)
 
-O login usa OpenID Connect com PKCE e não precisa de bibliotecas extras. Por padrão, só entram
-as contas listadas em `ALLOWED_EMAILS`. Se você deixar `ALLOWED_EMAILS` vazio, **qualquer conta
-Google verificada poderá entrar** — não há mais controle de quem *acessa* o app, então use essa
-opção só se tiver certeza de que não há problema em deixar qualquer pessoa com o link criar uma
-conta.
+O login usa OpenID Connect com PKCE e não precisa de bibliotecas extras. Quem pode entrar com
+Google é controlado por duas listas:
 
-Cada conta Google (cada e-mail) tem seu próprio dia, seus próprios eventos, etiquetas e
-configurações — ninguém vê ou mexe no registro de outra pessoa. A única identidade compartilhada
-é o login por **PIN** (`APP_PIN`): como o PIN não identifica quem o digitou, todo mundo que usa o
-PIN cai no mesmo registro. Se mais de uma pessoa for usar o app, cada uma deve entrar com a sua
-própria conta Google em vez do PIN.
+- **`ADMIN_EMAILS`** (variável de ambiente): acesso total — incluindo convidar/remover outras
+  contas e baixar o backup completo (`/api/backup`).
+- **convidados**: qualquer outra conta Google que um admin adicionar na própria tela do app
+  (**Ajustes → Acesso ao app**, só aparece para quem está em `ADMIN_EMAILS`). Cada convidado só
+  enxerga os **seus próprios** dias, eventos, etiquetas e configurações — convidar alguém não dá
+  acesso ao histórico de mais ninguém, só ao `/api/backup` (que continua restrito a
+  `ADMIN_EMAILS`).
 
-Isso vale para os *próprios* registros de cada um, mas há um endpoint de acesso total:
-`/api/backup` devolve o banco SQLite inteiro, com os dados de **todo mundo**. Por padrão, só o
-`API_TOKEN` (o backup automatizado via cron da seção 6) consegue usá-lo — nenhum login pelo
-navegador tem acesso, nem mesmo um e-mail em `ALLOWED_EMAILS`. Para liberar esse endpoint também
-para uma pessoa específica logada pelo navegador (ex.: quem administra o servidor), adicione o
-e-mail dela em `ADMIN_EMAILS`.
+`ALLOWED_EMAILS` só é lida **uma vez**, na primeira inicialização, para popular a lista de
+convidados no banco (compatibilidade com instalações antigas) — depois disso ela não tem mais
+nenhum efeito; gerencie a lista pela tela do app.
+
+A única identidade compartilhada é o login por **PIN** (`APP_PIN`): como o PIN não identifica
+quem o digitou, todo mundo que usa o PIN cai no mesmo registro. Se mais de uma pessoa for usar
+o app, cada uma deve entrar com a sua própria conta Google em vez do PIN.
+
+> **Tela de consentimento OAuth em modo "Teste" (ver passo 2 abaixo):** mesmo convidando alguém
+> pela tela do app, a pessoa só consegue *completar* o login do Google se o e-mail dela também
+> estiver cadastrado como "usuário de teste" no Google Cloud Console — essa é uma restrição do
+> próprio Google, anterior ao seu app. Para convidar qualquer pessoa sem precisar cadastrá-la lá
+> antes, publique o app em **Produção** na tela de consentimento OAuth.
 
 1. Acesse o [Google Cloud Console](https://console.cloud.google.com/) e crie um projeto (ex.: "Ponto").
 2. **APIs e serviços → Tela de consentimento OAuth** (ou *Google Auth Platform*):
@@ -264,8 +270,9 @@ e-mail dela em `ADMIN_EMAILS`.
      preciso passar por verificação do Google;
    - em **Público-alvo / Usuários de teste**, adicione o(s) seu(s) e-mail(s). Para uso pessoal, o app
      pode ficar em modo *Teste* para sempre — mas nesse modo **só os e-mails cadastrados aqui como
-     usuários de teste conseguem logar**, mesmo com `ALLOWED_EMAILS` vazio no `.env`. Para liberar
-     qualquer conta Google (sem lista), é preciso publicar o app em **Produção** nesta tela.
+     usuários de teste conseguem logar**, mesmo convidando outras contas pela tela do app. Para
+     convidar qualquer conta Google sem precisar cadastrá-la aqui antes, publique o app em
+     **Produção** nesta tela.
 3. **Credenciais (ou Clientes) → Criar ID do cliente OAuth** → tipo **Aplicativo da Web**:
    - **URIs de redirecionamento autorizados:** `https://SEU_DOMINIO/api/auth/google/callback`.
      O Google exige HTTPS. A única exceção é `http://localhost`, útil em desenvolvimento.
@@ -273,17 +280,18 @@ e-mail dela em `ADMIN_EMAILS`.
    ```env
    GOOGLE_CLIENT_ID=1234567890-abc.apps.googleusercontent.com
    GOOGLE_CLIENT_SECRET=GOCSPX-...
-   ALLOWED_EMAILS=voce@gmail.com   # vazio = qualquer conta Google pode entrar
-   ADMIN_EMAILS=voce@gmail.com     # acesso total (ex.: /api/backup); vazio = só via API_TOKEN
+   ADMIN_EMAILS=voce@gmail.com     # acesso total (backup + convidar/remover outras contas)
+   ALLOWED_EMAILS=                # só usado para popular convidados na 1ª execução; depois, use a tela do app
    PUBLIC_URL=https://SEU_DOMINIO
    APP_PIN=            # vazio = só Google; preenchido = Google + PIN como reserva
    ```
 5. `docker compose --profile https up -d` e o botão **Fazer login com o Google** aparece na
-   tela de entrada.
+   tela de entrada. Depois de entrar com a conta de `ADMIN_EMAILS`, vá em **Ajustes → Acesso ao
+   app** para convidar as demais contas.
 
-Se você tirar um e-mail de `ALLOWED_EMAILS` e reiniciar, as sessões abertas por essa conta
-caem na hora. Para derrubar *todas* as sessões, troque o `SECRET_KEY`. Os widgets não são
-afetados: eles continuam usando o `API_TOKEN`.
+Se um admin remover um e-mail convidado pela tela do app, as sessões abertas por essa conta
+caem na próxima requisição. Para derrubar *todas* as sessões, troque o `SECRET_KEY`. Os widgets
+não são afetados: eles continuam usando o `API_TOKEN`.
 
 > **Teste rápido sem domínio:** troque a porta do serviço `ponto` para `"8000:8000"`, defina
 > `COOKIE_SECURE=false` e rode `docker compose up -d`. Abra a porta 8000 na Security List e no
@@ -390,8 +398,11 @@ DB_PATH=./data/ponto.db APP_PIN=1234 API_TOKEN=dev uvicorn app.main:app --reload
   validade configurável. A permissão é conferida de novo a cada requisição. No PIN, após 8 erros
   em 15 min, o IP fica bloqueado temporariamente.
 - O login com Google valida `state`, `nonce`, PKCE (S256), emissor, audiência, expiração,
-  e-mail verificado e a lista `ALLOWED_EMAILS`. O `id_token` vem direto do endpoint de token do
-  Google por TLS.
+  e-mail verificado e se o e-mail está em `ADMIN_EMAILS` ou na lista de convidados (tabela
+  `invited_emails`, gerenciada em Ajustes → Acesso ao app). O `id_token` vem direto do endpoint
+  de token do Google por TLS.
+- `/api/backup` (banco inteiro, todos os usuários) e `/api/users` (gerenciar convidados) exigem
+  `ADMIN_EMAILS` ou o `API_TOKEN` — um convidado comum não tem acesso a nenhum dos dois.
 - Tokens são comparados em tempo constante. Respostas da API saem com `Cache-Control: no-store`
   e o service worker nunca guarda `/api/*` em cache.
 - O container roda como usuário sem privilégios (uid 1000) e o app só fica exposto em

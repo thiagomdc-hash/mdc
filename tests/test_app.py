@@ -220,7 +220,7 @@ def test_google_login_ok(client):
     assert seen["verifier"]
     assert c.get("/api/status").status_code == 200
     assert c.get("/api/me").json() == {
-        "via": "google", "email": "eu@example.com", "owner": "google:eu@example.com",
+        "via": "google", "email": "eu@example.com", "owner": "google:eu@example.com", "admin": False,
     }
 
 
@@ -238,34 +238,62 @@ def test_google_login_rejections(client):
     assert c.get("/api/status").status_code == 401
 
 
+def _invite(m, email, by="env:ALLOWED_EMAILS"):
+    with m.db() as conn:
+        conn.execute(
+            "INSERT INTO invited_emails (email, invited_by, created_at) VALUES (?, ?, ?) "
+            "ON CONFLICT(email) DO NOTHING",
+            (email, by, m.fmt_ts(m.now_local())),
+        )
+
+
 def test_google_session_revoked_when_email_removed(client):
     c, r, _ = _google_flow(client)
     assert c.get("/api/status").status_code == 200
-    client.m.ALLOWED_EMAILS.discard("eu@example.com")
+    with client.m.db() as conn:
+        conn.execute("DELETE FROM invited_emails WHERE email = ?", ("eu@example.com",))
     assert c.get("/api/status").status_code == 401
 
 
-def test_google_open_login_allows_any_email(client):
-    # Com ALLOWED_EMAILS vazio (login aberto), qualquer e-mail verificado é aceito.
-    client.m.ALLOWED_EMAILS.clear()
-    client.m.GOOGLE_OPEN_LOGIN = True
-    c, r, _ = _google_flow(client, {"email": "qualquer@gmail.com"})
-    assert r.status_code == 303 and r.headers["location"] == "/"
-    assert c.get("/api/status").status_code == 200
-    assert c.get("/api/me").json() == {
-        "via": "google", "email": "qualquer@gmail.com", "owner": "google:qualquer@gmail.com",
-    }
-    # e-mail não verificado continua recusado mesmo com login aberto
-    _, r2, _ = _google_flow(client, {"email": "outro@gmail.com", "email_verified": False})
-    assert r2.headers["location"] == "/?auth_error=email"
+def test_invite_flow_allows_new_email(client):
+    """Um e-mail não convidado é recusado; depois de um admin convidá-lo pela
+    API de usuários, ele consegue entrar e só enxerga os próprios dados."""
+    _, r0, _ = _google_flow(client, {"email": "novo@gmail.com"})
+    assert r0.headers["location"] == "/?auth_error=email"
+
+    # eu@example.com está em ALLOWED_EMAILS (seed inicial), mas não é admin
+    eu, _, _ = _google_flow(client)
+    assert eu.post("/api/users", json={"email": "novo@gmail.com"}).status_code == 403
+
+    client.m.ADMIN_EMAILS.add("eu@example.com")
+    r = eu.post("/api/users", json={"email": " Novo@Gmail.com "})
+    assert r.status_code == 201
+    users = {u["email"]: u for u in eu.get("/api/users").json()}
+    assert users["novo@gmail.com"]["invited_by"] == "eu@example.com"
+    assert users["eu@example.com"]["admin"] is True
+
+    novo, r2, _ = _google_flow(client, {"email": "novo@gmail.com"})
+    assert r2.status_code == 303 and r2.headers["location"] == "/"
+    assert novo.get("/api/status").status_code == 200
+
+    # e-mail não verificado continua recusado mesmo depois de convidado
+    _, r3, _ = _google_flow(client, {"email": "outro@gmail.com", "email_verified": False})
+    assert r3.headers["location"] == "/?auth_error=email"
+
+    # admin pode remover o convite; sessão cai na próxima checagem
+    assert eu.delete("/api/users/novo@gmail.com").status_code == 200
+    assert novo.get("/api/status").status_code == 401
+
+    # mas não pode remover um admin por essa rota
+    assert eu.delete("/api/users/eu@example.com").status_code == 400
 
 
 def test_each_user_has_separate_records(client):
     """Cada conta (PIN ou Google) deve ter seus próprios dias, eventos e
     configurações — regressão do bug em que todo mundo compartilhava o mesmo
     registro global de ponto."""
-    client.m.ALLOWED_EMAILS.clear()
-    client.m.GOOGLE_OPEN_LOGIN = True
+    _invite(client.m, "alice@example.com")
+    _invite(client.m, "bob@example.com")
 
     # dono do token de API (widget) cai no WIDGET_OWNER == 'pin' por padrão
     at(client, 8, 0)

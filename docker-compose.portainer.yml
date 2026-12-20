@@ -19,10 +19,13 @@ services:
       PUBLIC_URL: https://${DOMAIN}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
-      ALLOWED_EMAILS: ${ALLOWED_EMAILS:-}
-      # E-mails com acesso total (hoje: /api/backup, que devolve o banco de TODOS os
-      # usuários). Vazio = só o token de API (backup via cron) tem acesso a esse endpoint.
+      # E-mails com acesso total: podem convidar/remover outras contas (Ajustes → Acesso ao
+      # app) e baixar /api/backup (banco de TODOS os usuários). Vazio = só o token de API
+      # (backup via cron) tem acesso a esses endpoints.
       ADMIN_EMAILS: ${ADMIN_EMAILS:-}
+      # Compatibilidade: só tem efeito na 1ª inicialização (popula a lista de convidados no
+      # banco). Depois disso, gerencie quem pode entrar pela própria tela do app.
+      ALLOWED_EMAILS: ${ALLOWED_EMAILS:-}
       # Dono dos registros quando o acesso é via API_TOKEN/STATUS_TOKEN (widget de
       # celular, HTTP Shortcuts, KWGT), já que esse acesso não carrega cookie de
       # login. Padrão 'pin'. Para apontar o widget para uma conta Google específica,

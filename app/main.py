@@ -53,19 +53,24 @@ STATIC_DIR = Path(__file__).parent / "static"
 COOKIE_NAME = "ponto_session"
 
 # Login com Google (OpenID Connect). Fica ativo quando client id/secret existem.
-# Se ALLOWED_EMAILS ficar vazio, QUALQUER conta Google verificada pode entrar
-# (sem lista de permissão) — use com cuidado, pois qualquer pessoa com o link
-# e uma conta Google passa a acessar os registros de ponto.
+# Quem pode entrar com Google é controlado por duas listas:
+#   - ADMIN_EMAILS (variável de ambiente): acesso total, incluindo gerenciar quem
+#     mais pode entrar (tela de Ajustes) e os endpoints de administrador.
+#   - a tabela `invited_emails` no banco: e-mails convidados por um admin pela
+#     própria tela do app, cada um só enxergando os seus próprios dados (dono
+#     'google:<email>'). ALLOWED_EMAILS só é lida uma vez, na primeira
+#     inicialização, para popular essa tabela (compatibilidade com instalações
+#     antigas) — depois disso não tem mais efeito, a lista vive no banco.
 GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "").strip()
 GOOGLE_CLIENT_SECRET = os.getenv("GOOGLE_CLIENT_SECRET", "").strip()
 ALLOWED_EMAILS = {e.strip().lower() for e in os.getenv("ALLOWED_EMAILS", "").split(",") if e.strip()}
 PUBLIC_URL = os.getenv("PUBLIC_URL", "").strip().rstrip("/")
 GOOGLE_ENABLED = bool(GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET)
-GOOGLE_OPEN_LOGIN = GOOGLE_ENABLED and not ALLOWED_EMAILS
 # E-mails com acesso total (ex.: /api/backup, que devolve o banco inteiro de todo
-# mundo). Um login web comum (PIN ou Google fora desta lista) não tem acesso a
-# esses endpoints; o token de API (uso documentado de backup via cron) continua
-# funcionando normalmente, pois já exige um segredo à parte.
+# mundo, e a administração de quem mais pode entrar). Um login web comum (PIN ou
+# Google convidado) não tem acesso a esses endpoints; o token de API (uso
+# documentado de backup via cron) continua funcionando normalmente, pois já
+# exige um segredo à parte.
 ADMIN_EMAILS = {e.strip().lower() for e in os.getenv("ADMIN_EMAILS", "").split(",") if e.strip()}
 # Dono usado para acesso via token de API/widget (não carrega cookie, logo não dá
 # para saber "quem" fez a chamada). Por padrão cai no mesmo dono do PIN, mas pode
@@ -146,6 +151,12 @@ CREATE TABLE IF NOT EXISTS holidays (
     id     INTEGER PRIMARY KEY AUTOINCREMENT,
     date   TEXT NOT NULL UNIQUE,                      -- YYYY-MM-DD (compartilhado entre todos os usuários)
     name   TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS invited_emails (
+    email       TEXT PRIMARY KEY,                     -- e-mail Google convidado (sempre em minúsculas)
+    invited_by  TEXT NOT NULL,                         -- e-mail de quem convidou (ou 'env:ALLOWED_EMAILS')
+    created_at  TEXT NOT NULL
 );
 """
 
@@ -270,12 +281,29 @@ def _repair_dangling_time_events_fk(conn: sqlite3.Connection) -> None:
         conn.execute(f"PRAGMA foreign_keys = {'ON' if fk_was_on else 'OFF'}")
 
 
+def _seed_invited_emails(conn: sqlite3.Connection) -> None:
+    """Compatibilidade: na primeira vez que a tabela `invited_emails` existe,
+    usa ALLOWED_EMAILS (variável de ambiente) para popular os convidados
+    iniciais. Idempotente (ON CONFLICT DO NOTHING) — depois da primeira
+    execução, a lista passa a ser gerenciada pela tela de Ajustes e esta
+    variável de ambiente não tem mais nenhum efeito."""
+    if not ALLOWED_EMAILS:
+        return
+    now = fmt_ts(now_local())
+    conn.executemany(
+        "INSERT INTO invited_emails (email, invited_by, created_at) VALUES (?, 'env:ALLOWED_EMAILS', ?) "
+        "ON CONFLICT(email) DO NOTHING",
+        [(email, now) for email in ALLOWED_EMAILS],
+    )
+
+
 def init_db() -> None:
     Path(DB_PATH).parent.mkdir(parents=True, exist_ok=True)
     with db() as conn:
         _migrate_to_per_owner(conn)
         _repair_dangling_time_events_fk(conn)
         conn.executescript(SCHEMA)
+        _seed_invited_emails(conn)
 
 
 @contextmanager
@@ -584,6 +612,15 @@ def make_session_cookie(subject: str) -> str:
     return f"{payload}.{_sign(payload)}"
 
 
+def _is_invited(email: str) -> bool:
+    """E-mails em ADMIN_EMAILS sempre têm acesso; os demais precisam estar na
+    tabela `invited_emails` (gerenciada pela tela de Ajustes, só para admins)."""
+    if email in ADMIN_EMAILS:
+        return True
+    with db() as conn:
+        return conn.execute("SELECT 1 FROM invited_emails WHERE email = ?", (email,)).fetchone() is not None
+
+
 def session_subject(value: Optional[str]) -> Optional[str]:
     """Devolve o sujeito de um cookie válido e ainda autorizado, ou None."""
     try:
@@ -593,12 +630,12 @@ def session_subject(value: Optional[str]) -> Optional[str]:
         subject = _b64d(subj).decode()
     except (ValueError, UnicodeDecodeError):
         return None
-    # Revalida a cada requisição: tirar o e-mail de ALLOWED_EMAILS (ou desativar o PIN)
-    # derruba as sessões abertas por esse meio.
+    # Revalida a cada requisição: remover o e-mail da lista de convidados (ou
+    # desativar o PIN) derruba imediatamente as sessões abertas por esse meio.
     if subject == "pin":
         return subject if APP_PIN else None
     if subject.startswith("google:"):
-        return subject if GOOGLE_ENABLED and (GOOGLE_OPEN_LOGIN or subject[7:] in ALLOWED_EMAILS) else None
+        return subject if GOOGLE_ENABLED and _is_invited(subject[7:]) else None
     return None
 
 
@@ -662,10 +699,11 @@ def status_identity(request: Request) -> tuple[str, str]:
 
 
 def require_admin(request: Request) -> str:
-    """Para endpoints de acesso total (hoje só /api/backup): aceita o token de
-    API (uso documentado de backup automatizado via cron, já protegido por um
-    segredo à parte) ou um login web cuja conta Google esteja em ADMIN_EMAILS.
-    PIN e contas Google fora dessa lista recebem 403."""
+    """Para endpoints de administrador (/api/backup, que devolve o banco inteiro
+    de todo mundo, e /api/users, que gerencia quem mais pode entrar): aceita o
+    token de API (uso documentado de backup automatizado via cron, já protegido
+    por um segredo à parte) ou um login web cuja conta Google esteja em
+    ADMIN_EMAILS. PIN e contas Google convidadas (fora dessa lista) recebem 403."""
     who = require_auth(request)
     if who == "api":
         return who
@@ -802,8 +840,12 @@ async def lifespan(_: FastAPI):
     init_db()
     if (GOOGLE_CLIENT_ID or GOOGLE_CLIENT_SECRET) and not GOOGLE_ENABLED:
         log.warning("Login com Google desativado: defina GOOGLE_CLIENT_ID e GOOGLE_CLIENT_SECRET.")
-    if GOOGLE_OPEN_LOGIN:
-        log.warning("ALLOWED_EMAILS vazio: QUALQUER conta Google poderá entrar no Ponto.")
+    if GOOGLE_ENABLED and not ADMIN_EMAILS:
+        with db() as _conn:
+            has_invited = _conn.execute("SELECT 1 FROM invited_emails LIMIT 1").fetchone() is not None
+        if not has_invited:
+            log.warning("ADMIN_EMAILS vazio e ninguém convidado: login com Google ficará indisponível"
+                        " até definir ADMIN_EMAILS.")
     if not APP_PIN and not GOOGLE_ENABLED:
         log.warning("Nem APP_PIN nem login com Google configurados: o login pelo navegador ficará indisponível.")
     if not API_TOKEN:
@@ -861,6 +903,18 @@ class SessionPatch(BaseModel):
 class HolidayIn(BaseModel):
     date: date
     name: str = Field(min_length=1, max_length=80)
+
+
+class InviteIn(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
+
+    @field_validator("email")
+    @classmethod
+    def _email(cls, v):
+        v = v.strip().lower()
+        if "@" not in v or " " in v or v.startswith("@") or v.endswith("@"):
+            raise ValueError("E-mail inválido")
+        return v
 
 
 class SettingsIn(BaseModel):
@@ -953,8 +1007,8 @@ def auth_config():
 def me(ident: tuple[str, str] = Depends(identity)):
     who, owner = ident
     if owner.startswith("google:"):
-        return {"via": "google", "email": owner[7:], "owner": owner}
-    return {"via": owner if who == "web" else who, "email": None, "owner": owner}
+        return {"via": "google", "email": owner[7:], "owner": owner, "admin": owner[7:] in ADMIN_EMAILS}
+    return {"via": owner if who == "web" else who, "email": None, "owner": owner, "admin": False}
 
 
 def _redirect_uri(request: Request) -> str:
@@ -996,8 +1050,10 @@ def google_login(request: Request):
         "scope": "openid email", "state": state, "nonce": nonce, "prompt": "select_account",
         "code_challenge": challenge, "code_challenge_method": "S256",
     }
-    if len(ALLOWED_EMAILS) == 1:
-        params["login_hint"] = next(iter(ALLOWED_EMAILS))
+    with db() as conn:
+        authorized = ADMIN_EMAILS | {r["email"] for r in conn.execute("SELECT email FROM invited_emails")}
+    if len(authorized) == 1:
+        params["login_hint"] = next(iter(authorized))
     resp = RedirectResponse(f"{GOOGLE_AUTH_URL}?{urllib.parse.urlencode(params)}", status_code=302)
     payload = f"{state}.{nonce}.{verifier}.{int(time.time()) + 600}"
     # SameSite=Lax: o cookie precisa voltar no redirecionamento vindo do Google
@@ -1034,7 +1090,7 @@ def google_callback(request: Request, code: Optional[str] = None, state: Optiona
     )
     if not valid:
         return _login_error("token")
-    if not claims.get("email_verified") or (not GOOGLE_OPEN_LOGIN and email not in ALLOWED_EMAILS):
+    if not claims.get("email_verified") or not _is_invited(email):
         log.warning("login Google recusado para %s", email or "?")
         return _login_error("email")
     log.info("login Google: %s", email)
@@ -1448,6 +1504,45 @@ def backup(_: str = Depends(require_admin)):
     stamp = now_local().strftime("%Y%m%d-%H%M")
     return FileResponse(tmp, filename=f"ponto-backup-{stamp}.db", media_type="application/x-sqlite3",
                         background=BackgroundTask(os.unlink, tmp))
+
+
+@app.get("/api/users")
+def list_users(_: str = Depends(require_admin)):
+    """Lista quem pode entrar com Google: administradores (ADMIN_EMAILS, fixo
+    por variável de ambiente) e convidados (gerenciados aqui mesmo). Cada
+    convidado só enxerga os seus próprios dados — convidar alguém não dá
+    acesso aos dados de mais ninguém."""
+    with db() as conn:
+        invited = [dict(r) for r in conn.execute(
+            "SELECT email, invited_by, created_at FROM invited_emails ORDER BY created_at"
+        )]
+    seen = {r["email"] for r in invited}
+    admins = [{"email": e, "invited_by": None, "created_at": None} for e in sorted(ADMIN_EMAILS) if e not in seen]
+    out = admins + invited
+    return [{**r, "admin": r["email"] in ADMIN_EMAILS} for r in out]
+
+
+@app.post("/api/users", status_code=201)
+def invite_user(body: InviteIn, request: Request, who: str = Depends(require_admin)):
+    owner = current_owner(request, who)
+    inviter = owner[7:] if owner.startswith("google:") else owner
+    with db() as conn:
+        conn.execute(
+            "INSERT INTO invited_emails (email, invited_by, created_at) VALUES (?, ?, ?) "
+            "ON CONFLICT(email) DO NOTHING",
+            (body.email, inviter, fmt_ts(now_local())),
+        )
+    return {"ok": True}
+
+
+@app.delete("/api/users/{email}")
+def remove_user(email: str, _: str = Depends(require_admin)):
+    email = email.strip().lower()
+    if email in ADMIN_EMAILS:
+        raise HTTPException(400, "Este e-mail é administrador (ADMIN_EMAILS) — não pode ser removido por aqui.")
+    with db() as conn:
+        conn.execute("DELETE FROM invited_emails WHERE email = ?", (email,))
+    return {"ok": True}
 
 
 # ---------------------------------------------------------------------------

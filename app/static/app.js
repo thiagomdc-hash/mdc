@@ -658,11 +658,22 @@ function brHolidays(y) {
   ];
 }
 
+function userRowHTML(u) {
+  const meta = u.invited_by ? `convidado por ${esc(u.invited_by)}` : "acesso total (ADMIN_EMAILS)";
+  return `<div class="hol">
+    <span class="n">${esc(u.email)}${u.admin ? ` <span class="badge tag">admin</span>` : ""}<br><span style="font-size:12px;color:var(--muted)">${meta}</span></span>
+    ${u.admin ? "" : `<button class="link" data-udel="${esc(u.email)}">Remover</button>`}
+  </div>`;
+}
+
 async function renderSettings() {
   stopTimers();
-  let st, hols;
-  try { [st, hols] = await Promise.all([api("/api/settings"), api("/api/holidays")]); } catch (e) { return fail(e); }
+  let st, hols, me;
+  try { [st, hols, me] = await Promise.all([api("/api/settings"), api("/api/holidays"), api("/api/me")]); } catch (e) { return fail(e); }
   S.settings = st;
+  const isAdmin = me.via === "google" && me.admin;
+  let users = [];
+  if (isAdmin) { try { users = await api("/api/users"); } catch (e) { /* lista fica vazia; seção some se der erro */ } }
   const y = new Date().getFullYear();
   const notifyOn = localStorage.getItem("ponto-notify") === "1";
   const origin = location.origin;
@@ -713,6 +724,15 @@ async function renderSettings() {
       <div class="field"><div><div class="fl">Backup do banco</div><div class="hint">Arquivo SQLite completo</div></div><a class="btn" href="/api/backup">${I.download} Baixar</a></div>
     </section>
 
+    ${isAdmin ? `
+    <div class="section-head"><span class="section-title">Acesso ao app</span></div>
+    <section class="card group"><div class="field col">
+      <div class="hint">Convide outras contas Google. Cada pessoa só enxerga os próprios registros de ponto.</div>
+      <div class="inline" style="width:100%"><input class="input wide" id="inv-email" type="email" placeholder="nome@gmail.com" style="flex:1"><button class="btn primary" id="inv-add">${I.plus}</button></div>
+      <div id="user-list">${users.length ? users.map(userRowHTML).join("") : `<div class="empty" style="padding:18px">Ninguém convidado ainda.</div>`}</div>
+    </div></section>
+    ` : ""}
+
     <div class="section-head"><span class="section-title">Widget Android / Atalhos</span></div>
     <section class="card group"><div class="field col">
       <div class="hint">Use o <b>API_TOKEN</b> do seu <code>.env</code> no cabeçalho <code>Authorization: Bearer …</code> (veja o README).</div>
@@ -755,8 +775,20 @@ async function renderSettings() {
   };
   $$("[data-hdel]").forEach((b) => b.onclick = async () => { try { await api(`/api/holidays/${b.dataset.hdel}`, { method: "DELETE" }); renderSettings(); } catch (e) { fail(e); } });
   $("#exp-csv").onclick = () => { const m = $("#exp-month").value; if (m) location.href = `/api/export/csv?month=${m}`; };
-  api("/api/me").then((m) => { $("#me").textContent = m.via === "google" ? `Conectado como ${m.email}` : m.via === "pin" ? "Conectado com PIN" : ""; }).catch(() => {});
+  $("#me").textContent = me.via === "google" ? `Conectado como ${me.email}` : me.via === "pin" ? "Conectado com PIN" : "";
   $("#logout").onclick = async () => { await api("/api/logout", { method: "POST" }).catch(() => {}); renderLogin(); };
+
+  if (isAdmin) {
+    $("#inv-add").onclick = async () => {
+      const email = $("#inv-email").value.trim();
+      if (!email || !email.includes("@")) return toast("Informe um e-mail válido", true);
+      try { await api("/api/users", { method: "POST", body: { email } }); toast("Convite adicionado"); renderSettings(); } catch (e) { fail(e); }
+    };
+    $$("[data-udel]").forEach((b) => b.onclick = async () => {
+      if (b.dataset.armed !== "1") { b.dataset.armed = "1"; b.textContent = "Toque de novo para remover"; return; }
+      try { await api(`/api/users/${encodeURIComponent(b.dataset.udel)}`, { method: "DELETE" }); toast("Acesso removido"); renderSettings(); } catch (e) { fail(e); }
+    });
+  }
 }
 
 // ---------------------------------------------------------------- router
