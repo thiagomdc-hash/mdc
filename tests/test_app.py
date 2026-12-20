@@ -1,9 +1,29 @@
 import importlib
+import json
 import os
+import sqlite3
 from datetime import datetime
 
 import pytest
 from fastapi.testclient import TestClient
+
+LEGACY_SCHEMA = """
+CREATE TABLE daily_sessions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    work_date TEXT NOT NULL UNIQUE,
+    status TEXT NOT NULL DEFAULT 'idle' CHECK (status IN ('idle','working','paused','closed')),
+    tag TEXT, note TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE time_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id INTEGER NOT NULL REFERENCES daily_sessions(id) ON DELETE CASCADE,
+    event_type TEXT NOT NULL CHECK (event_type IN ('start','pause','resume','stop')),
+    ts TEXT NOT NULL, source TEXT NOT NULL DEFAULT 'web', note TEXT,
+    original_ts TEXT, edited_at TEXT, created_at TEXT NOT NULL
+);
+CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE holidays (id INTEGER PRIMARY KEY AUTOINCREMENT, date TEXT NOT NULL UNIQUE, name TEXT NOT NULL);
+"""
 
 
 @pytest.fixture()
@@ -274,3 +294,97 @@ def test_each_user_has_separate_records(client):
     assert bob.delete(f"/api/events/{ev_id}").status_code == 404
     # mas a própria Alice consegue
     assert alice.patch(f"/api/events/{ev_id}", json={"note": "ok"}).status_code == 200
+
+
+def test_migration_from_legacy_db_allows_new_events(tmp_path, monkeypatch):
+    """Reproduz o bug de produção: banco antigo (sem coluna owner) migra e, em
+    seguida, uma ação real (iniciar o dia) precisa funcionar sem erro 500."""
+    db_path = tmp_path / "legacy.db"
+    conn = sqlite3.connect(db_path)
+    conn.executescript(LEGACY_SCHEMA)
+    now = datetime(2026, 12, 14, 8, 0, 0).isoformat()
+    conn.execute(
+        "INSERT INTO daily_sessions (work_date, status, created_at, updated_at) VALUES (?,?,?,?)",
+        ("2026-12-10", "closed", now, now),
+    )
+    sid = conn.execute("SELECT id FROM daily_sessions").fetchone()[0]
+    conn.execute(
+        "INSERT INTO time_events (session_id, event_type, ts, source, created_at) VALUES (?,?,?,?,?)",
+        (sid, "start", now, "web", now),
+    )
+    conn.commit()
+    conn.close()
+
+    monkeypatch.setenv("DB_PATH", str(db_path))
+    monkeypatch.setenv("APP_PIN", "1234")
+    monkeypatch.setenv("API_TOKEN", "tok")
+    monkeypatch.setenv("STATUS_TOKEN", "ro")
+    monkeypatch.setenv("ALERT_CHECK_SECONDS", "0")
+    import app.main as m
+    m = importlib.reload(m)
+    with TestClient(m.app) as c:
+        c.headers["Authorization"] = "Bearer tok"
+        # dado antigo preservado sob o dono 'pin'
+        day = c.get("/api/day/2026-12-10").json()
+        assert day["state"] == "working"  # 1 start sem stop
+        assert len(day["events"]) == 1
+        # a parte que quebrava em produção: gravar um evento NOVO após a migração
+        r = c.post("/api/action/play")
+        assert r.status_code == 200, r.text
+        assert r.json()["state"] == "working"
+
+
+def test_repair_already_migrated_but_broken_db(tmp_path, monkeypatch):
+    """Simula um banco já migrado (tem a coluna owner) mas que ficou com a FK de
+    time_events apontando para a tabela antiga já removida — exatamente o estado
+    em que o banco de produção ficou após o primeiro deploy da migração."""
+    db_path = tmp_path / "broken.db"
+    conn = sqlite3.connect(db_path)
+    conn.executescript("""
+        CREATE TABLE daily_sessions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            owner TEXT NOT NULL DEFAULT 'pin',
+            work_date TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'idle' CHECK (status IN ('idle','working','paused','closed')),
+            tag TEXT, note TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+            UNIQUE (owner, work_date)
+        );
+        CREATE TABLE daily_sessions_old (id INTEGER PRIMARY KEY);
+        CREATE TABLE time_events (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            session_id INTEGER NOT NULL REFERENCES daily_sessions_old(id) ON DELETE CASCADE,
+            event_type TEXT NOT NULL CHECK (event_type IN ('start','pause','resume','stop')),
+            ts TEXT NOT NULL, source TEXT NOT NULL DEFAULT 'web', note TEXT,
+            original_ts TEXT, edited_at TEXT, created_at TEXT NOT NULL
+        );
+        CREATE TABLE settings (owner TEXT NOT NULL DEFAULT 'pin', key TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY (owner, key));
+        CREATE TABLE holidays (id INTEGER PRIMARY KEY AUTOINCREMENT, date TEXT NOT NULL UNIQUE, name TEXT NOT NULL);
+    """)
+    now = datetime(2026, 12, 14, 8, 0, 0).isoformat()
+    conn.execute(
+        "INSERT INTO daily_sessions (owner, work_date, status, created_at, updated_at) VALUES (?,?,?,?,?)",
+        ("pin", "2026-12-10", "closed", now, now),
+    )
+    sid = conn.execute("SELECT id FROM daily_sessions").fetchone()[0]
+    conn.execute(
+        "INSERT INTO time_events (session_id, event_type, ts, source, created_at) VALUES (?,?,?,?,?)",
+        (sid, "start", now, "web", now),
+    )
+    conn.execute("DROP TABLE daily_sessions_old")
+    conn.commit()
+    conn.close()
+
+    monkeypatch.setenv("DB_PATH", str(db_path))
+    monkeypatch.setenv("APP_PIN", "1234")
+    monkeypatch.setenv("API_TOKEN", "tok")
+    monkeypatch.setenv("STATUS_TOKEN", "ro")
+    monkeypatch.setenv("ALERT_CHECK_SECONDS", "0")
+    import app.main as m
+    m = importlib.reload(m)
+    with TestClient(m.app) as c:
+        c.headers["Authorization"] = "Bearer tok"
+        day = c.get("/api/day/2026-12-10").json()
+        assert len(day["events"]) == 1  # evento antigo preservado
+        r = c.post("/api/action/play")
+        assert r.status_code == 200, r.text
+        assert r.json()["state"] == "working"

@@ -184,6 +184,29 @@ def _migrate_to_per_owner(conn: sqlite3.Connection) -> None:
                     SELECT id, 'pin', work_date, status, tag, note, created_at, updated_at FROM daily_sessions_old;
                 DROP TABLE daily_sessions_old;
             """)
+            # O RENAME acima faz o SQLite reescrever automaticamente a definição da FK de
+            # time_events para "REFERENCES daily_sessions_old(id)" (é assim que o SQLite
+            # mantém referências entre tabelas ao renomear). Como em seguida apagamos
+            # daily_sessions_old, essa referência fica apontando para uma tabela que não
+            # existe mais — e toda gravação futura em time_events falha com
+            # "no such table: main.daily_sessions_old". Reconstrói time_events para que
+            # a FK volte a apontar para a tabela "daily_sessions" (a nova, já com owner).
+            conn.executescript("""
+                ALTER TABLE time_events RENAME TO time_events_old;
+                CREATE TABLE time_events (
+                    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+                    session_id   INTEGER NOT NULL REFERENCES daily_sessions(id) ON DELETE CASCADE,
+                    event_type   TEXT    NOT NULL CHECK (event_type IN ('start','pause','resume','stop')),
+                    ts           TEXT    NOT NULL,
+                    source       TEXT    NOT NULL DEFAULT 'web',
+                    note         TEXT,
+                    original_ts  TEXT,
+                    edited_at    TEXT,
+                    created_at   TEXT    NOT NULL
+                );
+                INSERT INTO time_events SELECT * FROM time_events_old;
+                DROP TABLE time_events_old;
+            """)
             n = conn.execute("SELECT COUNT(*) FROM time_events").fetchone()[0]
             log.warning("Migração concluída: %d evento(s) preservado(s) em time_events.", n)
         if needs_settings:
@@ -203,10 +226,48 @@ def _migrate_to_per_owner(conn: sqlite3.Connection) -> None:
         conn.execute(f"PRAGMA foreign_keys = {'ON' if fk_was_on else 'OFF'}")
 
 
+def _repair_dangling_time_events_fk(conn: sqlite3.Connection) -> None:
+    """Repara um banco que já passou pela migração acima ANTES da correção da FK de
+    time_events (ou seja, cuja definição ficou presa em 'REFERENCES daily_sessions_old').
+    Sem isso, qualquer novo evento (start/pause/resume/stop) falha com
+    'no such table: main.daily_sessions_old'. Idempotente: não faz nada se já estiver ok."""
+    row = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type='table' AND name='time_events'"
+    ).fetchone()
+    if not row or "daily_sessions_old" not in (row["sql"] or ""):
+        return
+    log.warning("Corrigindo referência de time_events, que apontava para a tabela já removida"
+                " 'daily_sessions_old' (bug da migração anterior). Nenhum evento é perdido.")
+    fk_was_on = conn.execute("PRAGMA foreign_keys").fetchone()[0]
+    conn.execute("PRAGMA foreign_keys = OFF")
+    try:
+        conn.executescript("""
+            ALTER TABLE time_events RENAME TO time_events_old;
+            CREATE TABLE time_events (
+                id           INTEGER PRIMARY KEY AUTOINCREMENT,
+                session_id   INTEGER NOT NULL REFERENCES daily_sessions(id) ON DELETE CASCADE,
+                event_type   TEXT    NOT NULL CHECK (event_type IN ('start','pause','resume','stop')),
+                ts           TEXT    NOT NULL,
+                source       TEXT    NOT NULL DEFAULT 'web',
+                note         TEXT,
+                original_ts  TEXT,
+                edited_at    TEXT,
+                created_at   TEXT    NOT NULL
+            );
+            INSERT INTO time_events SELECT * FROM time_events_old;
+            DROP TABLE time_events_old;
+        """)
+        n = conn.execute("SELECT COUNT(*) FROM time_events").fetchone()[0]
+        log.warning("Correção concluída: %d evento(s) preservado(s) em time_events.", n)
+    finally:
+        conn.execute(f"PRAGMA foreign_keys = {'ON' if fk_was_on else 'OFF'}")
+
+
 def init_db() -> None:
     Path(DB_PATH).parent.mkdir(parents=True, exist_ok=True)
     with db() as conn:
         _migrate_to_per_owner(conn)
+        _repair_dangling_time_events_fk(conn)
         conn.executescript(SCHEMA)
 
 
