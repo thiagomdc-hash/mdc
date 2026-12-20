@@ -101,6 +101,26 @@ def test_manual_edit_and_validation(client):
     assert r["events"][0]["original_ts"] == "2026-12-14T08:00:00"
 
 
+def test_clear_day(client):
+    at(client, 18, 0)
+    day = "2026-12-14"
+    client.post(f"/api/day/{day}/events", json={"event_type": "start", "time": "08:00"})
+    client.post(f"/api/day/{day}/events", json={"event_type": "pause", "time": "12:00"})
+    client.post(f"/api/day/{day}/events", json={"event_type": "resume", "time": "13:00"})
+    # apagar o 'start' sozinho deixaria o 'pause' órfão
+    evs = client.get(f"/api/day/{day}").json()["events"]
+    start_id = next(e["id"] for e in evs if e["event_type"] == "start")
+    assert client.delete(f"/api/events/{start_id}").status_code == 422
+    # limpar o dia apaga tudo de uma vez, sem erro
+    r = client.delete(f"/api/day/{day}/events")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["events"] == []
+    assert body["state"] == "idle"
+    # dia sem sessão criada ainda também funciona (sem erro)
+    assert client.delete("/api/day/2026-12-20/events").status_code == 200
+
+
 def test_report_weekend_holiday_and_csv(client):
     client.post("/api/holidays", json={"date": "2026-12-15", "name": "Feriado local"})
     at(client, 18, 0, day=16)

@@ -939,6 +939,19 @@ def patch_event(event_id: int, body: EventPatch, _: str = Depends(require_auth))
         return day_payload(conn, _session_by_date(conn, s["work_date"]))
 
 
+@app.delete("/api/day/{work_date}/events")
+def clear_day(work_date: str, _: str = Depends(require_auth)):
+    """Apaga todas as marcações do dia de uma vez (sem validar sequência passo a
+    passo, já que ao final não sobra nenhum evento para formar uma sequência)."""
+    with db() as conn:
+        s = _session_by_date(conn, work_date)
+        if not s:
+            return day_payload(conn, {"work_date": work_date, "id": None, "tag": None, "note": None})
+        conn.execute("DELETE FROM time_events WHERE session_id = ?", (s["id"],))
+        refresh_status(conn, s["id"])
+        return day_payload(conn, _session_by_date(conn, work_date))
+
+
 @app.delete("/api/events/{event_id}")
 def delete_event(event_id: int, _: str = Depends(require_auth)):
     with db() as conn:

@@ -445,7 +445,10 @@ async function renderDay(dateStr) {
       </section>
       <div class="section-head"><span class="section-title">Marcações</span><span class="link">Toque para corrigir</span></div>
       <section class="card">${timelineHTML(p)}
-        <div class="add-row"><button class="chip ghost" id="add-ev">${I.plus} Adicionar marcação</button></div>
+        <div class="add-row">
+          <button class="chip ghost" id="add-ev">${I.plus} Adicionar marcação</button>
+          ${p.events?.length ? `<button class="chip ghost danger" id="clear-day">Limpar dia</button>` : ""}
+        </div>
       </section>
       <div class="section-head"><span class="section-title">Observação do dia</span></div>
       <section class="card" style="padding:12px"><textarea class="input wide" id="day-note" placeholder="Ex.: reunião externa, compensação de horas…">${esc(p.note || "")}</textarea></section>
@@ -453,6 +456,14 @@ async function renderDay(dateStr) {
     const again = () => renderDay(dateStr);
     $("#tag-btn").onclick = () => tagSheet(dateStr, p.tag, again);
     $("#add-ev").onclick = () => eventSheet(p, null, again);
+    const clearBtn = $("#clear-day");
+    if (clearBtn) clearBtn.onclick = async () => {
+      if (clearBtn.dataset.armed !== "1") {
+        clearBtn.dataset.armed = "1"; clearBtn.textContent = "Toque de novo para limpar o dia";
+        return;
+      }
+      try { await api(`/api/day/${dateStr}/events`, { method: "DELETE" }); toast("Dia limpo"); again(); } catch (err) { fail(err); }
+    };
     bindTimeline(p, again);
     $("#day-note").onchange = async (e) => {
       try { await api(`/api/day/${dateStr}`, { method: "PATCH", body: { note: e.target.value } }); toast("Observação salva"); } catch (err) { fail(err); }
