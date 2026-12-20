@@ -32,5 +32,11 @@ VOLUME ["/data"]
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
   CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=4)"
+# --forwarded-allow-ips restrito às redes privadas usadas pelas bridges do
+# Docker (RFC 1918): o único "próximo salto" confiável aqui é o Caddy, na
+# mesma rede do compose. Um "*" faria o uvicorn confiar em X-Forwarded-For
+# vindo de qualquer um, permitindo falsificar o IP de origem (ex.: para burlar
+# o bloqueio de força-bruta do /api/login, que é por IP).
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", \
-     "--proxy-headers", "--forwarded-allow-ips", "*", "--no-server-header"]
+     "--proxy-headers", "--forwarded-allow-ips", "172.16.0.0/12,10.0.0.0/8,192.168.0.0/16", \
+     "--no-server-header"]

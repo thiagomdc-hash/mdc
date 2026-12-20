@@ -388,3 +388,44 @@ def test_repair_already_migrated_but_broken_db(tmp_path, monkeypatch):
         r = c.post("/api/action/play")
         assert r.status_code == 200, r.text
         assert r.json()["state"] == "working"
+
+
+def test_backup_requires_admin(client):
+    """/api/backup devolve o banco inteiro (todos os usuários) — não pode ser
+    liberado para qualquer login web comum, só para quem está em ADMIN_EMAILS
+    (ou para o token de API, usado no backup automatizado via cron)."""
+    assert client.get("/api/backup").status_code == 200  # token de API: continua liberado
+
+    alice, _, _ = _google_flow(client, {"email": "eu@example.com"})  # está em ALLOWED_EMAILS, mas não é admin
+    assert alice.get("/api/backup").status_code == 403
+
+    client.m.ADMIN_EMAILS.add("eu@example.com")
+    assert alice.get("/api/backup").status_code == 200
+
+
+def test_is_safe_webhook_url(client):
+    m = client.m
+    assert m._is_safe_webhook_url("http://1.1.1.1/x") is True
+    assert m._is_safe_webhook_url("https://1.1.1.1/x") is True
+    assert m._is_safe_webhook_url("http://127.0.0.1/x") is False
+    assert m._is_safe_webhook_url("http://10.0.0.5/x") is False
+    assert m._is_safe_webhook_url("http://169.254.169.254/x") is False  # metadata cloud
+    assert m._is_safe_webhook_url("http://[::1]/x") is False
+    assert m._is_safe_webhook_url("ftp://1.1.1.1/x") is False
+    assert m._is_safe_webhook_url("http:///x") is False
+
+
+def test_settings_rejects_ssrf_webhook(client):
+    r = client.put("/api/settings", json={"webhook_url": "http://127.0.0.1:9000/hook"})
+    assert r.status_code == 422
+    r = client.put("/api/settings", json={"webhook_url": "http://169.254.169.254/latest/meta-data"})
+    assert r.status_code == 422
+
+
+def test_csv_export_escapes_formula_injection(client):
+    at(client, 8, 0)
+    client.patch("/api/day/2026-12-14", json={"tag": "=cmd|'/c calc'!A1"})
+    r = client.get("/api/export/csv?month=2026-12")
+    text = r.content.decode("utf-8-sig")
+    assert "'=cmd|'/c calc'!A1" in text
+    assert ";=cmd" not in text  # nunca sem o apóstrofo de escape na frente

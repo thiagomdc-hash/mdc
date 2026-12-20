@@ -185,7 +185,7 @@ Se o servidor já tem Docker e Portainer:
    | `SECRET_KEY` | outra sequência longa e aleatória |
    | `DOMAIN` | seu domínio, ou `SEU-IP-COM-TRACOS.sslip.io` |
    | `TZ` | `America/Sao_Paulo` |
-   | `STATUS_TOKEN`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `ALLOWED_EMAILS`, `WEBHOOK_URL`, `WIDGET_OWNER` | opcionais |
+   | `STATUS_TOKEN`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `ALLOWED_EMAILS`, `ADMIN_EMAILS`, `WEBHOOK_URL`, `WIDGET_OWNER` | opcionais |
 
    Para gerar os tokens, rode `openssl rand -hex 24` em qualquer terminal (inclusive o Cloud Shell
    da Oracle), ou use um gerador de senhas com 40 ou mais caracteres.
@@ -250,6 +250,13 @@ configurações — ninguém vê ou mexe no registro de outra pessoa. A única i
 PIN cai no mesmo registro. Se mais de uma pessoa for usar o app, cada uma deve entrar com a sua
 própria conta Google em vez do PIN.
 
+Isso vale para os *próprios* registros de cada um, mas há um endpoint de acesso total:
+`/api/backup` devolve o banco SQLite inteiro, com os dados de **todo mundo**. Por padrão, só o
+`API_TOKEN` (o backup automatizado via cron da seção 6) consegue usá-lo — nenhum login pelo
+navegador tem acesso, nem mesmo um e-mail em `ALLOWED_EMAILS`. Para liberar esse endpoint também
+para uma pessoa específica logada pelo navegador (ex.: quem administra o servidor), adicione o
+e-mail dela em `ADMIN_EMAILS`.
+
 1. Acesse o [Google Cloud Console](https://console.cloud.google.com/) e crie um projeto (ex.: "Ponto").
 2. **APIs e serviços → Tela de consentimento OAuth** (ou *Google Auth Platform*):
    - tipo de usuário **Externo**; nome do app "Ponto"; e-mail de suporte;
@@ -267,6 +274,7 @@ própria conta Google em vez do PIN.
    GOOGLE_CLIENT_ID=1234567890-abc.apps.googleusercontent.com
    GOOGLE_CLIENT_SECRET=GOCSPX-...
    ALLOWED_EMAILS=voce@gmail.com   # vazio = qualquer conta Google pode entrar
+   ADMIN_EMAILS=voce@gmail.com     # acesso total (ex.: /api/backup); vazio = só via API_TOKEN
    PUBLIC_URL=https://SEU_DOMINIO
    APP_PIN=            # vazio = só Google; preenchido = Google + PIN como reserva
    ```

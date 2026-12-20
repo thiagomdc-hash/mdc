@@ -12,10 +12,12 @@ import csv
 import hashlib
 import hmac
 import io
+import ipaddress
 import json
 import logging
 import os
 import secrets
+import socket
 import sqlite3
 import tempfile
 import time
@@ -60,6 +62,11 @@ ALLOWED_EMAILS = {e.strip().lower() for e in os.getenv("ALLOWED_EMAILS", "").spl
 PUBLIC_URL = os.getenv("PUBLIC_URL", "").strip().rstrip("/")
 GOOGLE_ENABLED = bool(GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET)
 GOOGLE_OPEN_LOGIN = GOOGLE_ENABLED and not ALLOWED_EMAILS
+# E-mails com acesso total (ex.: /api/backup, que devolve o banco inteiro de todo
+# mundo). Um login web comum (PIN ou Google fora desta lista) não tem acesso a
+# esses endpoints; o token de API (uso documentado de backup via cron) continua
+# funcionando normalmente, pois já exige um segredo à parte.
+ADMIN_EMAILS = {e.strip().lower() for e in os.getenv("ADMIN_EMAILS", "").split(",") if e.strip()}
 # Dono usado para acesso via token de API/widget (não carrega cookie, logo não dá
 # para saber "quem" fez a chamada). Por padrão cai no mesmo dono do PIN, mas pode
 # ser apontado para uma conta Google específica (ex.: "google:voce@gmail.com").
@@ -654,14 +661,67 @@ def status_identity(request: Request) -> tuple[str, str]:
     return who, current_owner(request, who)
 
 
+def require_admin(request: Request) -> str:
+    """Para endpoints de acesso total (hoje só /api/backup): aceita o token de
+    API (uso documentado de backup automatizado via cron, já protegido por um
+    segredo à parte) ou um login web cuja conta Google esteja em ADMIN_EMAILS.
+    PIN e contas Google fora dessa lista recebem 403."""
+    who = require_auth(request)
+    if who == "api":
+        return who
+    owner = current_owner(request, who)
+    if owner.startswith("google:") and owner[7:] in ADMIN_EMAILS:
+        return who
+    raise HTTPException(403, "Acesso restrito ao administrador.")
+
+
 # ---------------------------------------------------------------------------
 # Notificações (webhook / ntfy) em segundo plano
 # ---------------------------------------------------------------------------
 _sent_alerts: set[tuple] = set()
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Evita seguir redirecionamentos (um host público validado poderia
+    responder com um 302 apontando para um endereço interno)."""
+
+    def redirect_request(self, *args, **kwargs):  # noqa: D102
+        return None
+
+
+_webhook_opener = urllib.request.build_opener(_NoRedirect)
+
+
+def _is_public_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    return not (
+        ip.is_private or ip.is_loopback or ip.is_link_local
+        or ip.is_multicast or ip.is_reserved or ip.is_unspecified
+    )
+
+
+def _is_safe_webhook_url(url: str) -> bool:
+    """Bloqueia webhooks apontando para a rede interna (localhost, IPs privados
+    do Docker, link-local, etc.) — sem isso, qualquer usuário autenticado
+    poderia usar o campo de webhook para sondar a rede interna (SSRF)."""
+    try:
+        parts = urllib.parse.urlsplit(url)
+        if parts.scheme not in ("http", "https") or not parts.hostname:
+            return False
+        infos = socket.getaddrinfo(parts.hostname, None)
+    except (ValueError, socket.gaierror):
+        return False
+    if not infos:
+        return False
+    return all(_is_public_ip(ipaddress.ip_address(info[4][0])) for info in infos)
+
+
 def send_webhook(url: str, fmt: str, title: str, message: str, kind: str) -> None:
     try:
+        if not _is_safe_webhook_url(url):
+            log.warning("webhook recusado: URL aponta para um host interno/privado (%s).", kind)
+            return
         if fmt == "json":
             data = json.dumps({"title": title, "message": message, "kind": kind}).encode()
             headers = {"Content-Type": "application/json"}
@@ -670,7 +730,7 @@ def send_webhook(url: str, fmt: str, title: str, message: str, kind: str) -> Non
             headers = {"Title": title.encode("ascii", "ignore").decode() or "Ponto",
                        "Tags": "alarm_clock", "Priority": "high"}
         req = urllib.request.Request(url, data=data, headers=headers, method="POST")
-        urllib.request.urlopen(req, timeout=10).read()
+        _webhook_opener.open(req, timeout=10).read()
         log.info("webhook enviado: %s", kind)
     except Exception as exc:  # noqa: BLE001
         log.warning("falha ao enviar webhook: %s", exc)
@@ -715,6 +775,28 @@ async def alert_loop() -> None:
         await asyncio.sleep(ALERT_INTERVAL)
 
 
+def _prune_failed_logins() -> None:
+    """_failed_logins nunca é limpo sozinho (uma entrada só some quando aquele
+    IP loga com sucesso), então, sem isso, ele cresce sem limite com o tempo —
+    mais ainda se alguém variar o IP de origem a cada tentativa."""
+    now = time.time()
+    for ip in list(_failed_logins.keys()):
+        kept = [t for t in _failed_logins[ip] if now - t < 900]
+        if kept:
+            _failed_logins[ip] = kept
+        else:
+            _failed_logins.pop(ip, None)
+
+
+async def failed_login_prune_loop() -> None:
+    while True:
+        await asyncio.sleep(300)
+        try:
+            _prune_failed_logins()
+        except Exception as exc:  # noqa: BLE001
+            log.warning("limpeza de tentativas de login falhou: %s", exc)
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     init_db()
@@ -726,10 +808,14 @@ async def lifespan(_: FastAPI):
         log.warning("Nem APP_PIN nem login com Google configurados: o login pelo navegador ficará indisponível.")
     if not API_TOKEN:
         log.warning("API_TOKEN não definido: os endpoints de widget ficarão indisponíveis.")
+    if GOOGLE_ENABLED and not ADMIN_EMAILS:
+        log.warning("ADMIN_EMAILS vazio: /api/backup só pode ser usado com o token de API.")
     task = asyncio.create_task(alert_loop()) if ALERT_INTERVAL > 0 else None
+    prune_task = asyncio.create_task(failed_login_prune_loop())
     yield
     if task:
         task.cancel()
+    prune_task.cancel()
 
 
 app = FastAPI(title="Ponto", version="1.0.0", lifespan=lifespan, docs_url="/api/docs", redoc_url=None,
@@ -743,6 +829,8 @@ async def no_cache_api(request: Request, call_next):
         response.headers["Cache-Control"] = "no-store"
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Content-Security-Policy"] = "frame-ancestors 'none'"
     return response
 
 
@@ -797,7 +885,22 @@ class SettingsIn(BaseModel):
     def _url(cls, v):
         if v and not v.startswith(("http://", "https://")):
             raise ValueError("webhook_url precisa começar com http:// ou https://")
+        if v and not _is_safe_webhook_url(v):
+            raise ValueError(
+                "webhook_url precisa apontar para um host público — endereços internos,"
+                " locais ou privados não são aceitos."
+            )
         return v
+
+
+def _csv_safe(value: str) -> str:
+    """Evita injeção de fórmula: um valor começando com =, +, -, @ ou tab é
+    interpretado como fórmula pelo Excel/Google Sheets ao abrir o CSV. Como
+    tags, observações e nomes de feriado são texto livre informado pelos
+    próprios usuários, prefixamos com um apóstrofo nesses casos."""
+    if value and value[0] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + value
+    return value
 
 
 def resolve_ts(work_date: str, value: str) -> str:
@@ -1083,6 +1186,13 @@ def get_day(work_date: str, ident: tuple[str, str] = Depends(identity)):
         return day_payload(conn, owner, s)
 
 
+# Colunas que patch_day pode alterar. SessionPatch só declara estes dois campos,
+# então `k` nunca viria de fora disso — mas mantemos a lista explícita como
+# segunda trava, para que uma mudança futura no modelo não vire um SQL
+# arbitrário por engano.
+_SESSION_PATCH_COLUMNS = {"tag", "note"}
+
+
 @app.patch("/api/day/{work_date}")
 def patch_day(work_date: str, body: SessionPatch, ident: tuple[str, str] = Depends(identity)):
     _, owner = ident
@@ -1090,6 +1200,8 @@ def patch_day(work_date: str, body: SessionPatch, ident: tuple[str, str] = Depen
         s = _session_by_date(conn, owner, work_date, create=True)
         fields = body.model_dump(exclude_unset=True)
         for k, v in fields.items():
+            if k not in _SESSION_PATCH_COLUMNS:
+                raise HTTPException(400, f"Campo não permitido: {k}")
             conn.execute(f"UPDATE daily_sessions SET {k} = ?, updated_at = ? WHERE id = ?",
                          (v or None, fmt_ts(now_local()), s["id"]))
         s = _session_by_date(conn, owner, work_date)
@@ -1295,17 +1407,18 @@ def export_csv(month: str, tag: Optional[str] = None, ident: tuple[str, str] = D
     for d in rep["days"]:
         if not d["included"]:
             continue
-        kind = f"Feriado: {d['holiday']}" if d["holiday"] else ("Fim de semana" if d["is_weekend"] else "Útil")
+        kind = _csv_safe(f"Feriado: {d['holiday']}") if d["holiday"] else ("Fim de semana" if d["is_weekend"] else "Útil")
         marks = " | ".join(f"{labels[r['event_type']]} {r['ts'][11:19]}" for r in by_day.get(d["date"], []))
         notes = [d["note"]] if d["note"] else []
         notes += [f"{r['ts'][11:16]} {r['note']}" for r in by_day.get(d["date"], []) if r["note"]]
         w.writerow([
-            date.fromisoformat(d["date"]).strftime("%d/%m/%Y"), d["weekday"], kind, d["tag"] or "", marks,
+            date.fromisoformat(d["date"]).strftime("%d/%m/%Y"), d["weekday"], kind,
+            _csv_safe(d["tag"] or ""), _csv_safe(marks),
             hm(d["worked_seconds"]), hm(d["pause_seconds"]), hm(d["target_minutes"] * 60),
             hm(d["balance_seconds"], signed=True),
             f"{d['worked_seconds'] / 3600:.2f}".replace(".", ","),
             f"{d['balance_seconds'] / 3600:.2f}".replace(".", ","),
-            " / ".join(notes),
+            _csv_safe(" / ".join(notes)),
         ])
     s = rep["summary"]
     w.writerow([])
@@ -1321,7 +1434,7 @@ def export_csv(month: str, tag: Optional[str] = None, ident: tuple[str, str] = D
 
 
 @app.get("/api/backup")
-def backup(_: str = Depends(require_auth)):
+def backup(_: str = Depends(require_admin)):
     """Cópia consistente do SQLite via API de backup (seguro com o app rodando)."""
     fd, tmp = tempfile.mkstemp(suffix=".db")
     os.close(fd)
