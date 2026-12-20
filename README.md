@@ -167,6 +167,34 @@ sudo cat ~/ponto/.env                      # segredos gerados
 
 As seções abaixo descrevem o mesmo processo à mão.
 
+### 3.0b Instalação pelo Portainer
+
+Se o servidor já tem Docker e Portainer:
+
+1. Libere as portas **80 e 443** na Security List da Oracle e no iptables da VM (seção 3.1).
+2. No Portainer: **Stacks → Add stack**, nome `ponto`, método **Repository**:
+   - **Repository URL:** `https://github.com/thiagomdc-hash/mdc`
+   - **Repository reference:** `refs/heads/claude/ecstatic-ramanujan-m7cj3n`
+   - **Compose path:** `docker-compose.portainer.yml`
+3. Em **Environment variables**, adicione:
+
+   | Nome | Valor |
+   |---|---|
+   | `APP_PIN` | seu PIN de entrada |
+   | `API_TOKEN` | token longo e aleatório (widgets) |
+   | `SECRET_KEY` | outra sequência longa e aleatória |
+   | `DOMAIN` | seu domínio, ou `SEU-IP-COM-TRACOS.sslip.io` |
+   | `TZ` | `America/Sao_Paulo` |
+   | `STATUS_TOKEN`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `ALLOWED_EMAILS`, `WEBHOOK_URL` | opcionais |
+
+   Para gerar os tokens, rode `openssl rand -hex 24` em qualquer terminal (inclusive o Cloud Shell
+   da Oracle), ou use um gerador de senhas com 40 ou mais caracteres.
+4. **Deploy the stack.** O primeiro deploy constrói a imagem no próprio servidor (1–3 min).
+   Depois, abra `https://SEU_DOMINIO`.
+
+Para atualizar: abra a stack → **Pull and redeploy**, com *Re-pull image and redeploy* marcado.
+O backup fica em **Ajustes → Exportação e backup** dentro do app.
+
 ### 3.1 Preparar a VM (Ubuntu 22.04/24.04)
 
 ```bash

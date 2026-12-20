@@ -1,0 +1,50 @@
+# Stack para o Portainer (Stacks → Add stack → Repository).
+# As variáveis vêm da seção "Environment variables" do Portainer: não há arquivo .env.
+# Sobe o app + Caddy (HTTPS automático). Exige DOMAIN apontando para o IP do servidor
+# (sem domínio próprio: <ip-com-traços>.sslip.io, ex.: 150-230-10-20.sslip.io).
+services:
+  ponto:
+    build: .
+    image: ponto:latest
+    restart: unless-stopped
+    environment:
+      APP_PIN: ${APP_PIN:-}
+      API_TOKEN: ${API_TOKEN:?defina API_TOKEN}
+      STATUS_TOKEN: ${STATUS_TOKEN:-}
+      SECRET_KEY: ${SECRET_KEY:?defina SECRET_KEY}
+      COOKIE_SECURE: "true"
+      SESSION_DAYS: ${SESSION_DAYS:-90}
+      TZ: ${TZ:-America/Sao_Paulo}
+      DB_PATH: /data/ponto.db
+      PUBLIC_URL: https://${DOMAIN}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      ALLOWED_EMAILS: ${ALLOWED_EMAILS:-}
+      WEBHOOK_URL: ${WEBHOOK_URL:-}
+      WEBHOOK_FORMAT: ${WEBHOOK_FORMAT:-ntfy}
+      ALERT_CHECK_SECONDS: ${ALERT_CHECK_SECONDS:-60}
+    volumes:
+      - ponto_data:/data
+    mem_limit: 256m
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on: [ponto]
+    command: caddy reverse-proxy --from ${DOMAIN:?defina DOMAIN} --to ponto:8000
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+    mem_limit: 128m
+
+volumes:
+  ponto_data:
+  caddy_data:
+  caddy_config:
