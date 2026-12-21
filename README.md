@@ -48,7 +48,7 @@ time_events    (id, session_id → daily_sessions, event_type start|pause|resume
                 edited_at, created_at,
                 client_id UNIQUE  -- código gerado no aparelho (marcações offline)
                )
-sync_conflicts (id, client_id UNIQUE, action, ts, reason, dismissed, created_at)
+sync_conflicts (id, owner, client_id UNIQUE, action, ts, reason, dismissed, created_at)
 settings       (key PRIMARY KEY, value JSON)
 holidays       (id, date UNIQUE, name)
 ```
