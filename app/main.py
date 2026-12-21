@@ -110,13 +110,25 @@ CREATE TABLE IF NOT EXISTS time_events (
     session_id   INTEGER NOT NULL REFERENCES daily_sessions(id) ON DELETE CASCADE,
     event_type   TEXT    NOT NULL CHECK (event_type IN ('start','pause','resume','stop')),
     ts           TEXT    NOT NULL,                    -- YYYY-MM-DDTHH:MM:SS (hora local)
-    source       TEXT    NOT NULL DEFAULT 'web',      -- web | api | manual
+    source       TEXT    NOT NULL DEFAULT 'web',      -- web | api | manual | offline
     note         TEXT,
     original_ts  TEXT,                                -- preenchido quando editado manualmente
     edited_at    TEXT,
-    created_at   TEXT    NOT NULL
+    created_at   TEXT    NOT NULL,
+    client_id    TEXT                                 -- id gerado no aparelho (marcações offline)
 );
 CREATE INDEX IF NOT EXISTS idx_events_session_ts ON time_events(session_id, ts);
+
+-- Marcações offline que não puderam ser aplicadas: ficam guardadas para revisão.
+CREATE TABLE IF NOT EXISTS sync_conflicts (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    client_id   TEXT    NOT NULL UNIQUE,
+    action      TEXT    NOT NULL,
+    ts          TEXT    NOT NULL,
+    reason      TEXT    NOT NULL,
+    dismissed   INTEGER NOT NULL DEFAULT 0,
+    created_at  TEXT    NOT NULL
+);
 
 CREATE TABLE IF NOT EXISTS settings (
     key    TEXT PRIMARY KEY,
@@ -135,6 +147,11 @@ def init_db() -> None:
     Path(DB_PATH).parent.mkdir(parents=True, exist_ok=True)
     with db() as conn:
         conn.executescript(SCHEMA)
+        # migração de bancos criados antes da sincronização offline
+        cols = {r["name"] for r in conn.execute("PRAGMA table_info(time_events)")}
+        if "client_id" not in cols:
+            conn.execute("ALTER TABLE time_events ADD COLUMN client_id TEXT")
+        conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_events_client ON time_events(client_id)")
 
 
 @contextmanager
@@ -383,20 +400,90 @@ def day_payload(conn: sqlite3.Connection, session: dict, now: Optional[datetime]
     }
 
 
+# ação do usuário -> evento gravado, conforme o estado da jornada naquele momento
+ACTION_MAP: dict[str, dict[str, str]] = {
+    "play": {"idle": "start", "paused": "resume", "closed": "resume"},
+    "pause": {"working": "pause"},
+    "stop_end": {"working": "stop", "paused": "stop"},
+    "stop_pause": {"working": "pause"},
+}
+ACTION_PT = {"play": "Iniciar/retomar", "pause": "Pausa", "stop_end": "Encerrar dia", "stop_pause": "Pausa"}
+STATE_PT = {"idle": "não iniciada", "working": "em andamento", "paused": "em pausa", "closed": "encerrada"}
+
+
+def replay_state(events: list[dict]) -> str:
+    state = "idle"
+    for ev in events:
+        state = TRANSITIONS[state].get(ev["event_type"], state)
+    return state
+
+
+def sync_event(conn: sqlite3.Connection, client_id: str, action: str, ts_str: str,
+               note: Optional[str], now: datetime) -> dict:
+    """Aplica uma marcação feita offline no horário em que ela aconteceu.
+
+    Idempotente por client_id. Descobre a jornada aberta naquele instante (inclusive
+    uma que virou a meia-noite), converte a ação no evento certo e valida a sequência
+    completa do dia. O que não couber vira um conflito guardado para revisão.
+    """
+    if conn.execute("SELECT 1 FROM time_events WHERE client_id = ?", (client_id,)).fetchone():
+        return {"client_id": client_id, "status": "duplicate"}
+    prev = conn.execute("SELECT reason FROM sync_conflicts WHERE client_id = ?", (client_id,)).fetchone()
+    if prev:
+        return {"client_id": client_id, "status": "conflict", "reason": prev["reason"]}
+
+    ts = parse_ts(ts_str)
+    if ts > now:  # relógio do aparelho adiantado
+        ts = now
+    d = ts.date()
+
+    def conflict(reason: str) -> dict:
+        conn.execute(
+            "INSERT INTO sync_conflicts (client_id, action, ts, reason, created_at) VALUES (?, ?, ?, ?, ?)",
+            (client_id, action, fmt_ts(ts), reason, fmt_ts(now)),
+        )
+        return {"client_id": client_id, "status": "conflict", "reason": reason}
+
+    session, state = None, "idle"
+    for wd in (d, d - timedelta(days=1)):
+        row = conn.execute("SELECT * FROM daily_sessions WHERE work_date = ?", (wd.isoformat(),)).fetchone()
+        if not row:
+            continue
+        before = [e for e in session_events(conn, row["id"]) if parse_ts(e["ts"]) <= ts]
+        st = replay_state(before)
+        if (wd == d and before) or (wd < d and st in ("working", "paused")):
+            session, state = dict(row), st
+            break
+    if session is None:
+        session = get_or_create_session(conn, d.isoformat())
+        state = replay_state([e for e in session_events(conn, session["id"]) if parse_ts(e["ts"]) <= ts])
+
+    label = f"{ACTION_PT[action]} às {fmt_ts(ts)[11:16]} de {ts.strftime('%d/%m')}"
+    ev_type = ACTION_MAP[action].get(state)
+    if ev_type is None:
+        return conflict(f"{label}: a jornada já estava {STATE_PT[state]} nesse horário.")
+    merged = session_events(conn, session["id"]) + [{"event_type": ev_type, "ts": fmt_ts(ts), "id": 10**12}]
+    merged.sort(key=lambda e: (e["ts"], e["id"]))
+    try:
+        validate_sequence(merged)
+    except HTTPException:
+        return conflict(f"{label}: não se encaixa nas marcações já registradas nesse dia.")
+    conn.execute(
+        "INSERT INTO time_events (session_id, event_type, ts, source, note, created_at, client_id)"
+        " VALUES (?, ?, ?, 'offline', ?, ?, ?)",
+        (session["id"], ev_type, fmt_ts(ts), note, fmt_ts(now), client_id),
+    )
+    refresh_status(conn, session["id"])
+    return {"client_id": client_id, "status": "applied", "event_type": ev_type, "ts": fmt_ts(ts)}
+
+
 def apply_action(conn: sqlite3.Connection, action: str, source: str, note: Optional[str] = None) -> dict:
     now = now_local()
     session = active_session(conn, now)
     state = session["status"]
-    mapping = {
-        "play": {"idle": "start", "paused": "resume", "closed": "resume"},
-        "pause": {"working": "pause"},
-        "stop_end": {"working": "stop", "paused": "stop"},
-        "stop_pause": {"working": "pause"},
-    }[action]
-    ev_type = mapping.get(state)
+    ev_type = ACTION_MAP[action].get(state)
     if ev_type is None:
-        labels = {"idle": "não iniciada", "working": "em andamento", "paused": "em pausa", "closed": "encerrada"}
-        raise HTTPException(409, f"Ação indisponível: jornada {labels[state]}.")
+        raise HTTPException(409, f"Ação indisponível: jornada {STATE_PT[state]}.")
     # Garante ordem estritamente crescente mesmo com cliques no mesmo segundo
     evs = session_events(conn, session["id"])
     ts = now
@@ -571,6 +658,17 @@ async def no_cache_api(request: Request, call_next):
 # ---------------------------------------------------------------------------
 class LoginIn(BaseModel):
     pin: str
+
+
+class SyncItem(BaseModel):
+    client_id: str = Field(min_length=8, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+    action: Literal["play", "pause", "stop_end", "stop_pause"]
+    ts: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$")
+    note: Optional[str] = Field(None, max_length=500)
+
+
+class SyncIn(BaseModel):
+    events: list[SyncItem] = Field(max_length=500)
 
 
 class EventIn(BaseModel):
@@ -857,6 +955,37 @@ def action_stop(
             },
         )
     return _action("stop_end" if mode == "end" else "stop_pause", who, note, full, plain)
+
+
+@app.post("/api/sync")
+def sync(body: SyncIn, _: str = Depends(require_auth)):
+    """Recebe a fila de marcações feitas sem internet, em ordem de horário."""
+    now = now_local()
+    results = []
+    with db() as conn:
+        for item in sorted(body.events, key=lambda e: e.ts):
+            try:
+                parse_ts(item.ts)
+            except ValueError:
+                results.append({"client_id": item.client_id, "status": "invalid", "reason": "Horário inválido"})
+                continue
+            results.append(sync_event(conn, item.client_id, item.action, item.ts, item.note, now))
+        status_payload = day_payload(conn, active_session(conn, now), now)
+    return {"results": results, "status": status_payload}
+
+
+@app.get("/api/conflicts")
+def list_conflicts(_: str = Depends(require_auth)):
+    with db() as conn:
+        rows = conn.execute("SELECT * FROM sync_conflicts WHERE dismissed = 0 ORDER BY ts").fetchall()
+    return [dict(r) for r in rows]
+
+
+@app.post("/api/conflicts/{conflict_id}/dismiss")
+def dismiss_conflict(conflict_id: int, _: str = Depends(require_auth)):
+    with db() as conn:
+        conn.execute("UPDATE sync_conflicts SET dismissed = 1 WHERE id = ?", (conflict_id,))
+    return {"ok": True}
 
 
 # ---------------------------------------------------------------------------

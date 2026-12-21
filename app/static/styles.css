@@ -86,6 +86,15 @@ a { color: inherit; }
 .badge.tag { background: var(--surface-3); color: var(--text-2); }
 .badge.edit { background: var(--pause-soft); color: var(--pause-ink); }
 .badge.live { background: var(--work-soft); color: var(--work-ink); }
+.badge.wait { background: var(--closed-soft); color: var(--closed-ink); }
+.sync-pill {
+  display: flex; align-items: center; gap: 8px; margin: -8px 2px 14px; padding: 9px 13px; border-radius: 12px;
+  font-size: 13px; font-weight: 560; background: var(--closed-soft); color: var(--closed-ink); animation: viewIn .3s var(--ease);
+}
+.sync-pill svg { width: 17px; height: 17px; flex: none; }
+.sync-pill.off { background: var(--pause-soft); color: var(--pause-ink); }
+#conflicts .alert { margin: 0 0 14px; }
+#conflicts .alert svg { margin-top: 1px; }
 
 /* Status hero ------------------------------------------------------------ */
 .hero {

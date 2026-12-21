@@ -1,6 +1,8 @@
-/* Ponto — service worker: app shell offline, API sempre pela rede */
-const CACHE = "ponto-v2";
-const SHELL = ["/", "/index.html", "/styles.css", "/app.js", "/manifest.webmanifest",
+/* Ponto — service worker: app shell offline, API sempre pela rede,
+   e envio em segundo plano das marcações feitas sem internet. */
+importScripts("/outbox.js");
+const CACHE = "ponto-v3";
+const SHELL = ["/", "/index.html", "/styles.css", "/app.js", "/outbox.js", "/manifest.webmanifest",
   "/icons/icon.svg", "/icons/icon-192.png", "/icons/icon-512.png"];
 
 self.addEventListener("install", (e) => {
@@ -34,4 +36,14 @@ self.addEventListener("notificationclick", (e) => {
     for (const c of list) if ("focus" in c) return c.focus();
     return self.clients.openWindow("/");
   }));
+});
+
+// Background Sync: o Android dispara quando a conexão volta, mesmo com o app fechado.
+self.addEventListener("sync", (e) => {
+  if (e.tag !== "ponto-sync") return;
+  e.waitUntil(OUTBOX.flush().then(async (data) => {
+    if (!data) return;
+    const clients = await self.clients.matchAll({ type: "window" });
+    clients.forEach((c) => c.postMessage({ type: "synced" }));
+  }));  // erro (sem rede / login vencido) rejeita: o navegador tenta de novo depois
 });

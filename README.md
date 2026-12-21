@@ -26,7 +26,8 @@ cerca de 35 MB de RAM.
 │       ├── index.html
 │       ├── app.js               # telas Hoje / Dia / Relatórios / Ajustes
 │       ├── styles.css           # design tokens (tema claro)
-│       ├── sw.js                # service worker (shell offline, API sempre online)
+│       ├── outbox.js            # fila offline de marcações (IndexedDB), usada pela página e pelo SW
+│       ├── sw.js                # service worker (shell offline + envio em segundo plano)
 │       ├── manifest.webmanifest # PWA + atalhos de ícone (Play/Pausa/Stop)
 │       └── icons/
 ├── tests/test_app.py            # testes das regras de cálculo e da API
@@ -44,7 +45,10 @@ daily_sessions (id, work_date UNIQUE 'YYYY-MM-DD', status idle|working|paused|cl
 time_events    (id, session_id → daily_sessions, event_type start|pause|resume|stop,
                 ts 'YYYY-MM-DDTHH:MM:SS', source web|api|manual, note,
                 original_ts  -- horário original quando editado manualmente
-                edited_at, created_at)
+                edited_at, created_at,
+                client_id UNIQUE  -- código gerado no aparelho (marcações offline)
+               )
+sync_conflicts (id, client_id UNIQUE, action, ts, reason, dismissed, created_at)
 settings       (key PRIMARY KEY, value JSON)
 holidays       (id, date UNIQUE, name)
 ```
@@ -93,6 +97,8 @@ Autenticação (qualquer uma serve):
 | GET | `/api/report?start=&end=&tag=` | Dias + resumo (média, banco de horas, dias acima da meta) |
 | GET | `/api/export/csv?month=YYYY-MM` | Espelho de ponto (`;` + BOM UTF-8, abre direto no Excel) |
 | GET | `/api/backup` | Cópia consistente do SQLite |
+| POST | `/api/sync` | Recebe marcações feitas offline (`client_id`, `action`, `ts`); idempotente |
+| GET · POST | `/api/conflicts` · `/api/conflicts/{id}/dismiss` | Marcações offline que não couberam no dia · dispensar |
 | GET/PUT | `/api/settings` | Metas por dia da semana, almoço, alertas, etiquetas, webhook |
 | GET/POST/DELETE | `/api/holidays` | Feriados |
 | GET | `/api/docs` | Swagger |
@@ -298,6 +304,24 @@ docker compose start ponto
 
 Abra o site no Chrome → menu ⋮ → **Instalar app**. Com toque longo no ícone aparecem os
 atalhos **Play / Pausa / Stop**. O Stop sempre abre o modal de confirmação.
+
+### 4.1b Funcionamento sem internet
+
+Os botões ▶ ❚❚ ■ do app (e os atalhos do ícone) funcionam sem conexão:
+
+- cada toque vai para uma fila no próprio aparelho (IndexedDB), com o horário exato e um código único;
+- o cronômetro, a previsão de saída e a linha do tempo são calculados no aparelho, e as marcações
+  pendentes aparecem como **aguardando envio**;
+- quando a internet volta, a fila é enviada sozinha (`POST /api/sync`). Com o app aberto, o envio é imediato.
+  Com ele fechado, o Chrome do Android usa *Background Sync*;
+- o servidor grava cada marcação no horário em que foi feita, ignora repetidas (pelo código único) e
+  encaixa tudo em ordem com o que veio de outros lugares (widgets, outro aparelho). O que não couber
+  (ex.: duas retomadas seguidas) não é descartado: vira um aviso **"Marcação offline não aplicada"** na
+  tela Hoje, para corrigir no dia.
+
+Relatórios e Ajustes mostram a última cópia carregada; alterações neles exigem internet. O app precisa
+ter sido aberto com internet pelo menos uma vez no aparelho. Os atalhos do HTTP Shortcuts falam direto
+com o servidor e continuam precisando de conexão.
 
 ### 4.2 Botões na tela inicial com **HTTP Shortcuts** (gratuito, recomendado)
 

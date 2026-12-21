@@ -201,3 +201,63 @@ def test_google_session_revoked_when_email_removed(client):
     assert c.get("/api/status").status_code == 200
     client.m.ALLOWED_EMAILS.discard("eu@example.com")
     assert c.get("/api/status").status_code == 401
+
+
+def _sync(client, *items):
+    evs = [{"client_id": cid, "action": a, "ts": ts} for cid, a, ts in items]
+    return client.post("/api/sync", json={"events": evs}).json()
+
+
+def test_sync_offline_day(client):
+    at(client, 18, 0)
+    r = _sync(client,
+              ("c-0000001", "play", "2026-12-14T08:00:00"),
+              ("c-0000002", "pause", "2026-12-14T12:00:00"),
+              ("c-0000003", "play", "2026-12-14T13:00:00"),
+              ("c-0000004", "stop_end", "2026-12-14T17:00:00"))
+    assert [x["status"] for x in r["results"]] == ["applied"] * 4
+    assert [x["event_type"] for x in r["results"]] == ["start", "pause", "resume", "stop"]
+    assert r["status"]["worked_hms"] == "08:00:00" and r["status"]["state"] == "closed"
+    assert all(e["source"] == "offline" for e in r["status"]["events"])
+
+
+def test_sync_is_idempotent(client):
+    at(client, 10, 0)
+    item = ("c-dup00001", "play", "2026-12-14T08:00:00")
+    assert _sync(client, item)["results"][0]["status"] == "applied"
+    assert _sync(client, item)["results"][0]["status"] == "duplicate"
+    assert len(client.get("/api/day/2026-12-14").json()["events"]) == 1
+
+
+def test_sync_merges_with_online_events(client):
+    # online: início 08:00 pelo widget; offline: pausa 12:00 e retorno 13:00 enviados depois
+    at(client, 8, 0)
+    client.post("/api/action/play")
+    at(client, 14, 0)
+    r = _sync(client, ("c-mrg00001", "pause", "2026-12-14T12:00:00"),
+              ("c-mrg00002", "play", "2026-12-14T13:00:00"))
+    assert [x["status"] for x in r["results"]] == ["applied", "applied"]
+    assert r["status"]["worked_hms"] == "05:00:00" and r["status"]["pause_hms"] == "01:00:00"
+
+
+def test_sync_conflict_is_kept_for_review(client):
+    at(client, 10, 0)
+    r = _sync(client, ("c-cfl00001", "pause", "2026-12-14T09:00:00"))  # pausa sem ter iniciado
+    assert r["results"][0]["status"] == "conflict"
+    conflicts = client.get("/api/conflicts").json()
+    assert len(conflicts) == 1 and "não iniciada" in conflicts[0]["reason"]
+    # reenvio não duplica
+    assert _sync(client, ("c-cfl00001", "pause", "2026-12-14T09:00:00"))["results"][0]["status"] == "conflict"
+    client.post(f"/api/conflicts/{conflicts[0]['id']}/dismiss")
+    assert client.get("/api/conflicts").json() == []
+
+
+def test_sync_across_midnight_and_future_clock(client):
+    at(client, 0, 30, day=15)
+    r = _sync(client, ("c-mid00001", "play", "2026-12-14T22:00:00"),
+              ("c-mid00002", "stop_end", "2026-12-15T00:20:00"))
+    assert [x["status"] for x in r["results"]] == ["applied", "applied"]
+    assert client.get("/api/day/2026-12-14").json()["worked_hms"] == "02:20:00"
+    # relógio do aparelho adiantado: horário limitado a "agora"
+    r = _sync(client, ("c-fut00001", "play", "2026-12-15T09:00:00"))
+    assert r["results"][0]["ts"] == "2026-12-15T00:30:00"

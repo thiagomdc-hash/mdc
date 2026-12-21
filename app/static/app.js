@@ -40,6 +40,7 @@ const I = {
   check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m8.5 12 2.5 2.5 4.5-5"/></svg>',
   download: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 20h14"/></svg>',
   cal: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>',
+  cloud: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18h10a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.1 9.1 4.5 4.5 0 0 0 7 18Z"/></svg>',
   star: '<svg viewBox="0 0 24 24" fill="currentColor" width="10" height="10"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z"/></svg>',
 };
 const EV_LABEL = { start: "Início da jornada", pause: "Pausa", resume: "Retorno", stop: "Fim do expediente" };
@@ -47,7 +48,8 @@ const ST_LABEL = { idle: "Não iniciado", working: "Trabalhando", paused: "Em pa
 
 // ---------------------------------------------------------------- state
 const S = {
-  day: null, fetchedAt: 0, settings: null, ticker: null, poller: null, busy: false,
+  day: null, settings: null, holidays: [], pending: [], conflicts: [], offline: !navigator.onLine,
+  syncing: false, ticker: null, poller: null, busy: false,
   rep: { mode: "week", anchor: new Date(), tag: "" },
   pendingAction: new URLSearchParams(location.search).get("action") || sessionStorage.getItem("ponto-action"),
   authError: new URLSearchParams(location.search).get("auth_error"),
@@ -56,10 +58,22 @@ const S = {
 
 // ---------------------------------------------------------------- api
 class ApiError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
+const CACHE_KEY = (path) => `ponto-cache:${path}`;
 async function api(path, opts = {}) {
   const init = { credentials: "same-origin", headers: {}, ...opts };
+  const isGet = !opts.method || opts.method === "GET";
   if (opts.body && typeof opts.body !== "string") { init.body = JSON.stringify(opts.body); init.headers["Content-Type"] = "application/json"; }
-  const r = await fetch(path, init);
+  let r;
+  try {
+    r = await fetch(path, init);
+  } catch {
+    // sem internet: leituras usam a última cópia guardada; alterações não são possíveis
+    setOffline(true);
+    const cached = isGet && localStorage.getItem(CACHE_KEY(path));
+    if (cached) return JSON.parse(cached);
+    throw new ApiError(0, isGet ? "Sem conexão e sem dados guardados neste aparelho." : "Sem conexão: essa alteração precisa de internet.");
+  }
+  setOffline(false);
   if (r.status === 401 && path !== "/api/login") { renderLogin(); throw new ApiError(401, "Não autenticado"); }
   const data = r.headers.get("content-type")?.includes("json") ? await r.json() : null;
   if (!r.ok) {
@@ -67,7 +81,14 @@ async function api(path, opts = {}) {
     if (Array.isArray(msg)) msg = msg.map((d) => d.msg).join("; ");
     throw new ApiError(r.status, msg);
   }
+  if (isGet) { try { localStorage.setItem(CACHE_KEY(path), JSON.stringify(data)); } catch { /* cota cheia: ignora */ } }
   return data;
+}
+
+function setOffline(v) {
+  if (S.offline === v) return;
+  S.offline = v;
+  updateSyncPill();
 }
 
 function toast(msg, err = false) {
@@ -148,30 +169,132 @@ async function renderLogin() {
   });
 }
 
-// ---------------------------------------------------------------- live calculations
+// ---------------------------------------------------------------- cálculo local (funciona offline)
+const TRANS = { idle: { start: "working" }, working: { pause: "paused", stop: "closed" }, paused: { resume: "working", stop: "closed" }, closed: { resume: "working" } };
+const ACTION_MAP = { play: { idle: "start", paused: "resume", closed: "resume" }, pause: { working: "pause" }, stop_end: { working: "stop", paused: "stop" }, stop_pause: { working: "pause" } };
+const tsMs = (ts) => new Date(ts).getTime();
+const nowIso = (d = new Date()) => `${isoDate(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+const replay = (events) => events.reduce((st, e) => TRANS[st]?.[e.event_type] ?? st, "idle");
+
+function targetFor(dateStr) {
+  if (S.holidays.some((h) => h.date === dateStr)) return 0;
+  const wd = (parseDate(dateStr).getDay() + 6) % 7;
+  return S.settings?.weekday_targets?.[wd] ?? 480;
+}
+function emptyDay(dateStr) {
+  const d = parseDate(dateStr);
+  return { work_date: dateStr, events: [], tag: S.settings?.default_tag || null, note: null, local: true,
+    holiday: S.holidays.find((h) => h.date === dateStr)?.name || null, is_weekend: d.getDay() === 0 || d.getDay() === 6,
+    target_minutes: targetFor(dateStr) };
+}
+
+/** Dia exibido = última cópia do servidor + marcações ainda na fila do aparelho. */
+function viewDay() {
+  const today = isoDate(new Date());
+  let p = S.day ? { ...S.day, events: [...(S.day.events || [])] } : null;
+  const known = new Set((p?.events || []).map((e) => e.client_id).filter(Boolean));
+  for (const it of S.pending) {
+    if (known.has(it.client_id)) continue;
+    const st = p ? replay(p.events) : "idle";
+    if (!p || (it.event_type === "start" && (st === "idle" || st === "closed") && p.work_date !== it.ts.slice(0, 10))) p = emptyDay(it.ts.slice(0, 10));
+    p.events.push({ id: `p-${it.client_id}`, client_id: it.client_id, event_type: it.event_type, ts: it.ts, note: it.note, source: "pending", pending: true });
+  }
+  if (!p || (p.work_date !== today && ["idle", "closed"].includes(replay(p.events)))) p = emptyDay(today);
+  const c = computeLocal(p.events);
+  return Object.assign(p, { state: c.state, first_start: c.first, pauses_count: c.pauses,
+    last_event: p.events.length ? { type: p.events.at(-1).event_type, ts: p.events.at(-1).ts } : null });
+}
+
+function computeLocal(events, nowMs = Date.now()) {
+  let state = "idle", worked = 0, pause = 0, last = null, first = null, pauses = 0, curPause = 0;
+  for (const e of events) {
+    const t = tsMs(e.ts);
+    if (last !== null) { const d = Math.max(0, (t - last) / 1000); if (state === "working") worked += d; else if (state === "paused") pause += d; }
+    if (e.event_type === "start" && first === null) first = e.ts;
+    if (e.event_type === "pause") pauses++;
+    state = TRANS[state]?.[e.event_type] ?? state;
+    last = t;
+  }
+  if (last !== null && nowMs > last) {
+    const tail = (nowMs - last) / 1000;
+    if (state === "working") worked += tail; else if (state === "paused") { pause += tail; curPause = tail; }
+  }
+  return { state, worked, pause, curPause, first, pauses };
+}
+
 function live(p) {
-  const el = (Date.now() - S.fetchedAt) / 1000;
-  const working = p.state === "working", paused = p.state === "paused";
-  const worked = p.worked_seconds + (working ? el : 0);
-  const pause = p.pause_seconds + (paused ? el : 0);
-  const curPause = p.current_pause_seconds + (paused ? el : 0);
+  const c = computeLocal(p.events);
+  const working = c.state === "working", paused = c.state === "paused";
   const target = p.target_minutes * 60;
-  const remaining = Math.max(0, target - worked);
+  const remaining = Math.max(0, target - c.worked);
   let exit = null, exitLunch = null;
   if ((working || paused) && target > 0) {
     exit = new Date(Date.now() + remaining * 1000);
     const lunch = (S.settings?.lunch_goal_minutes ?? 60) * 60;
-    if (remaining > 0 && p.pauses_count === 0 && lunch > 0) exitLunch = new Date(exit.getTime() + lunch * 1000);
-    else if (remaining > 0 && paused && curPause < lunch) exitLunch = new Date(exit.getTime() + (lunch - curPause) * 1000);
+    if (remaining > 0 && c.pauses === 0 && lunch > 0) exitLunch = new Date(exit.getTime() + lunch * 1000);
+    else if (remaining > 0 && paused && c.curPause < lunch) exitLunch = new Date(exit.getTime() + (lunch - c.curPause) * 1000);
   }
-  return { worked, pause, curPause, target, remaining, balance: worked - target, exit, exitLunch };
+  return { worked: c.worked, pause: c.pause, curPause: c.curPause, target, remaining, balance: c.worked - target, exit, exitLunch };
+}
+
+// ---------------------------------------------------------------- sincronização
+async function loadPending() { try { S.pending = await OUTBOX.all(); } catch { S.pending = []; } }
+
+function registerBackgroundSync() {
+  navigator.serviceWorker?.ready.then((reg) => reg.sync?.register("ponto-sync")).catch(() => {});
+}
+
+async function syncNow() {
+  if (S.syncing) return;
+  S.syncing = true; updateSyncPill();
+  try {
+    const data = await OUTBOX.flush();
+    setOffline(false);
+    if (data) {
+      S.day = data.status;
+      try { localStorage.setItem(CACHE_KEY("/api/status?full=1"), JSON.stringify(data.status)); } catch { /* ignora */ }
+      await loadPending();
+      const n = data.results.filter((r) => r.status === "applied").length;
+      if (data.results.some((r) => r.status === "conflict")) await loadConflicts();
+      if (n) toast(`${n} marcaç${n === 1 ? "ão enviada" : "ões enviadas"} ao servidor`);
+      if ($("#timer")) renderHome();
+    }
+  } catch (e) {
+    if (e.status === 401) renderLogin();
+    else if (!e.status) setOffline(true);
+  } finally { S.syncing = false; updateSyncPill(); }
+}
+
+async function loadConflicts() {
+  try { S.conflicts = await api("/api/conflicts"); } catch { /* mantém os anteriores */ }
+  renderConflicts();
+}
+
+function renderConflicts() {
+  const el = $("#conflicts"); if (!el) return;
+  el.innerHTML = S.conflicts.map((c) => `<div class="alert"><span style="flex:1">${I.alert}</span>
+    <span style="flex:100"><b>Marcação offline não aplicada.</b> ${esc(c.reason)}
+      <span class="inline" style="margin-top:8px"><a class="chip" href="#/day/${c.ts.slice(0, 10)}">Abrir dia</a>
+      <button class="chip ghost" data-dismiss="${c.id}">Dispensar</button></span></span></div>`).join("");
+  $$("[data-dismiss]", el).forEach((b) => b.onclick = async () => {
+    try { await api(`/api/conflicts/${b.dataset.dismiss}/dismiss`, { method: "POST" }); S.conflicts = S.conflicts.filter((c) => String(c.id) !== b.dataset.dismiss); renderConflicts(); } catch (e) { fail(e); }
+  });
+}
+
+function updateSyncPill() {
+  const el = $("#sync-pill"); if (!el) return;
+  const n = S.pending.length;
+  let txt = "", cls = "";
+  if (S.offline) { txt = n ? `Sem internet · ${n} marcaç${n === 1 ? "ão aguardando" : "ões aguardando"} envio` : "Sem internet · as marcações serão enviadas depois"; cls = "off"; }
+  else if (n) { txt = S.syncing ? "Enviando marcações…" : `${n} marcaç${n === 1 ? "ão aguardando" : "ões aguardando"} envio`; cls = "wait"; }
+  el.className = `sync-pill ${cls}`; el.hidden = !txt;
+  el.innerHTML = txt ? `${I.cloud}<span>${txt}</span>` : "";
 }
 
 // ---------------------------------------------------------------- home / day
 async function loadToday() {
-  const p = await api("/api/status?full=1");
-  S.day = p; S.fetchedAt = Date.now();
-  return p;
+  S.day = await api("/api/status?full=1");
+  return S.day;
 }
 
 function timelineHTML(p, editable = true) {
@@ -185,7 +308,9 @@ function timelineHTML(p, editable = true) {
       const kind = prev.event_type === "pause" ? "em pausa" : prev.event_type === "stop" ? "fora" : "trabalhando";
       out += `<div class="tl-gap num">${hm(gap)} ${kind}</div>`;
     }
-    const edited = e.original_ts ? `<span class="badge edit" title="Original: ${esc(e.original_ts.slice(11))}">editado</span>` : e.source === "manual" ? `<span class="badge edit">manual</span>` : "";
+    const edited = e.pending ? `<span class="badge wait">aguardando envio</span>` :
+      e.original_ts ? `<span class="badge edit" title="Original: ${esc(e.original_ts.slice(11))}">editado</span>` :
+      e.source === "manual" ? `<span class="badge edit">manual</span>` : e.source === "offline" ? `<span class="badge tag">offline</span>` : "";
     out += `<button class="tl-item ev-${e.event_type}" data-ev="${e.id}" ${editable ? "" : "disabled"}>
       <span class="tl-dot"></span>
       <span><div class="tl-label">${EV_LABEL[e.event_type]} ${edited}</div>${e.note ? `<div class="tl-note">${esc(e.note)}</div>` : ""}</span>
@@ -196,7 +321,7 @@ function timelineHTML(p, editable = true) {
 }
 
 function renderHome() {
-  const p = S.day;
+  const p = viewDay();
   const d = parseDate(p.work_date);
   const isToday = p.work_date === isoDate(new Date());
   const st = p.state;
@@ -207,7 +332,9 @@ function renderHome() {
       <div><div class="eyebrow">${isToday ? "Hoje" : "Jornada aberta desde"}</div><h1 class="title">${longDate(d)}</h1></div>
       <button class="chip ${p.tag ? "" : "ghost"}" id="tag-btn">${I.tag}${esc(p.tag || "Etiqueta")}</button>
     </header>
-    <section class="hero state-${st}" id="hero">
+    <div id="sync-pill" class="sync-pill" hidden></div>
+    <div id="conflicts"></div>
+    <section class="hero state-${st}" id="hero" data-state="${st}" data-date="${p.work_date}">
       <div class="state-pill"><span class="dot"></span><span id="st-label">${ST_LABEL[st]}</span></div> ${off}
       <div class="timer" id="timer" aria-live="off">00:00<span class="sec">:00</span></div>
       <div class="timer-sub" id="timer-sub"></div>
@@ -239,12 +366,16 @@ function renderHome() {
   $("#tag-btn").onclick = () => tagSheet(p.work_date, p.tag, () => refreshHome());
   $("#add-ev").onclick = () => eventSheet(p, null, () => refreshHome());
   bindTimeline(p, () => refreshHome());
+  updateSyncPill();
+  renderConflicts();
   tick();
   startTimers();
 }
 
 function tick() {
-  const p = S.day; if (!p || !$("#timer")) return;
+  if (!$("#timer")) return;
+  const p = viewDay();
+  if (p.state !== $("#hero")?.dataset.state || p.work_date !== $("#hero")?.dataset.date) return renderHome();
   const L = live(p);
   const t = hms(L.worked);
   $("#timer").innerHTML = `${t.slice(0, 5)}<span class="sec">${t.slice(5)}</span>`;
@@ -315,29 +446,42 @@ function startTimers() {
 }
 function stopTimers() { clearInterval(S.ticker); clearInterval(S.poller); }
 
+const dayKey = () => { const p = viewDay(); return `${p.work_date}:${p.state}:${p.events.length}:${p.tag}`; };
 async function refreshHome(silent = false) {
   try {
-    const prev = S.day?.state + ":" + (S.day?.events?.length ?? 0) + ":" + S.day?.tag;
+    const prev = dayKey();
+    if (S.pending.length) await syncNow();
     await loadToday();
-    const now = S.day.state + ":" + S.day.events.length + ":" + S.day.tag;
-    if (!silent || prev !== now || !$("#timer")) renderHome(); else tick();
-  } catch (e) { fail(e); }
+    if (!silent || prev !== dayKey() || !$("#timer")) renderHome(); else tick();
+  } catch (e) { if (!silent) fail(e); }
 }
 
-async function doAction(action, btn, query = "") {
+/** Toque nos botões: grava na fila do aparelho (funciona offline) e tenta enviar na hora. */
+async function doAction(action, btn) {
   if (S.busy) return;
   S.busy = true; vibrate();
-  btn?.classList.add("busy");
   try {
-    const p = await api(`/api/action/${action}${query}${query ? "&" : "?"}full=1`, { method: "POST" });
-    S.day = p; S.fetchedAt = Date.now();
+    const p = viewDay();
+    const today = isoDate(new Date());
+    const state = p.state === "closed" && p.work_date !== today ? "idle" : p.state;
+    const evType = ACTION_MAP[action][state];
+    if (!evType) { toast("Ação indisponível agora", true); return; }
+    const now = new Date();
+    let ts = nowIso(now);
+    const lastTs = p.events.at(-1)?.ts;
+    if (lastTs && ts <= lastTs) ts = nowIso(new Date(tsMs(lastTs) + 1000));  // ordem estritamente crescente
+    await OUTBOX.add({ client_id: crypto.randomUUID(), action, ts, event_type: evType, note: null });
+    await loadPending();
     if (location.hash && location.hash !== "#/") location.hash = "#/";
     renderHome();
+    const st = viewDay().state;
     const b = action === "pause" ? $("#b-pause") : $("#b-play");
-    (p.state === "closed" ? $("#hero") : b)?.classList.add("pop");
-    toast({ working: "▶ Jornada em andamento", paused: "❚❚ Pausa registrada", closed: "■ Expediente encerrado" }[p.state]);
-    vibrate(p.state === "closed" ? [10, 60, 10] : 18);
-  } catch (e) { fail(e); refreshHome(true); }
+    (st === "closed" ? $("#hero") : b)?.classList.add("pop");
+    toast({ working: "▶ Jornada em andamento", paused: "❚❚ Pausa registrada", closed: "■ Expediente encerrado" }[st] + (S.offline ? " (offline)" : ""));
+    vibrate(st === "closed" ? [10, 60, 10] : 18);
+    registerBackgroundSync();
+    syncNow();
+  } catch (e) { toast("Não foi possível registrar: " + (e.message || e), true); }
   finally { S.busy = false; btn?.classList.remove("busy"); }
 }
 
@@ -348,17 +492,18 @@ function askStop() {
     <p>Você está encerrando o expediente de hoje ou fazendo apenas uma pausa?</p>
     <div class="actions">
       <button class="btn primary block" id="st-end">${I.stop} Encerrar Dia</button>
-      <button class="btn block" id="st-pause" ${S.day?.state === "working" ? "" : "disabled"}>${I.pause} Apenas Pausa</button>
+      <button class="btn block" id="st-pause" ${viewDay().state === "working" ? "" : "disabled"}>${I.pause} Apenas Pausa</button>
       <button class="btn block" data-close style="background:transparent;border-color:transparent;color:var(--muted)">Cancelar</button>
     </div>`, (el, close) => {
-    $("#st-end", el).onclick = () => { close(); doAction("stop", $("#b-stop"), "?mode=end"); };
-    $("#st-pause", el).onclick = () => { close(); doAction("stop", $("#b-pause"), "?mode=pause"); };
+    $("#st-end", el).onclick = () => { close(); doAction("stop_end", $("#b-stop")); };
+    $("#st-pause", el).onclick = () => { close(); doAction("stop_pause", $("#b-pause")); };
   });
 }
 
 function bindTimeline(p, after) {
   $$(".tl-item[data-ev]").forEach((b) => b.addEventListener("click", () => {
     const ev = p.events.find((e) => String(e.id) === b.dataset.ev);
+    if (ev?.pending) return toast("Esta marcação ainda não foi enviada. Poderá ser corrigida depois do envio.");
     eventSheet(p, ev, after);
   }));
 }
@@ -752,15 +897,22 @@ async function renderSettings() {
 async function route() {
   $("#modal-root").innerHTML = "";
   const h = location.hash.replace(/^#/, "") || "/";
+  await loadPending();
   try {
     if (!S.settings) S.settings = await api("/api/settings");
-  } catch (e) { return fail(e); }
+    api("/api/holidays").then((h) => (S.holidays = h)).catch(() => {});
+  } catch (e) {
+    if (e.status === 0) return renderOfflineFirstRun();
+    return fail(e);
+  }
   if (h.startsWith("/day/")) return renderDay(h.slice(5));
   if (h === "/reports") return renderReports();
   if (h === "/settings") return renderSettings();
   try {
-    await loadToday();
+    if (S.pending.length) await syncNow();
+    try { await loadToday(); } catch (e) { if (e.status !== 0) throw e; }  // offline sem cópia: dia vazio local
     renderHome();
+    loadConflicts();
     if (S.pendingAction) {
       const a = S.pendingAction; S.pendingAction = null; sessionStorage.removeItem("ponto-action");
       history.replaceState(null, "", "/" + location.hash);
@@ -769,6 +921,16 @@ async function route() {
     }
   } catch (e) { fail(e); }
 }
+
+function renderOfflineFirstRun() {
+  $("#root").innerHTML = `<div class="login"><div class="box view"><img class="logo" src="/icons/icon.svg" alt="">
+    <h1>Sem conexão</h1><p>Abra o Ponto com internet uma vez neste aparelho. Depois disso ele funciona offline.</p>
+    <button class="btn primary block" onclick="location.reload()">Tentar de novo</button></div></div>`;
+}
+
+window.addEventListener("online", () => { setOffline(false); syncNow().then(() => $("#timer") && refreshHome(true)); });
+window.addEventListener("offline", () => setOffline(true));
+navigator.serviceWorker?.addEventListener("message", (e) => { if (e.data?.type === "synced") loadPending().then(() => $("#timer") && refreshHome(true)); });
 
 if (S.authError) history.replaceState(null, "", "/" + location.hash);
 window.addEventListener("hashchange", route);
