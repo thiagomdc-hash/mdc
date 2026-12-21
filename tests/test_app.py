@@ -1,9 +1,29 @@
 import importlib
+import json
 import os
+import sqlite3
 from datetime import datetime
 
 import pytest
 from fastapi.testclient import TestClient
+
+LEGACY_SCHEMA = """
+CREATE TABLE daily_sessions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    work_date TEXT NOT NULL UNIQUE,
+    status TEXT NOT NULL DEFAULT 'idle' CHECK (status IN ('idle','working','paused','closed')),
+    tag TEXT, note TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE time_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id INTEGER NOT NULL REFERENCES daily_sessions(id) ON DELETE CASCADE,
+    event_type TEXT NOT NULL CHECK (event_type IN ('start','pause','resume','stop')),
+    ts TEXT NOT NULL, source TEXT NOT NULL DEFAULT 'web', note TEXT,
+    original_ts TEXT, edited_at TEXT, created_at TEXT NOT NULL
+);
+CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE holidays (id INTEGER PRIMARY KEY AUTOINCREMENT, date TEXT NOT NULL UNIQUE, name TEXT NOT NULL);
+"""
 
 
 @pytest.fixture()
@@ -101,6 +121,26 @@ def test_manual_edit_and_validation(client):
     assert r["events"][0]["original_ts"] == "2026-12-14T08:00:00"
 
 
+def test_clear_day(client):
+    at(client, 18, 0)
+    day = "2026-12-14"
+    client.post(f"/api/day/{day}/events", json={"event_type": "start", "time": "08:00"})
+    client.post(f"/api/day/{day}/events", json={"event_type": "pause", "time": "12:00"})
+    client.post(f"/api/day/{day}/events", json={"event_type": "resume", "time": "13:00"})
+    # apagar o 'start' sozinho deixaria o 'pause' órfão
+    evs = client.get(f"/api/day/{day}").json()["events"]
+    start_id = next(e["id"] for e in evs if e["event_type"] == "start")
+    assert client.delete(f"/api/events/{start_id}").status_code == 422
+    # limpar o dia apaga tudo de uma vez, sem erro
+    r = client.delete(f"/api/day/{day}/events")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["events"] == []
+    assert body["state"] == "idle"
+    # dia sem sessão criada ainda também funciona (sem erro)
+    assert client.delete("/api/day/2026-12-20/events").status_code == 200
+
+
 def test_report_weekend_holiday_and_csv(client):
     client.post("/api/holidays", json={"date": "2026-12-15", "name": "Feriado local"})
     at(client, 18, 0, day=16)
@@ -179,7 +219,9 @@ def test_google_login_ok(client):
     assert r.status_code == 303 and r.headers["location"] == "/"
     assert seen["verifier"]
     assert c.get("/api/status").status_code == 200
-    assert c.get("/api/me").json() == {"via": "google", "email": "eu@example.com"}
+    assert c.get("/api/me").json() == {
+        "via": "google", "email": "eu@example.com", "owner": "google:eu@example.com", "admin": False,
+    }
 
 
 def test_google_login_rejections(client):
@@ -196,10 +238,20 @@ def test_google_login_rejections(client):
     assert c.get("/api/status").status_code == 401
 
 
+def _invite(m, email, by="env:ALLOWED_EMAILS"):
+    with m.db() as conn:
+        conn.execute(
+            "INSERT INTO invited_emails (email, invited_by, created_at) VALUES (?, ?, ?) "
+            "ON CONFLICT(email) DO NOTHING",
+            (email, by, m.fmt_ts(m.now_local())),
+        )
+
+
 def test_google_session_revoked_when_email_removed(client):
     c, r, _ = _google_flow(client)
     assert c.get("/api/status").status_code == 200
-    client.m.ALLOWED_EMAILS.discard("eu@example.com")
+    with client.m.db() as conn:
+        conn.execute("DELETE FROM invited_emails WHERE email = ?", ("eu@example.com",))
     assert c.get("/api/status").status_code == 401
 
 
@@ -261,3 +313,221 @@ def test_sync_across_midnight_and_future_clock(client):
     # relógio do aparelho adiantado: horário limitado a "agora"
     r = _sync(client, ("c-fut00001", "play", "2026-12-15T09:00:00"))
     assert r["results"][0]["ts"] == "2026-12-15T00:30:00"
+
+
+def test_invite_flow_allows_new_email(client):
+    """Um e-mail não convidado é recusado; depois de um admin convidá-lo pela
+    API de usuários, ele consegue entrar e só enxerga os próprios dados."""
+    _, r0, _ = _google_flow(client, {"email": "novo@gmail.com"})
+    assert r0.headers["location"] == "/?auth_error=email"
+
+    # eu@example.com está em ALLOWED_EMAILS (seed inicial), mas não é admin
+    eu, _, _ = _google_flow(client)
+    assert eu.post("/api/users", json={"email": "novo@gmail.com"}).status_code == 403
+
+    client.m.ADMIN_EMAILS.add("eu@example.com")
+    r = eu.post("/api/users", json={"email": " Novo@Gmail.com "})
+    assert r.status_code == 201
+    users = {u["email"]: u for u in eu.get("/api/users").json()}
+    assert users["novo@gmail.com"]["invited_by"] == "eu@example.com"
+    assert users["eu@example.com"]["admin"] is True
+
+    novo, r2, _ = _google_flow(client, {"email": "novo@gmail.com"})
+    assert r2.status_code == 303 and r2.headers["location"] == "/"
+    assert novo.get("/api/status").status_code == 200
+
+    # e-mail não verificado continua recusado mesmo depois de convidado
+    _, r3, _ = _google_flow(client, {"email": "outro@gmail.com", "email_verified": False})
+    assert r3.headers["location"] == "/?auth_error=email"
+
+    # admin pode remover o convite; sessão cai na próxima checagem
+    assert eu.delete("/api/users/novo@gmail.com").status_code == 200
+    assert novo.get("/api/status").status_code == 401
+
+    # mas não pode remover um admin por essa rota
+    assert eu.delete("/api/users/eu@example.com").status_code == 400
+
+
+def test_each_user_has_separate_records(client):
+    """Cada conta (PIN ou Google) deve ter seus próprios dias, eventos e
+    configurações — regressão do bug em que todo mundo compartilhava o mesmo
+    registro global de ponto."""
+    _invite(client.m, "alice@example.com")
+    _invite(client.m, "bob@example.com")
+
+    # dono do token de API (widget) cai no WIDGET_OWNER == 'pin' por padrão
+    at(client, 8, 0)
+    assert client.post("/api/action/play").json()["state"] == "working"
+
+    alice, _, _ = _google_flow(client, {"email": "alice@example.com"})
+    bob, _, _ = _google_flow(client, {"email": "bob@example.com"})
+
+    # Alice bate o ponto; Bob, que acabou de logar, não deve ver nada disso
+    assert alice.post("/api/action/play").json()["state"] == "working"
+    assert bob.get("/api/status").json()["state"] == "idle"
+
+    today = "2026-12-14"
+    assert len(alice.get(f"/api/day/{today}").json()["events"]) == 1
+    assert len(bob.get(f"/api/day/{today}").json()["events"]) == 0
+    assert len(client.get(f"/api/day/{today}").json()["events"]) == 1  # dono 'pin', via token
+
+    # configurações (ex.: etiquetas) também são por conta
+    alice.put("/api/settings", json={"tags": ["SoAlice"]})
+    assert alice.get("/api/settings").json()["tags"] == ["SoAlice"]
+    assert bob.get("/api/settings").json()["tags"] != ["SoAlice"]
+
+    # Bob não consegue editar nem apagar um evento que é da Alice
+    ev_id = alice.get(f"/api/day/{today}").json()["events"][0]["id"]
+    assert bob.patch(f"/api/events/{ev_id}", json={"note": "indevido"}).status_code == 404
+    assert bob.delete(f"/api/events/{ev_id}").status_code == 404
+    # mas a própria Alice consegue
+    assert alice.patch(f"/api/events/{ev_id}", json={"note": "ok"}).status_code == 200
+
+
+def test_migration_from_legacy_db_allows_new_events(tmp_path, monkeypatch):
+    """Reproduz o bug de produção: banco antigo (sem coluna owner) migra e, em
+    seguida, uma ação real (iniciar o dia) precisa funcionar sem erro 500."""
+    db_path = tmp_path / "legacy.db"
+    conn = sqlite3.connect(db_path)
+    conn.executescript(LEGACY_SCHEMA)
+    now = datetime(2026, 12, 14, 8, 0, 0).isoformat()
+    conn.execute(
+        "INSERT INTO daily_sessions (work_date, status, created_at, updated_at) VALUES (?,?,?,?)",
+        ("2026-12-10", "closed", now, now),
+    )
+    sid = conn.execute("SELECT id FROM daily_sessions").fetchone()[0]
+    conn.execute(
+        "INSERT INTO time_events (session_id, event_type, ts, source, created_at) VALUES (?,?,?,?,?)",
+        (sid, "start", now, "web", now),
+    )
+    conn.commit()
+    conn.close()
+
+    monkeypatch.setenv("DB_PATH", str(db_path))
+    monkeypatch.setenv("APP_PIN", "1234")
+    monkeypatch.setenv("API_TOKEN", "tok")
+    monkeypatch.setenv("STATUS_TOKEN", "ro")
+    monkeypatch.setenv("ALERT_CHECK_SECONDS", "0")
+    import app.main as m
+    m = importlib.reload(m)
+    with TestClient(m.app) as c:
+        c.headers["Authorization"] = "Bearer tok"
+        # dado antigo preservado sob o dono 'pin'
+        day = c.get("/api/day/2026-12-10").json()
+        assert day["state"] == "working"  # 1 start sem stop
+        assert len(day["events"]) == 1
+        # a parte que quebrava em produção: gravar um evento NOVO após a migração
+        r = c.post("/api/action/play")
+        assert r.status_code == 200, r.text
+        assert r.json()["state"] == "working"
+
+
+def test_repair_already_migrated_but_broken_db(tmp_path, monkeypatch):
+    """Simula um banco já migrado (tem a coluna owner) mas que ficou com a FK de
+    time_events apontando para a tabela antiga já removida — exatamente o estado
+    em que o banco de produção ficou após o primeiro deploy da migração."""
+    db_path = tmp_path / "broken.db"
+    conn = sqlite3.connect(db_path)
+    conn.executescript("""
+        CREATE TABLE daily_sessions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            owner TEXT NOT NULL DEFAULT 'pin',
+            work_date TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'idle' CHECK (status IN ('idle','working','paused','closed')),
+            tag TEXT, note TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+            UNIQUE (owner, work_date)
+        );
+        CREATE TABLE daily_sessions_old (id INTEGER PRIMARY KEY);
+        CREATE TABLE time_events (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            session_id INTEGER NOT NULL REFERENCES daily_sessions_old(id) ON DELETE CASCADE,
+            event_type TEXT NOT NULL CHECK (event_type IN ('start','pause','resume','stop')),
+            ts TEXT NOT NULL, source TEXT NOT NULL DEFAULT 'web', note TEXT,
+            original_ts TEXT, edited_at TEXT, created_at TEXT NOT NULL
+        );
+        CREATE TABLE settings (owner TEXT NOT NULL DEFAULT 'pin', key TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY (owner, key));
+        CREATE TABLE holidays (id INTEGER PRIMARY KEY AUTOINCREMENT, date TEXT NOT NULL UNIQUE, name TEXT NOT NULL);
+    """)
+    now = datetime(2026, 12, 14, 8, 0, 0).isoformat()
+    conn.execute(
+        "INSERT INTO daily_sessions (owner, work_date, status, created_at, updated_at) VALUES (?,?,?,?,?)",
+        ("pin", "2026-12-10", "closed", now, now),
+    )
+    sid = conn.execute("SELECT id FROM daily_sessions").fetchone()[0]
+    conn.execute(
+        "INSERT INTO time_events (session_id, event_type, ts, source, created_at) VALUES (?,?,?,?,?)",
+        (sid, "start", now, "web", now),
+    )
+    conn.execute("DROP TABLE daily_sessions_old")
+    conn.commit()
+    conn.close()
+
+    monkeypatch.setenv("DB_PATH", str(db_path))
+    monkeypatch.setenv("APP_PIN", "1234")
+    monkeypatch.setenv("API_TOKEN", "tok")
+    monkeypatch.setenv("STATUS_TOKEN", "ro")
+    monkeypatch.setenv("ALERT_CHECK_SECONDS", "0")
+    import app.main as m
+    m = importlib.reload(m)
+    with TestClient(m.app) as c:
+        c.headers["Authorization"] = "Bearer tok"
+        day = c.get("/api/day/2026-12-10").json()
+        assert len(day["events"]) == 1  # evento antigo preservado
+        r = c.post("/api/action/play")
+        assert r.status_code == 200, r.text
+        assert r.json()["state"] == "working"
+
+
+def test_backup_requires_admin(client):
+    """/api/backup devolve o banco inteiro (todos os usuários) — não pode ser
+    liberado para qualquer login web comum, só para quem está em ADMIN_EMAILS
+    (ou para o token de API, usado no backup automatizado via cron)."""
+    assert client.get("/api/backup").status_code == 200  # token de API: continua liberado
+
+    alice, _, _ = _google_flow(client, {"email": "eu@example.com"})  # está em ALLOWED_EMAILS, mas não é admin
+    assert alice.get("/api/backup").status_code == 403
+
+    client.m.ADMIN_EMAILS.add("eu@example.com")
+    assert alice.get("/api/backup").status_code == 200
+
+
+def test_is_safe_webhook_url(client):
+    m = client.m
+    assert m._is_safe_webhook_url("http://1.1.1.1/x") is True
+    assert m._is_safe_webhook_url("https://1.1.1.1/x") is True
+    assert m._is_safe_webhook_url("http://127.0.0.1/x") is False
+    assert m._is_safe_webhook_url("http://10.0.0.5/x") is False
+    assert m._is_safe_webhook_url("http://169.254.169.254/x") is False  # metadata cloud
+    assert m._is_safe_webhook_url("http://[::1]/x") is False
+    assert m._is_safe_webhook_url("ftp://1.1.1.1/x") is False
+    assert m._is_safe_webhook_url("http:///x") is False
+
+
+def test_settings_rejects_ssrf_webhook(client):
+    r = client.put("/api/settings", json={"webhook_url": "http://127.0.0.1:9000/hook"})
+    assert r.status_code == 422
+    r = client.put("/api/settings", json={"webhook_url": "http://169.254.169.254/latest/meta-data"})
+    assert r.status_code == 422
+
+
+def test_csv_export_escapes_formula_injection(client):
+    at(client, 8, 0)
+    client.patch("/api/day/2026-12-14", json={"tag": "=cmd|'/c calc'!A1"})
+    r = client.get("/api/export/csv?month=2026-12")
+    text = r.content.decode("utf-8-sig")
+    assert "'=cmd|'/c calc'!A1" in text
+    assert ";=cmd" not in text  # nunca sem o apóstrofo de escape na frente
+
+
+def test_sync_is_scoped_per_user(client):
+    """Marcações offline de uma conta Google não aparecem para o PIN/widget."""
+    at(client, 10, 0)
+    eu, _, _ = _google_flow(client)
+    evs = [{"client_id": "g-0000001", "action": "play", "ts": "2026-12-14T08:00:00"}]
+    r = eu.post("/api/sync", json={"events": evs}).json()
+    assert r["results"][0]["status"] == "applied" and r["status"]["state"] == "working"
+    assert client.get("/api/status").json()["state"] == "idle"
+    # conflito de uma conta não aparece para a outra
+    eu.post("/api/sync", json={"events": [{"client_id": "g-0000002", "action": "play", "ts": "2026-12-14T09:00:00"}]})
+    assert len(eu.get("/api/conflicts").json()) == 1
+    assert client.get("/api/conflicts").json() == []

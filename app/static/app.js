@@ -590,7 +590,10 @@ async function renderDay(dateStr) {
       </section>
       <div class="section-head"><span class="section-title">Marcações</span><span class="link">Toque para corrigir</span></div>
       <section class="card">${timelineHTML(p)}
-        <div class="add-row"><button class="chip ghost" id="add-ev">${I.plus} Adicionar marcação</button></div>
+        <div class="add-row">
+          <button class="chip ghost" id="add-ev">${I.plus} Adicionar marcação</button>
+          ${p.events?.length ? `<button class="chip ghost danger" id="clear-day">Limpar dia</button>` : ""}
+        </div>
       </section>
       <div class="section-head"><span class="section-title">Observação do dia</span></div>
       <section class="card" style="padding:12px"><textarea class="input wide" id="day-note" placeholder="Ex.: reunião externa, compensação de horas…">${esc(p.note || "")}</textarea></section>
@@ -598,6 +601,14 @@ async function renderDay(dateStr) {
     const again = () => renderDay(dateStr);
     $("#tag-btn").onclick = () => tagSheet(dateStr, p.tag, again);
     $("#add-ev").onclick = () => eventSheet(p, null, again);
+    const clearBtn = $("#clear-day");
+    if (clearBtn) clearBtn.onclick = async () => {
+      if (clearBtn.dataset.armed !== "1") {
+        clearBtn.dataset.armed = "1"; clearBtn.textContent = "Toque de novo para limpar o dia";
+        return;
+      }
+      try { await api(`/api/day/${dateStr}/events`, { method: "DELETE" }); toast("Dia limpo"); again(); } catch (err) { fail(err); }
+    };
     bindTimeline(p, again);
     $("#day-note").onchange = async (e) => {
       try { await api(`/api/day/${dateStr}`, { method: "PATCH", body: { note: e.target.value } }); toast("Observação salva"); } catch (err) { fail(err); }
@@ -792,11 +803,22 @@ function brHolidays(y) {
   ];
 }
 
+function userRowHTML(u) {
+  const meta = u.invited_by ? `convidado por ${esc(u.invited_by)}` : "acesso total (ADMIN_EMAILS)";
+  return `<div class="hol">
+    <span class="n">${esc(u.email)}${u.admin ? ` <span class="badge tag">admin</span>` : ""}<br><span style="font-size:12px;color:var(--muted)">${meta}</span></span>
+    ${u.admin ? "" : `<button class="link" data-udel="${esc(u.email)}">Remover</button>`}
+  </div>`;
+}
+
 async function renderSettings() {
   stopTimers();
-  let st, hols;
-  try { [st, hols] = await Promise.all([api("/api/settings"), api("/api/holidays")]); } catch (e) { return fail(e); }
+  let st, hols, me;
+  try { [st, hols, me] = await Promise.all([api("/api/settings"), api("/api/holidays"), api("/api/me")]); } catch (e) { return fail(e); }
   S.settings = st;
+  const isAdmin = me.via === "google" && me.admin;
+  let users = [];
+  if (isAdmin) { try { users = await api("/api/users"); } catch (e) { /* lista fica vazia; seção some se der erro */ } }
   const y = new Date().getFullYear();
   const notifyOn = localStorage.getItem("ponto-notify") === "1";
   const origin = location.origin;
@@ -847,6 +869,15 @@ async function renderSettings() {
       <div class="field"><div><div class="fl">Backup do banco</div><div class="hint">Arquivo SQLite completo</div></div><a class="btn" href="/api/backup">${I.download} Baixar</a></div>
     </section>
 
+    ${isAdmin ? `
+    <div class="section-head"><span class="section-title">Acesso ao app</span></div>
+    <section class="card group"><div class="field col">
+      <div class="hint">Convide outras contas Google. Cada pessoa só enxerga os próprios registros de ponto.</div>
+      <div class="inline" style="width:100%"><input class="input wide" id="inv-email" type="email" placeholder="nome@gmail.com" style="flex:1"><button class="btn primary" id="inv-add">${I.plus}</button></div>
+      <div id="user-list">${users.length ? users.map(userRowHTML).join("") : `<div class="empty" style="padding:18px">Ninguém convidado ainda.</div>`}</div>
+    </div></section>
+    ` : ""}
+
     <div class="section-head"><span class="section-title">Widget Android / Atalhos</span></div>
     <section class="card group"><div class="field col">
       <div class="hint">Use o <b>API_TOKEN</b> do seu <code>.env</code> no cabeçalho <code>Authorization: Bearer …</code> (veja o README).</div>
@@ -889,8 +920,31 @@ async function renderSettings() {
   };
   $$("[data-hdel]").forEach((b) => b.onclick = async () => { try { await api(`/api/holidays/${b.dataset.hdel}`, { method: "DELETE" }); renderSettings(); } catch (e) { fail(e); } });
   $("#exp-csv").onclick = () => { const m = $("#exp-month").value; if (m) location.href = `/api/export/csv?month=${m}`; };
-  api("/api/me").then((m) => { $("#me").textContent = m.via === "google" ? `Conectado como ${m.email}` : m.via === "pin" ? "Conectado com PIN" : ""; }).catch(() => {});
-  $("#logout").onclick = async () => { await api("/api/logout", { method: "POST" }).catch(() => {}); renderLogin(); };
+  $("#me").textContent = me.via === "google" ? `Conectado como ${me.email}` : me.via === "pin" ? "Conectado com PIN" : "";
+  $("#logout").onclick = async () => {
+    await loadPending();
+    if (S.pending.length) {
+      await syncNow();
+      if (S.pending.length) return toast("Há marcações ainda não enviadas. Conecte-se à internet antes de sair.", true);
+    }
+    await api("/api/logout", { method: "POST" }).catch(() => {});
+    // a cópia offline é da conta que saiu: não pode aparecer para outra conta neste aparelho
+    Object.keys(localStorage).filter((k) => k.startsWith("ponto-cache:")).forEach((k) => localStorage.removeItem(k));
+    S.day = null; S.settings = null; S.conflicts = [];
+    renderLogin();
+  };
+
+  if (isAdmin) {
+    $("#inv-add").onclick = async () => {
+      const email = $("#inv-email").value.trim();
+      if (!email || !email.includes("@")) return toast("Informe um e-mail válido", true);
+      try { await api("/api/users", { method: "POST", body: { email } }); toast("Convite adicionado"); renderSettings(); } catch (e) { fail(e); }
+    };
+    $$("[data-udel]").forEach((b) => b.onclick = async () => {
+      if (b.dataset.armed !== "1") { b.dataset.armed = "1"; b.textContent = "Toque de novo para remover"; return; }
+      try { await api(`/api/users/${encodeURIComponent(b.dataset.udel)}`, { method: "DELETE" }); toast("Acesso removido"); renderSettings(); } catch (e) { fail(e); }
+    });
+  }
 }
 
 // ---------------------------------------------------------------- router

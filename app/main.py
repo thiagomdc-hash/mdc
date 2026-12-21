@@ -12,10 +12,12 @@ import csv
 import hashlib
 import hmac
 import io
+import ipaddress
 import json
 import logging
 import os
 import secrets
+import socket
 import sqlite3
 import tempfile
 import time
@@ -50,12 +52,30 @@ ALERT_INTERVAL = int(os.getenv("ALERT_CHECK_SECONDS", "60"))
 STATIC_DIR = Path(__file__).parent / "static"
 COOKIE_NAME = "ponto_session"
 
-# Login com Google (OpenID Connect). Fica ativo quando as três variáveis abaixo existem.
+# Login com Google (OpenID Connect). Fica ativo quando client id/secret existem.
+# Quem pode entrar com Google é controlado por duas listas:
+#   - ADMIN_EMAILS (variável de ambiente): acesso total, incluindo gerenciar quem
+#     mais pode entrar (tela de Ajustes) e os endpoints de administrador.
+#   - a tabela `invited_emails` no banco: e-mails convidados por um admin pela
+#     própria tela do app, cada um só enxergando os seus próprios dados (dono
+#     'google:<email>'). ALLOWED_EMAILS só é lida uma vez, na primeira
+#     inicialização, para popular essa tabela (compatibilidade com instalações
+#     antigas) — depois disso não tem mais efeito, a lista vive no banco.
 GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "").strip()
 GOOGLE_CLIENT_SECRET = os.getenv("GOOGLE_CLIENT_SECRET", "").strip()
 ALLOWED_EMAILS = {e.strip().lower() for e in os.getenv("ALLOWED_EMAILS", "").split(",") if e.strip()}
 PUBLIC_URL = os.getenv("PUBLIC_URL", "").strip().rstrip("/")
-GOOGLE_ENABLED = bool(GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET and ALLOWED_EMAILS)
+GOOGLE_ENABLED = bool(GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET)
+# E-mails com acesso total (ex.: /api/backup, que devolve o banco inteiro de todo
+# mundo, e a administração de quem mais pode entrar). Um login web comum (PIN ou
+# Google convidado) não tem acesso a esses endpoints; o token de API (uso
+# documentado de backup via cron) continua funcionando normalmente, pois já
+# exige um segredo à parte.
+ADMIN_EMAILS = {e.strip().lower() for e in os.getenv("ADMIN_EMAILS", "").split(",") if e.strip()}
+# Dono usado para acesso via token de API/widget (não carrega cookie, logo não dá
+# para saber "quem" fez a chamada). Por padrão cai no mesmo dono do PIN, mas pode
+# ser apontado para uma conta Google específica (ex.: "google:voce@gmail.com").
+WIDGET_OWNER = os.getenv("WIDGET_OWNER", "pin").strip() or "pin"
 GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
 OAUTH_COOKIE = "ponto_oauth"
@@ -96,13 +116,15 @@ PRAGMA foreign_keys = ON;
 
 CREATE TABLE IF NOT EXISTS daily_sessions (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    work_date   TEXT    NOT NULL UNIQUE,              -- YYYY-MM-DD (dia em que a jornada começou)
+    owner       TEXT    NOT NULL DEFAULT 'pin',        -- 'pin' ou 'google:email' — quem é o dono do dia
+    work_date   TEXT    NOT NULL,                      -- YYYY-MM-DD (dia em que a jornada começou)
     status      TEXT    NOT NULL DEFAULT 'idle'
                 CHECK (status IN ('idle','working','paused','closed')),
     tag         TEXT,
     note        TEXT,
     created_at  TEXT    NOT NULL,
-    updated_at  TEXT    NOT NULL
+    updated_at  TEXT    NOT NULL,
+    UNIQUE (owner, work_date)
 );
 
 CREATE TABLE IF NOT EXISTS time_events (
@@ -122,6 +144,7 @@ CREATE INDEX IF NOT EXISTS idx_events_session_ts ON time_events(session_id, ts);
 -- Marcações offline que não puderam ser aplicadas: ficam guardadas para revisão.
 CREATE TABLE IF NOT EXISTS sync_conflicts (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    owner       TEXT    NOT NULL,
     client_id   TEXT    NOT NULL UNIQUE,
     action      TEXT    NOT NULL,
     ts          TEXT    NOT NULL,
@@ -131,27 +154,174 @@ CREATE TABLE IF NOT EXISTS sync_conflicts (
 );
 
 CREATE TABLE IF NOT EXISTS settings (
-    key    TEXT PRIMARY KEY,
-    value  TEXT NOT NULL                              -- JSON
+    owner  TEXT NOT NULL DEFAULT 'pin',
+    key    TEXT NOT NULL,
+    value  TEXT NOT NULL,                              -- JSON
+    PRIMARY KEY (owner, key)
 );
 
 CREATE TABLE IF NOT EXISTS holidays (
     id     INTEGER PRIMARY KEY AUTOINCREMENT,
-    date   TEXT NOT NULL UNIQUE,                      -- YYYY-MM-DD
+    date   TEXT NOT NULL UNIQUE,                      -- YYYY-MM-DD (compartilhado entre todos os usuários)
     name   TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS invited_emails (
+    email       TEXT PRIMARY KEY,                     -- e-mail Google convidado (sempre em minúsculas)
+    invited_by  TEXT NOT NULL,                         -- e-mail de quem convidou (ou 'env:ALLOWED_EMAILS')
+    created_at  TEXT NOT NULL
+);
 """
+
+
+def _migrate_to_per_owner(conn: sqlite3.Connection) -> None:
+    """Esquemas antigos tinham `daily_sessions.work_date` e `settings.key` como
+    chave única global (sem conceito de dono). Esta migração recria as duas
+    tabelas no novo formato, preservando os dados existentes sob o dono 'pin'
+    (o comportamento até então era de fato um único usuário compartilhado)."""
+    tables = {r["name"] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    cols_sessions = (
+        {r["name"] for r in conn.execute("PRAGMA table_info(daily_sessions)")} if "daily_sessions" in tables else set()
+    )
+    cols_settings = {r["name"] for r in conn.execute("PRAGMA table_info(settings)")} if "settings" in tables else set()
+    needs_sessions = bool(cols_sessions) and "owner" not in cols_sessions
+    needs_settings = bool(cols_settings) and "owner" not in cols_settings
+    if not (needs_sessions or needs_settings):
+        return
+    # Importante: desligar a checagem de FK durante a migração. `time_events` referencia
+    # daily_sessions com ON DELETE CASCADE, e o SQLite dispara esse cascade também no
+    # DROP TABLE do nome antigo (após o RENAME) quando a checagem está ligada — o que
+    # apagaria todos os eventos já registrados.
+    fk_was_on = conn.execute("PRAGMA foreign_keys").fetchone()[0]
+    conn.execute("PRAGMA foreign_keys = OFF")
+    try:
+        if needs_sessions:
+            log.warning("Migrando daily_sessions para separar registros por usuário (owner).")
+            conn.executescript("""
+                ALTER TABLE daily_sessions RENAME TO daily_sessions_old;
+                CREATE TABLE daily_sessions (
+                    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                    owner       TEXT    NOT NULL DEFAULT 'pin',
+                    work_date   TEXT    NOT NULL,
+                    status      TEXT    NOT NULL DEFAULT 'idle'
+                                CHECK (status IN ('idle','working','paused','closed')),
+                    tag         TEXT,
+                    note        TEXT,
+                    created_at  TEXT    NOT NULL,
+                    updated_at  TEXT    NOT NULL,
+                    UNIQUE (owner, work_date)
+                );
+                INSERT INTO daily_sessions (id, owner, work_date, status, tag, note, created_at, updated_at)
+                    SELECT id, 'pin', work_date, status, tag, note, created_at, updated_at FROM daily_sessions_old;
+                DROP TABLE daily_sessions_old;
+            """)
+            # O RENAME acima faz o SQLite reescrever automaticamente a definição da FK de
+            # time_events para "REFERENCES daily_sessions_old(id)" (é assim que o SQLite
+            # mantém referências entre tabelas ao renomear). Como em seguida apagamos
+            # daily_sessions_old, essa referência fica apontando para uma tabela que não
+            # existe mais — e toda gravação futura em time_events falha com
+            # "no such table: main.daily_sessions_old". Reconstrói time_events para que
+            # a FK volte a apontar para a tabela "daily_sessions" (a nova, já com owner).
+            conn.executescript("""
+                ALTER TABLE time_events RENAME TO time_events_old;
+                CREATE TABLE time_events (
+                    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+                    session_id   INTEGER NOT NULL REFERENCES daily_sessions(id) ON DELETE CASCADE,
+                    event_type   TEXT    NOT NULL CHECK (event_type IN ('start','pause','resume','stop')),
+                    ts           TEXT    NOT NULL,
+                    source       TEXT    NOT NULL DEFAULT 'web',
+                    note         TEXT,
+                    original_ts  TEXT,
+                    edited_at    TEXT,
+                    created_at   TEXT    NOT NULL
+                );
+                INSERT INTO time_events SELECT * FROM time_events_old;
+                DROP TABLE time_events_old;
+            """)
+            n = conn.execute("SELECT COUNT(*) FROM time_events").fetchone()[0]
+            log.warning("Migração concluída: %d evento(s) preservado(s) em time_events.", n)
+        if needs_settings:
+            log.warning("Migrando settings para separar preferências por usuário (owner).")
+            conn.executescript("""
+                ALTER TABLE settings RENAME TO settings_old;
+                CREATE TABLE settings (
+                    owner  TEXT NOT NULL DEFAULT 'pin',
+                    key    TEXT NOT NULL,
+                    value  TEXT NOT NULL,
+                    PRIMARY KEY (owner, key)
+                );
+                INSERT INTO settings (owner, key, value) SELECT 'pin', key, value FROM settings_old;
+                DROP TABLE settings_old;
+            """)
+    finally:
+        conn.execute(f"PRAGMA foreign_keys = {'ON' if fk_was_on else 'OFF'}")
+
+
+def _repair_dangling_time_events_fk(conn: sqlite3.Connection) -> None:
+    """Repara um banco que já passou pela migração acima ANTES da correção da FK de
+    time_events (ou seja, cuja definição ficou presa em 'REFERENCES daily_sessions_old').
+    Sem isso, qualquer novo evento (start/pause/resume/stop) falha com
+    'no such table: main.daily_sessions_old'. Idempotente: não faz nada se já estiver ok."""
+    row = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type='table' AND name='time_events'"
+    ).fetchone()
+    if not row or "daily_sessions_old" not in (row["sql"] or ""):
+        return
+    log.warning("Corrigindo referência de time_events, que apontava para a tabela já removida"
+                " 'daily_sessions_old' (bug da migração anterior). Nenhum evento é perdido.")
+    fk_was_on = conn.execute("PRAGMA foreign_keys").fetchone()[0]
+    conn.execute("PRAGMA foreign_keys = OFF")
+    try:
+        conn.executescript("""
+            ALTER TABLE time_events RENAME TO time_events_old;
+            CREATE TABLE time_events (
+                id           INTEGER PRIMARY KEY AUTOINCREMENT,
+                session_id   INTEGER NOT NULL REFERENCES daily_sessions(id) ON DELETE CASCADE,
+                event_type   TEXT    NOT NULL CHECK (event_type IN ('start','pause','resume','stop')),
+                ts           TEXT    NOT NULL,
+                source       TEXT    NOT NULL DEFAULT 'web',
+                note         TEXT,
+                original_ts  TEXT,
+                edited_at    TEXT,
+                created_at   TEXT    NOT NULL
+            );
+            INSERT INTO time_events SELECT * FROM time_events_old;
+            DROP TABLE time_events_old;
+        """)
+        n = conn.execute("SELECT COUNT(*) FROM time_events").fetchone()[0]
+        log.warning("Correção concluída: %d evento(s) preservado(s) em time_events.", n)
+    finally:
+        conn.execute(f"PRAGMA foreign_keys = {'ON' if fk_was_on else 'OFF'}")
+
+
+def _seed_invited_emails(conn: sqlite3.Connection) -> None:
+    """Compatibilidade: na primeira vez que a tabela `invited_emails` existe,
+    usa ALLOWED_EMAILS (variável de ambiente) para popular os convidados
+    iniciais. Idempotente (ON CONFLICT DO NOTHING) — depois da primeira
+    execução, a lista passa a ser gerenciada pela tela de Ajustes e esta
+    variável de ambiente não tem mais nenhum efeito."""
+    if not ALLOWED_EMAILS:
+        return
+    now = fmt_ts(now_local())
+    conn.executemany(
+        "INSERT INTO invited_emails (email, invited_by, created_at) VALUES (?, 'env:ALLOWED_EMAILS', ?) "
+        "ON CONFLICT(email) DO NOTHING",
+        [(email, now) for email in ALLOWED_EMAILS],
+    )
 
 
 def init_db() -> None:
     Path(DB_PATH).parent.mkdir(parents=True, exist_ok=True)
     with db() as conn:
+        _migrate_to_per_owner(conn)
+        _repair_dangling_time_events_fk(conn)
         conn.executescript(SCHEMA)
         # migração de bancos criados antes da sincronização offline
         cols = {r["name"] for r in conn.execute("PRAGMA table_info(time_events)")}
         if "client_id" not in cols:
             conn.execute("ALTER TABLE time_events ADD COLUMN client_id TEXT")
         conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_events_client ON time_events(client_id)")
+        _seed_invited_emails(conn)
 
 
 @contextmanager
@@ -201,9 +371,9 @@ def hm(seconds: int | float, signed: bool = False) -> str:
 # ---------------------------------------------------------------------------
 # Configurações e feriados
 # ---------------------------------------------------------------------------
-def get_settings(conn: sqlite3.Connection) -> dict[str, Any]:
+def get_settings(conn: sqlite3.Connection, owner: str) -> dict[str, Any]:
     out = dict(DEFAULT_SETTINGS)
-    for row in conn.execute("SELECT key, value FROM settings"):
+    for row in conn.execute("SELECT key, value FROM settings WHERE owner = ?", (owner,)):
         if row["key"] in DEFAULT_SETTINGS:
             out[row["key"]] = json.loads(row["value"])
     return out
@@ -347,36 +517,43 @@ def refresh_status(conn: sqlite3.Connection, session_id: int) -> str:
     return state
 
 
-def get_or_create_session(conn: sqlite3.Connection, work_date: str) -> dict:
-    row = conn.execute("SELECT * FROM daily_sessions WHERE work_date = ?", (work_date,)).fetchone()
+def get_or_create_session(conn: sqlite3.Connection, owner: str, work_date: str) -> dict:
+    row = conn.execute(
+        "SELECT * FROM daily_sessions WHERE owner = ? AND work_date = ?", (owner, work_date)
+    ).fetchone()
     if row:
         return dict(row)
-    s = get_settings(conn)
+    s = get_settings(conn, owner)
     ts = fmt_ts(now_local())
     conn.execute(
-        "INSERT INTO daily_sessions (work_date, status, tag, created_at, updated_at) VALUES (?, 'idle', ?, ?, ?)",
-        (work_date, s.get("default_tag") or None, ts, ts),
+        "INSERT INTO daily_sessions (owner, work_date, status, tag, created_at, updated_at)"
+        " VALUES (?, ?, 'idle', ?, ?, ?)",
+        (owner, work_date, s.get("default_tag") or None, ts, ts),
     )
-    return dict(conn.execute("SELECT * FROM daily_sessions WHERE work_date = ?", (work_date,)).fetchone())
+    return dict(conn.execute(
+        "SELECT * FROM daily_sessions WHERE owner = ? AND work_date = ?", (owner, work_date)
+    ).fetchone())
 
 
-def active_session(conn: sqlite3.Connection, now: datetime) -> dict:
-    """Sessão sobre a qual as ações rápidas operam.
+def active_session(conn: sqlite3.Connection, owner: str, now: datetime) -> dict:
+    """Sessão sobre a qual as ações rápidas operam (escopada ao dono/usuário).
 
     Uma jornada aberta (trabalhando/pausada) de um dia anterior continua sendo a
     ativa (turnos que viram a meia-noite). Caso contrário, usa-se a de hoje.
     """
     row = conn.execute(
-        "SELECT * FROM daily_sessions WHERE status IN ('working','paused') ORDER BY work_date DESC LIMIT 1"
+        "SELECT * FROM daily_sessions WHERE owner = ? AND status IN ('working','paused')"
+        " ORDER BY work_date DESC LIMIT 1",
+        (owner,),
     ).fetchone()
     if row:
         return dict(row)
-    return get_or_create_session(conn, now.date().isoformat())
+    return get_or_create_session(conn, owner, now.date().isoformat())
 
 
-def day_payload(conn: sqlite3.Connection, session: dict, now: Optional[datetime] = None) -> dict:
+def day_payload(conn: sqlite3.Connection, owner: str, session: dict, now: Optional[datetime] = None) -> dict:
     now = now or now_local()
-    settings = get_settings(conn)
+    settings = get_settings(conn, owner)
     d = date.fromisoformat(session["work_date"])
     hol = holidays_between(conn, d, d)
     target = target_minutes_for(d, settings, hol)
@@ -418,7 +595,7 @@ def replay_state(events: list[dict]) -> str:
     return state
 
 
-def sync_event(conn: sqlite3.Connection, client_id: str, action: str, ts_str: str,
+def sync_event(conn: sqlite3.Connection, owner: str, client_id: str, action: str, ts_str: str,
                note: Optional[str], now: datetime) -> dict:
     """Aplica uma marcação feita offline no horário em que ela aconteceu.
 
@@ -426,9 +603,10 @@ def sync_event(conn: sqlite3.Connection, client_id: str, action: str, ts_str: st
     uma que virou a meia-noite), converte a ação no evento certo e valida a sequência
     completa do dia. O que não couber vira um conflito guardado para revisão.
     """
+    # client_id é um UUID aleatório do aparelho: repetido = reenvio do mesmo toque
     if conn.execute("SELECT 1 FROM time_events WHERE client_id = ?", (client_id,)).fetchone():
         return {"client_id": client_id, "status": "duplicate"}
-    prev = conn.execute("SELECT reason FROM sync_conflicts WHERE client_id = ?", (client_id,)).fetchone()
+    prev = conn.execute("SELECT reason FROM sync_conflicts WHERE client_id = ? AND owner = ?", (client_id, owner)).fetchone()
     if prev:
         return {"client_id": client_id, "status": "conflict", "reason": prev["reason"]}
 
@@ -439,14 +617,16 @@ def sync_event(conn: sqlite3.Connection, client_id: str, action: str, ts_str: st
 
     def conflict(reason: str) -> dict:
         conn.execute(
-            "INSERT INTO sync_conflicts (client_id, action, ts, reason, created_at) VALUES (?, ?, ?, ?, ?)",
-            (client_id, action, fmt_ts(ts), reason, fmt_ts(now)),
+            "INSERT INTO sync_conflicts (owner, client_id, action, ts, reason, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+            (owner, client_id, action, fmt_ts(ts), reason, fmt_ts(now)),
         )
         return {"client_id": client_id, "status": "conflict", "reason": reason}
 
     session, state = None, "idle"
     for wd in (d, d - timedelta(days=1)):
-        row = conn.execute("SELECT * FROM daily_sessions WHERE work_date = ?", (wd.isoformat(),)).fetchone()
+        row = conn.execute(
+            "SELECT * FROM daily_sessions WHERE owner = ? AND work_date = ?", (owner, wd.isoformat())
+        ).fetchone()
         if not row:
             continue
         before = [e for e in session_events(conn, row["id"]) if parse_ts(e["ts"]) <= ts]
@@ -455,7 +635,7 @@ def sync_event(conn: sqlite3.Connection, client_id: str, action: str, ts_str: st
             session, state = dict(row), st
             break
     if session is None:
-        session = get_or_create_session(conn, d.isoformat())
+        session = get_or_create_session(conn, owner, d.isoformat())
         state = replay_state([e for e in session_events(conn, session["id"]) if parse_ts(e["ts"]) <= ts])
 
     label = f"{ACTION_PT[action]} às {fmt_ts(ts)[11:16]} de {ts.strftime('%d/%m')}"
@@ -477,9 +657,9 @@ def sync_event(conn: sqlite3.Connection, client_id: str, action: str, ts_str: st
     return {"client_id": client_id, "status": "applied", "event_type": ev_type, "ts": fmt_ts(ts)}
 
 
-def apply_action(conn: sqlite3.Connection, action: str, source: str, note: Optional[str] = None) -> dict:
+def apply_action(conn: sqlite3.Connection, owner: str, action: str, source: str, note: Optional[str] = None) -> dict:
     now = now_local()
-    session = active_session(conn, now)
+    session = active_session(conn, owner, now)
     state = session["status"]
     ev_type = ACTION_MAP[action].get(state)
     if ev_type is None:
@@ -495,7 +675,7 @@ def apply_action(conn: sqlite3.Connection, action: str, source: str, note: Optio
     )
     refresh_status(conn, session["id"])
     session = dict(conn.execute("SELECT * FROM daily_sessions WHERE id = ?", (session["id"],)).fetchone())
-    return day_payload(conn, session, now)
+    return day_payload(conn, owner, session, now)
 
 
 # ---------------------------------------------------------------------------
@@ -523,6 +703,15 @@ def make_session_cookie(subject: str) -> str:
     return f"{payload}.{_sign(payload)}"
 
 
+def _is_invited(email: str) -> bool:
+    """E-mails em ADMIN_EMAILS sempre têm acesso; os demais precisam estar na
+    tabela `invited_emails` (gerenciada pela tela de Ajustes, só para admins)."""
+    if email in ADMIN_EMAILS:
+        return True
+    with db() as conn:
+        return conn.execute("SELECT 1 FROM invited_emails WHERE email = ?", (email,)).fetchone() is not None
+
+
 def session_subject(value: Optional[str]) -> Optional[str]:
     """Devolve o sujeito de um cookie válido e ainda autorizado, ou None."""
     try:
@@ -532,12 +721,12 @@ def session_subject(value: Optional[str]) -> Optional[str]:
         subject = _b64d(subj).decode()
     except (ValueError, UnicodeDecodeError):
         return None
-    # Revalida a cada requisição: tirar o e-mail de ALLOWED_EMAILS (ou desativar o PIN)
-    # derruba as sessões abertas por esse meio.
+    # Revalida a cada requisição: remover o e-mail da lista de convidados (ou
+    # desativar o PIN) derruba imediatamente as sessões abertas por esse meio.
     if subject == "pin":
         return subject if APP_PIN else None
     if subject.startswith("google:"):
-        return subject if GOOGLE_ENABLED and subject[7:] in ALLOWED_EMAILS else None
+        return subject if GOOGLE_ENABLED and _is_invited(subject[7:]) else None
     return None
 
 
@@ -575,14 +764,93 @@ def require_status_auth(request: Request) -> str:
     return require_auth(request)
 
 
+def current_owner(request: Request, who: str) -> str:
+    """Identifica de quem são os registros desta requisição.
+
+    Login web (cookie) -> o próprio sujeito autenticado ('pin' ou 'google:email'),
+    de modo que cada conta Google enxergue só os seus próprios dias. Acesso via
+    token de API/widget não carrega cookie, então usa um dono fixo (WIDGET_OWNER).
+    """
+    if who == "web":
+        subject = session_subject(request.cookies.get(COOKIE_NAME))
+        if subject:
+            return subject
+    return WIDGET_OWNER
+
+
+def identity(request: Request) -> tuple[str, str]:
+    """Dependência única: devolve (who, owner) para as rotas autenticadas."""
+    who = require_auth(request)
+    return who, current_owner(request, who)
+
+
+def status_identity(request: Request) -> tuple[str, str]:
+    who = require_status_auth(request)
+    return who, current_owner(request, who)
+
+
+def require_admin(request: Request) -> str:
+    """Para endpoints de administrador (/api/backup, que devolve o banco inteiro
+    de todo mundo, e /api/users, que gerencia quem mais pode entrar): aceita o
+    token de API (uso documentado de backup automatizado via cron, já protegido
+    por um segredo à parte) ou um login web cuja conta Google esteja em
+    ADMIN_EMAILS. PIN e contas Google convidadas (fora dessa lista) recebem 403."""
+    who = require_auth(request)
+    if who == "api":
+        return who
+    owner = current_owner(request, who)
+    if owner.startswith("google:") and owner[7:] in ADMIN_EMAILS:
+        return who
+    raise HTTPException(403, "Acesso restrito ao administrador.")
+
+
 # ---------------------------------------------------------------------------
 # Notificações (webhook / ntfy) em segundo plano
 # ---------------------------------------------------------------------------
 _sent_alerts: set[tuple] = set()
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Evita seguir redirecionamentos (um host público validado poderia
+    responder com um 302 apontando para um endereço interno)."""
+
+    def redirect_request(self, *args, **kwargs):  # noqa: D102
+        return None
+
+
+_webhook_opener = urllib.request.build_opener(_NoRedirect)
+
+
+def _is_public_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    return not (
+        ip.is_private or ip.is_loopback or ip.is_link_local
+        or ip.is_multicast or ip.is_reserved or ip.is_unspecified
+    )
+
+
+def _is_safe_webhook_url(url: str) -> bool:
+    """Bloqueia webhooks apontando para a rede interna (localhost, IPs privados
+    do Docker, link-local, etc.) — sem isso, qualquer usuário autenticado
+    poderia usar o campo de webhook para sondar a rede interna (SSRF)."""
+    try:
+        parts = urllib.parse.urlsplit(url)
+        if parts.scheme not in ("http", "https") or not parts.hostname:
+            return False
+        infos = socket.getaddrinfo(parts.hostname, None)
+    except (ValueError, socket.gaierror):
+        return False
+    if not infos:
+        return False
+    return all(_is_public_ip(ipaddress.ip_address(info[4][0])) for info in infos)
+
+
 def send_webhook(url: str, fmt: str, title: str, message: str, kind: str) -> None:
     try:
+        if not _is_safe_webhook_url(url):
+            log.warning("webhook recusado: URL aponta para um host interno/privado (%s).", kind)
+            return
         if fmt == "json":
             data = json.dumps({"title": title, "message": message, "kind": kind}).encode()
             headers = {"Content-Type": "application/json"}
@@ -591,7 +859,7 @@ def send_webhook(url: str, fmt: str, title: str, message: str, kind: str) -> Non
             headers = {"Title": title.encode("ascii", "ignore").decode() or "Ponto",
                        "Tags": "alarm_clock", "Priority": "high"}
         req = urllib.request.Request(url, data=data, headers=headers, method="POST")
-        urllib.request.urlopen(req, timeout=10).read()
+        _webhook_opener.open(req, timeout=10).read()
         log.info("webhook enviado: %s", kind)
     except Exception as exc:  # noqa: BLE001
         log.warning("falha ao enviar webhook: %s", exc)
@@ -599,20 +867,32 @@ def send_webhook(url: str, fmt: str, title: str, message: str, kind: str) -> Non
 
 def check_alerts_once() -> None:
     with db() as conn:
-        settings = get_settings(conn)
-        url = settings.get("webhook_url")
-        if not url:
-            return
-        rows = conn.execute("SELECT * FROM daily_sessions WHERE status IN ('working','paused')").fetchall()
-        payloads = [day_payload(conn, dict(r)) for r in rows]
-    for p in payloads:
-        anchor = p["last_event"]["ts"] if p["last_event"] else ""
-        for a in p["alerts"]:
-            key = (p["session_id"], a["kind"], anchor if a["kind"] == "pause_too_long" else p["work_date"])
-            if key in _sent_alerts:
+        owners = [
+            r["owner"] for r in conn.execute(
+                "SELECT DISTINCT owner FROM daily_sessions WHERE status IN ('working','paused')"
+            )
+        ]
+        to_send = []
+        for owner in owners:
+            settings = get_settings(conn, owner)
+            url = settings.get("webhook_url")
+            if not url:
                 continue
-            _sent_alerts.add(key)
-            send_webhook(url, settings.get("webhook_format", "ntfy"), "Ponto", a["message"], a["kind"])
+            rows = conn.execute(
+                "SELECT * FROM daily_sessions WHERE owner = ? AND status IN ('working','paused')", (owner,)
+            ).fetchall()
+            for r in rows:
+                p = day_payload(conn, owner, dict(r))
+                anchor = p["last_event"]["ts"] if p["last_event"] else ""
+                for a in p["alerts"]:
+                    key = (owner, p["session_id"], a["kind"],
+                           anchor if a["kind"] == "pause_too_long" else p["work_date"])
+                    if key in _sent_alerts:
+                        continue
+                    _sent_alerts.add(key)
+                    to_send.append((url, settings.get("webhook_format", "ntfy"), a["message"], a["kind"]))
+    for url, fmt, message, kind in to_send:
+        send_webhook(url, fmt, "Ponto", message, kind)
 
 
 async def alert_loop() -> None:
@@ -624,19 +904,51 @@ async def alert_loop() -> None:
         await asyncio.sleep(ALERT_INTERVAL)
 
 
+def _prune_failed_logins() -> None:
+    """_failed_logins nunca é limpo sozinho (uma entrada só some quando aquele
+    IP loga com sucesso), então, sem isso, ele cresce sem limite com o tempo —
+    mais ainda se alguém variar o IP de origem a cada tentativa."""
+    now = time.time()
+    for ip in list(_failed_logins.keys()):
+        kept = [t for t in _failed_logins[ip] if now - t < 900]
+        if kept:
+            _failed_logins[ip] = kept
+        else:
+            _failed_logins.pop(ip, None)
+
+
+async def failed_login_prune_loop() -> None:
+    while True:
+        await asyncio.sleep(300)
+        try:
+            _prune_failed_logins()
+        except Exception as exc:  # noqa: BLE001
+            log.warning("limpeza de tentativas de login falhou: %s", exc)
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     init_db()
     if (GOOGLE_CLIENT_ID or GOOGLE_CLIENT_SECRET) and not GOOGLE_ENABLED:
-        log.warning("Login com Google desativado: defina GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET e ALLOWED_EMAILS.")
+        log.warning("Login com Google desativado: defina GOOGLE_CLIENT_ID e GOOGLE_CLIENT_SECRET.")
+    if GOOGLE_ENABLED and not ADMIN_EMAILS:
+        with db() as _conn:
+            has_invited = _conn.execute("SELECT 1 FROM invited_emails LIMIT 1").fetchone() is not None
+        if not has_invited:
+            log.warning("ADMIN_EMAILS vazio e ninguém convidado: login com Google ficará indisponível"
+                        " até definir ADMIN_EMAILS.")
     if not APP_PIN and not GOOGLE_ENABLED:
         log.warning("Nem APP_PIN nem login com Google configurados: o login pelo navegador ficará indisponível.")
     if not API_TOKEN:
         log.warning("API_TOKEN não definido: os endpoints de widget ficarão indisponíveis.")
+    if GOOGLE_ENABLED and not ADMIN_EMAILS:
+        log.warning("ADMIN_EMAILS vazio: /api/backup só pode ser usado com o token de API.")
     task = asyncio.create_task(alert_loop()) if ALERT_INTERVAL > 0 else None
+    prune_task = asyncio.create_task(failed_login_prune_loop())
     yield
     if task:
         task.cancel()
+    prune_task.cancel()
 
 
 app = FastAPI(title="Ponto", version="1.0.0", lifespan=lifespan, docs_url="/api/docs", redoc_url=None,
@@ -650,6 +962,8 @@ async def no_cache_api(request: Request, call_next):
         response.headers["Cache-Control"] = "no-store"
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Content-Security-Policy"] = "frame-ancestors 'none'"
     return response
 
 
@@ -693,6 +1007,18 @@ class HolidayIn(BaseModel):
     name: str = Field(min_length=1, max_length=80)
 
 
+class InviteIn(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
+
+    @field_validator("email")
+    @classmethod
+    def _email(cls, v):
+        v = v.strip().lower()
+        if "@" not in v or " " in v or v.startswith("@") or v.endswith("@"):
+            raise ValueError("E-mail inválido")
+        return v
+
+
 class SettingsIn(BaseModel):
     weekday_targets: Optional[list[int]] = None
     lunch_goal_minutes: Optional[int] = Field(None, ge=0, le=600)
@@ -715,7 +1041,22 @@ class SettingsIn(BaseModel):
     def _url(cls, v):
         if v and not v.startswith(("http://", "https://")):
             raise ValueError("webhook_url precisa começar com http:// ou https://")
+        if v and not _is_safe_webhook_url(v):
+            raise ValueError(
+                "webhook_url precisa apontar para um host público — endereços internos,"
+                " locais ou privados não são aceitos."
+            )
         return v
+
+
+def _csv_safe(value: str) -> str:
+    """Evita injeção de fórmula: um valor começando com =, +, -, @ ou tab é
+    interpretado como fórmula pelo Excel/Google Sheets ao abrir o CSV. Como
+    tags, observações e nomes de feriado são texto livre informado pelos
+    próprios usuários, prefixamos com um apóstrofo nesses casos."""
+    if value and value[0] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + value
+    return value
 
 
 def resolve_ts(work_date: str, value: str) -> str:
@@ -765,11 +1106,11 @@ def auth_config():
 
 
 @app.get("/api/me")
-def me(request: Request, who: str = Depends(require_auth)):
-    subject = session_subject(request.cookies.get(COOKIE_NAME)) if who == "web" else None
-    if subject and subject.startswith("google:"):
-        return {"via": "google", "email": subject[7:]}
-    return {"via": subject or who, "email": None}
+def me(ident: tuple[str, str] = Depends(identity)):
+    who, owner = ident
+    if owner.startswith("google:"):
+        return {"via": "google", "email": owner[7:], "owner": owner, "admin": owner[7:] in ADMIN_EMAILS}
+    return {"via": owner if who == "web" else who, "email": None, "owner": owner, "admin": False}
 
 
 def _redirect_uri(request: Request) -> str:
@@ -811,8 +1152,10 @@ def google_login(request: Request):
         "scope": "openid email", "state": state, "nonce": nonce, "prompt": "select_account",
         "code_challenge": challenge, "code_challenge_method": "S256",
     }
-    if len(ALLOWED_EMAILS) == 1:
-        params["login_hint"] = next(iter(ALLOWED_EMAILS))
+    with db() as conn:
+        authorized = ADMIN_EMAILS | {r["email"] for r in conn.execute("SELECT email FROM invited_emails")}
+    if len(authorized) == 1:
+        params["login_hint"] = next(iter(authorized))
     resp = RedirectResponse(f"{GOOGLE_AUTH_URL}?{urllib.parse.urlencode(params)}", status_code=302)
     payload = f"{state}.{nonce}.{verifier}.{int(time.time()) + 600}"
     # SameSite=Lax: o cookie precisa voltar no redirecionamento vindo do Google
@@ -849,7 +1192,7 @@ def google_callback(request: Request, code: Optional[str] = None, state: Optiona
     )
     if not valid:
         return _login_error("token")
-    if not claims.get("email_verified") or email not in ALLOWED_EMAILS:
+    if not claims.get("email_verified") or not _is_invited(email):
         log.warning("login Google recusado para %s", email or "?")
         return _login_error("email")
     log.info("login Google: %s", email)
@@ -907,16 +1250,17 @@ def _render(p: dict, full: bool, plain: bool):
 
 
 @app.get("/api/status")
-def status(full: bool = False, plain: bool = False, _: str = Depends(require_status_auth)):
+def status(full: bool = False, plain: bool = False, ident: tuple[str, str] = Depends(status_identity)):
+    _, owner = ident
     with db() as conn:
-        p = day_payload(conn, active_session(conn, now_local()))
+        p = day_payload(conn, owner, active_session(conn, owner, now_local()))
     return _render(p, full, plain)
 
 
-def _action(action: str, who: str, note: Optional[str], full: bool, plain: bool = False):
+def _action(action: str, who: str, owner: str, note: Optional[str], full: bool, plain: bool = False):
     with db() as conn:
         try:
-            p = apply_action(conn, action, "api" if who == "api" else "web", note)
+            p = apply_action(conn, owner, action, "api" if who == "api" else "web", note)
         except HTTPException as exc:
             if plain:
                 return PlainTextResponse(f"⚠ {exc.detail}", status_code=exc.status_code)
@@ -926,14 +1270,16 @@ def _action(action: str, who: str, note: Optional[str], full: bool, plain: bool 
 
 @app.api_route("/api/action/play", methods=["POST", "GET"])
 def action_play(note: Optional[str] = None, full: bool = False, plain: bool = False,
-                who: str = Depends(require_auth)):
-    return _action("play", who, note, full, plain)
+                ident: tuple[str, str] = Depends(identity)):
+    who, owner = ident
+    return _action("play", who, owner, note, full, plain)
 
 
 @app.api_route("/api/action/pause", methods=["POST", "GET"])
 def action_pause(note: Optional[str] = None, full: bool = False, plain: bool = False,
-                who: str = Depends(require_auth)):
-    return _action("pause", who, note, full, plain)
+                ident: tuple[str, str] = Depends(identity)):
+    who, owner = ident
+    return _action("pause", who, owner, note, full, plain)
 
 
 @app.api_route("/api/action/stop", methods=["POST", "GET"])
@@ -942,9 +1288,10 @@ def action_stop(
     note: Optional[str] = None,
     full: bool = False,
     plain: bool = False,
-    who: str = Depends(require_auth),
+    ident: tuple[str, str] = Depends(identity),
 ):
     """Trava de segurança: sem `mode` explícito nada é gravado e a API pede confirmação."""
+    who, owner = ident
     if mode is None:
         return JSONResponse(
             status_code=409,
@@ -954,12 +1301,13 @@ def action_stop(
                 "options": {"end": "/api/action/stop?mode=end", "pause": "/api/action/stop?mode=pause"},
             },
         )
-    return _action("stop_end" if mode == "end" else "stop_pause", who, note, full, plain)
+    return _action("stop_end" if mode == "end" else "stop_pause", who, owner, note, full, plain)
 
 
 @app.post("/api/sync")
-def sync(body: SyncIn, _: str = Depends(require_auth)):
+def sync(body: SyncIn, ident: tuple[str, str] = Depends(identity)):
     """Recebe a fila de marcações feitas sem internet, em ordem de horário."""
+    _, owner = ident
     now = now_local()
     results = []
     with db() as conn:
@@ -969,62 +1317,96 @@ def sync(body: SyncIn, _: str = Depends(require_auth)):
             except ValueError:
                 results.append({"client_id": item.client_id, "status": "invalid", "reason": "Horário inválido"})
                 continue
-            results.append(sync_event(conn, item.client_id, item.action, item.ts, item.note, now))
-        status_payload = day_payload(conn, active_session(conn, now), now)
+            results.append(sync_event(conn, owner, item.client_id, item.action, item.ts, item.note, now))
+        status_payload = day_payload(conn, owner, active_session(conn, owner, now), now)
     return {"results": results, "status": status_payload}
 
 
 @app.get("/api/conflicts")
-def list_conflicts(_: str = Depends(require_auth)):
+def list_conflicts(ident: tuple[str, str] = Depends(identity)):
+    _, owner = ident
     with db() as conn:
-        rows = conn.execute("SELECT * FROM sync_conflicts WHERE dismissed = 0 ORDER BY ts").fetchall()
+        rows = conn.execute(
+            "SELECT * FROM sync_conflicts WHERE owner = ? AND dismissed = 0 ORDER BY ts", (owner,)
+        ).fetchall()
     return [dict(r) for r in rows]
 
 
 @app.post("/api/conflicts/{conflict_id}/dismiss")
-def dismiss_conflict(conflict_id: int, _: str = Depends(require_auth)):
+def dismiss_conflict(conflict_id: int, ident: tuple[str, str] = Depends(identity)):
+    _, owner = ident
     with db() as conn:
-        conn.execute("UPDATE sync_conflicts SET dismissed = 1 WHERE id = ?", (conflict_id,))
+        conn.execute("UPDATE sync_conflicts SET dismissed = 1 WHERE id = ? AND owner = ?", (conflict_id, owner))
     return {"ok": True}
 
 
 # ---------------------------------------------------------------------------
 # Rotas: dias, eventos e edição manual
 # ---------------------------------------------------------------------------
-def _session_by_date(conn: sqlite3.Connection, work_date: str, create: bool = False) -> Optional[dict]:
+def _session_by_date(conn: sqlite3.Connection, owner: str, work_date: str, create: bool = False) -> Optional[dict]:
     try:
         date.fromisoformat(work_date)
     except ValueError:
         raise HTTPException(422, "Data inválida (use YYYY-MM-DD)")
-    row = conn.execute("SELECT * FROM daily_sessions WHERE work_date = ?", (work_date,)).fetchone()
+    row = conn.execute(
+        "SELECT * FROM daily_sessions WHERE owner = ? AND work_date = ?", (owner, work_date)
+    ).fetchone()
     if row:
         return dict(row)
-    return get_or_create_session(conn, work_date) if create else None
+    return get_or_create_session(conn, owner, work_date) if create else None
+
+
+def _event_session_or_404(conn: sqlite3.Connection, owner: str, event_id: int) -> tuple[dict, dict]:
+    """Busca o evento e a sessão-dona, garantindo que pertencem ao `owner` atual.
+    Evento de outro usuário é tratado como inexistente (não vaza se existe ou não)."""
+    ev = conn.execute("SELECT * FROM time_events WHERE id = ?", (event_id,)).fetchone()
+    if not ev:
+        raise HTTPException(404, "Evento não encontrado")
+    ev = dict(ev)
+    s = conn.execute("SELECT * FROM daily_sessions WHERE id = ?", (ev["session_id"],)).fetchone()
+    s = dict(s) if s else None
+    if not s or s["owner"] != owner:
+        raise HTTPException(404, "Evento não encontrado")
+    return ev, s
 
 
 @app.get("/api/day/{work_date}")
-def get_day(work_date: str, _: str = Depends(require_auth)):
+def get_day(work_date: str, ident: tuple[str, str] = Depends(identity)):
+    _, owner = ident
     with db() as conn:
-        s = _session_by_date(conn, work_date) or {"work_date": work_date, "id": None, "tag": None, "note": None}
-        return day_payload(conn, s)
+        s = _session_by_date(conn, owner, work_date) or {
+            "work_date": work_date, "id": None, "tag": None, "note": None,
+        }
+        return day_payload(conn, owner, s)
+
+
+# Colunas que patch_day pode alterar. SessionPatch só declara estes dois campos,
+# então `k` nunca viria de fora disso — mas mantemos a lista explícita como
+# segunda trava, para que uma mudança futura no modelo não vire um SQL
+# arbitrário por engano.
+_SESSION_PATCH_COLUMNS = {"tag", "note"}
 
 
 @app.patch("/api/day/{work_date}")
-def patch_day(work_date: str, body: SessionPatch, _: str = Depends(require_auth)):
+def patch_day(work_date: str, body: SessionPatch, ident: tuple[str, str] = Depends(identity)):
+    _, owner = ident
     with db() as conn:
-        s = _session_by_date(conn, work_date, create=True)
+        s = _session_by_date(conn, owner, work_date, create=True)
         fields = body.model_dump(exclude_unset=True)
         for k, v in fields.items():
+            if k not in _SESSION_PATCH_COLUMNS:
+                raise HTTPException(400, f"Campo não permitido: {k}")
             conn.execute(f"UPDATE daily_sessions SET {k} = ?, updated_at = ? WHERE id = ?",
                          (v or None, fmt_ts(now_local()), s["id"]))
-        s = _session_by_date(conn, work_date)
-        return day_payload(conn, s)
+        s = _session_by_date(conn, owner, work_date)
+        return day_payload(conn, owner, s)
 
 
 @app.post("/api/day/{work_date}/events", status_code=201)
-def add_event(work_date: str, body: EventIn, _: str = Depends(require_auth)):
+def add_event(work_date: str, body: EventIn, ident: tuple[str, str] = Depends(identity)):
+    _, owner = ident
     with db() as conn:
-        s = _session_by_date(conn, work_date, create=True)
+        s = _session_by_date(conn, owner, work_date, create=True)
         ts = resolve_ts(work_date, body.time)
         evs = session_events(conn, s["id"]) + [{"event_type": body.event_type, "ts": ts, "id": 10**12}]
         evs.sort(key=lambda e: (e["ts"], e["id"]))
@@ -1038,17 +1420,14 @@ def add_event(work_date: str, body: EventIn, _: str = Depends(require_auth)):
             (s["id"], body.event_type, ts, body.note, fmt_ts(n), fmt_ts(n)),
         )
         refresh_status(conn, s["id"])
-        return day_payload(conn, _session_by_date(conn, work_date))
+        return day_payload(conn, owner, _session_by_date(conn, owner, work_date))
 
 
 @app.patch("/api/events/{event_id}")
-def patch_event(event_id: int, body: EventPatch, _: str = Depends(require_auth)):
+def patch_event(event_id: int, body: EventPatch, ident: tuple[str, str] = Depends(identity)):
+    _, owner = ident
     with db() as conn:
-        ev = conn.execute("SELECT * FROM time_events WHERE id = ?", (event_id,)).fetchone()
-        if not ev:
-            raise HTTPException(404, "Evento não encontrado")
-        ev = dict(ev)
-        s = dict(conn.execute("SELECT * FROM daily_sessions WHERE id = ?", (ev["session_id"],)).fetchone())
+        ev, s = _event_session_or_404(conn, owner, event_id)
         new_ts = resolve_ts(s["work_date"], body.time) if body.time else ev["ts"]
         new_type = body.event_type or ev["event_type"]
         if parse_ts(new_ts) > now_local() + timedelta(minutes=1):
@@ -1065,39 +1444,52 @@ def patch_event(event_id: int, body: EventPatch, _: str = Depends(require_auth))
              ev["ts"] if changed else None, fmt_ts(now_local()), event_id),
         )
         refresh_status(conn, s["id"])
-        return day_payload(conn, _session_by_date(conn, s["work_date"]))
+        return day_payload(conn, owner, _session_by_date(conn, owner, s["work_date"]))
+
+
+@app.delete("/api/day/{work_date}/events")
+def clear_day(work_date: str, ident: tuple[str, str] = Depends(identity)):
+    """Apaga todas as marcações do dia de uma vez (sem validar sequência passo a
+    passo, já que ao final não sobra nenhum evento para formar uma sequência)."""
+    _, owner = ident
+    with db() as conn:
+        s = _session_by_date(conn, owner, work_date)
+        if not s:
+            return day_payload(conn, owner, {"work_date": work_date, "id": None, "tag": None, "note": None})
+        conn.execute("DELETE FROM time_events WHERE session_id = ?", (s["id"],))
+        refresh_status(conn, s["id"])
+        return day_payload(conn, owner, _session_by_date(conn, owner, work_date))
 
 
 @app.delete("/api/events/{event_id}")
-def delete_event(event_id: int, _: str = Depends(require_auth)):
+def delete_event(event_id: int, ident: tuple[str, str] = Depends(identity)):
+    _, owner = ident
     with db() as conn:
-        ev = conn.execute("SELECT * FROM time_events WHERE id = ?", (event_id,)).fetchone()
-        if not ev:
-            raise HTTPException(404, "Evento não encontrado")
-        s = dict(conn.execute("SELECT * FROM daily_sessions WHERE id = ?", (ev["session_id"],)).fetchone())
+        ev, s = _event_session_or_404(conn, owner, event_id)
         evs = [e for e in session_events(conn, s["id"]) if e["id"] != event_id]
         validate_sequence(evs)
         conn.execute("DELETE FROM time_events WHERE id = ?", (event_id,))
         refresh_status(conn, s["id"])
-        return day_payload(conn, _session_by_date(conn, s["work_date"]))
+        return day_payload(conn, owner, _session_by_date(conn, owner, s["work_date"]))
 
 
 # ---------------------------------------------------------------------------
 # Relatórios
 # ---------------------------------------------------------------------------
-def build_report(conn: sqlite3.Connection, start: date, end: date, tag: Optional[str]) -> dict:
+def build_report(conn: sqlite3.Connection, owner: str, start: date, end: date, tag: Optional[str]) -> dict:
     if end < start:
         raise HTTPException(422, "Período inválido")
     if (end - start).days > 400:
         raise HTTPException(422, "Período máximo: 400 dias")
     now = now_local()
     today = now.date()
-    settings = get_settings(conn)
+    settings = get_settings(conn, owner)
     hol = holidays_between(conn, start, end)
     sessions = {
         r["work_date"]: dict(r)
         for r in conn.execute(
-            "SELECT * FROM daily_sessions WHERE work_date BETWEEN ? AND ?", (start.isoformat(), end.isoformat())
+            "SELECT * FROM daily_sessions WHERE owner = ? AND work_date BETWEEN ? AND ?",
+            (owner, start.isoformat(), end.isoformat()),
         )
     }
     days = []
@@ -1166,10 +1558,11 @@ def build_report(conn: sqlite3.Connection, start: date, end: date, tag: Optional
 
 @app.get("/api/report")
 def report(
-    start: date, end: date, tag: Optional[str] = None, _: str = Depends(require_auth),
+    start: date, end: date, tag: Optional[str] = None, ident: tuple[str, str] = Depends(identity),
 ):
+    _, owner = ident
     with db() as conn:
-        return build_report(conn, start, end, tag or None)
+        return build_report(conn, owner, start, end, tag or None)
 
 
 def _month_range(month: str) -> tuple[date, date]:
@@ -1183,16 +1576,17 @@ def _month_range(month: str) -> tuple[date, date]:
 
 
 @app.get("/api/export/csv")
-def export_csv(month: str, tag: Optional[str] = None, _: str = Depends(require_auth)):
+def export_csv(month: str, tag: Optional[str] = None, ident: tuple[str, str] = Depends(identity)):
     """Espelho de ponto do mês. Separador ';' e BOM UTF-8 para abrir direto no Excel pt-BR."""
+    _, owner = ident
     start, end = _month_range(month)
     with db() as conn:
-        rep = build_report(conn, start, end, tag or None)
+        rep = build_report(conn, owner, start, end, tag or None)
         ev_rows = conn.execute(
             "SELECT s.work_date, e.event_type, e.ts, e.note FROM time_events e"
             " JOIN daily_sessions s ON s.id = e.session_id"
-            " WHERE s.work_date BETWEEN ? AND ? ORDER BY e.ts",
-            (start.isoformat(), end.isoformat()),
+            " WHERE s.owner = ? AND s.work_date BETWEEN ? AND ? ORDER BY e.ts",
+            (owner, start.isoformat(), end.isoformat()),
         ).fetchall()
     by_day: dict[str, list] = {}
     for r in ev_rows:
@@ -1207,17 +1601,18 @@ def export_csv(month: str, tag: Optional[str] = None, _: str = Depends(require_a
     for d in rep["days"]:
         if not d["included"]:
             continue
-        kind = f"Feriado: {d['holiday']}" if d["holiday"] else ("Fim de semana" if d["is_weekend"] else "Útil")
+        kind = _csv_safe(f"Feriado: {d['holiday']}") if d["holiday"] else ("Fim de semana" if d["is_weekend"] else "Útil")
         marks = " | ".join(f"{labels[r['event_type']]} {r['ts'][11:19]}" for r in by_day.get(d["date"], []))
         notes = [d["note"]] if d["note"] else []
         notes += [f"{r['ts'][11:16]} {r['note']}" for r in by_day.get(d["date"], []) if r["note"]]
         w.writerow([
-            date.fromisoformat(d["date"]).strftime("%d/%m/%Y"), d["weekday"], kind, d["tag"] or "", marks,
+            date.fromisoformat(d["date"]).strftime("%d/%m/%Y"), d["weekday"], kind,
+            _csv_safe(d["tag"] or ""), _csv_safe(marks),
             hm(d["worked_seconds"]), hm(d["pause_seconds"]), hm(d["target_minutes"] * 60),
             hm(d["balance_seconds"], signed=True),
             f"{d['worked_seconds'] / 3600:.2f}".replace(".", ","),
             f"{d['balance_seconds'] / 3600:.2f}".replace(".", ","),
-            " / ".join(notes),
+            _csv_safe(" / ".join(notes)),
         ])
     s = rep["summary"]
     w.writerow([])
@@ -1233,7 +1628,7 @@ def export_csv(month: str, tag: Optional[str] = None, _: str = Depends(require_a
 
 
 @app.get("/api/backup")
-def backup(_: str = Depends(require_auth)):
+def backup(_: str = Depends(require_admin)):
     """Cópia consistente do SQLite via API de backup (seguro com o app rodando)."""
     fd, tmp = tempfile.mkstemp(suffix=".db")
     os.close(fd)
@@ -1249,17 +1644,58 @@ def backup(_: str = Depends(require_auth)):
                         background=BackgroundTask(os.unlink, tmp))
 
 
+@app.get("/api/users")
+def list_users(_: str = Depends(require_admin)):
+    """Lista quem pode entrar com Google: administradores (ADMIN_EMAILS, fixo
+    por variável de ambiente) e convidados (gerenciados aqui mesmo). Cada
+    convidado só enxerga os seus próprios dados — convidar alguém não dá
+    acesso aos dados de mais ninguém."""
+    with db() as conn:
+        invited = [dict(r) for r in conn.execute(
+            "SELECT email, invited_by, created_at FROM invited_emails ORDER BY created_at"
+        )]
+    seen = {r["email"] for r in invited}
+    admins = [{"email": e, "invited_by": None, "created_at": None} for e in sorted(ADMIN_EMAILS) if e not in seen]
+    out = admins + invited
+    return [{**r, "admin": r["email"] in ADMIN_EMAILS} for r in out]
+
+
+@app.post("/api/users", status_code=201)
+def invite_user(body: InviteIn, request: Request, who: str = Depends(require_admin)):
+    owner = current_owner(request, who)
+    inviter = owner[7:] if owner.startswith("google:") else owner
+    with db() as conn:
+        conn.execute(
+            "INSERT INTO invited_emails (email, invited_by, created_at) VALUES (?, ?, ?) "
+            "ON CONFLICT(email) DO NOTHING",
+            (body.email, inviter, fmt_ts(now_local())),
+        )
+    return {"ok": True}
+
+
+@app.delete("/api/users/{email}")
+def remove_user(email: str, _: str = Depends(require_admin)):
+    email = email.strip().lower()
+    if email in ADMIN_EMAILS:
+        raise HTTPException(400, "Este e-mail é administrador (ADMIN_EMAILS) — não pode ser removido por aqui.")
+    with db() as conn:
+        conn.execute("DELETE FROM invited_emails WHERE email = ?", (email,))
+    return {"ok": True}
+
+
 # ---------------------------------------------------------------------------
 # Configurações e feriados
 # ---------------------------------------------------------------------------
 @app.get("/api/settings")
-def read_settings(_: str = Depends(require_auth)):
+def read_settings(ident: tuple[str, str] = Depends(identity)):
+    _, owner = ident
     with db() as conn:
-        return {**get_settings(conn), "timezone": TZ_NAME}
+        return {**get_settings(conn, owner), "timezone": TZ_NAME}
 
 
 @app.put("/api/settings")
-def write_settings(body: SettingsIn, _: str = Depends(require_auth)):
+def write_settings(body: SettingsIn, ident: tuple[str, str] = Depends(identity)):
+    _, owner = ident
     data = body.model_dump(exclude_unset=True)
     if "tags" in data and data["tags"] is not None:
         data["tags"] = [t.strip()[:30] for t in data["tags"] if t.strip()][:20]
@@ -1268,16 +1704,18 @@ def write_settings(body: SettingsIn, _: str = Depends(require_auth)):
             if v is None:
                 continue
             conn.execute(
-                "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                (k, json.dumps(v)),
+                "INSERT INTO settings (owner, key, value) VALUES (?, ?, ?)"
+                " ON CONFLICT(owner, key) DO UPDATE SET value = excluded.value",
+                (owner, k, json.dumps(v)),
             )
-        return {**get_settings(conn), "timezone": TZ_NAME}
+        return {**get_settings(conn, owner), "timezone": TZ_NAME}
 
 
 @app.post("/api/settings/test-webhook")
-def test_webhook(_: str = Depends(require_auth)):
+def test_webhook(ident: tuple[str, str] = Depends(identity)):
+    _, owner = ident
     with db() as conn:
-        s = get_settings(conn)
+        s = get_settings(conn, owner)
     if not s.get("webhook_url"):
         raise HTTPException(422, "Configure a URL do webhook primeiro.")
     send_webhook(s["webhook_url"], s["webhook_format"], "Ponto", "Notificação de teste do Ponto ✔", "test")
