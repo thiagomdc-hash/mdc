@@ -49,8 +49,10 @@ só a caixa de planos tem fundo.
    fio: nome, um segmento por item e "N de M". No celular, uma categoria por linha.
 2. *Doze rodas*, 2 linhas de 6. Cada dia é uma marca no aro, com o número do lado de fora:
    comum = traço cinza; trabalho = traço preto; fim de semana = bolinha vazada; feriado = traço
-   vermelho; data = bloco largo na cor do tipo, contínuo quando dura vários dias; hoje = número em
+   vermelho; data = barra larga na cor do tipo, com um furinho se cair em fim de semana; hoje = número em
    círculo amarelo e contorno igual nos quatro lados. No centro, mês e quantidade de datas.
+   Cada marca fica no centro do seu dia, com passo igual na volta toda (360° ÷ dias do mês); marcas
+   vizinhas nunca se encostam, nem em datas de vários dias.
    Abaixo, a legenda, que também liga e desliga cada tipo.
 3. *Mês selecionado*: calendário, datas do mês e resumo (dias úteis, de fim de semana, úteis de
    trabalho e feriados). Clicar numa roda troca o mês e rola até ele se não estiver à vista.

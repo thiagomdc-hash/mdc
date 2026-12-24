@@ -46,7 +46,7 @@ h2{font-size:13px;letter-spacing:0}.big{font-weight:300;font-size:76px;line-heig
 .ms{display:grid;grid-template-columns:repeat(12,1fr);font-size:12px;color:var(--mut);margin-top:3px}.leg{display:flex;justify-content:space-between;gap:2px 16px;flex-wrap:wrap;font-size:12px;color:var(--mut);margin-top:6px}
 .tw{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:14px 8px}.v{display:block;width:100%;max-width:300px;margin:auto;overflow:visible;font-family:var(--f)}
 .v text{text-anchor:middle;dominant-baseline:central;fill:var(--ink);font-weight:500}.v .mt{font-size:27px;letter-spacing:-.02em}.v .n0{font-size:15px;font-weight:400;fill:var(--mut)}
-.v .d{cursor:pointer}.v .ht0{fill:transparent}.v .k{fill:var(--day);pointer-events:none}.v .w .k{fill:var(--wk)}.v .we .k{fill:#fff;stroke:#77776f;stroke-width:1.1}.v .h .k{fill:var(--hol);stroke:none}.v .f .k{fill:var(--c)!important;stroke:none}.v .f.we .k{stroke:#fff;stroke-width:1;stroke-opacity:.65}.v .d:not(.s):hover .ht0{fill:#0000000f}.v .d.hi .k{fill:#8a8a84!important}
+.v .d{cursor:pointer}.v .ht0{fill:transparent}.v .k{fill:var(--day);pointer-events:none}.v .w .k{fill:var(--wk)}.v .we .k{fill:#fff;stroke:#77776f;stroke-width:1.1}.v .h .k{fill:var(--hol);stroke:none}.v .f .k{fill:var(--c)!important;stroke:none}.v .f .k{fill-rule:evenodd}.v .d:not(.s):hover .ht0{fill:#0000000f}.v .d.hi .k{fill:#8a8a84!important}
 .v .tr{fill:none;stroke:var(--day);stroke-width:1}.v .dd{font-size:14px;font-weight:400;fill:var(--num);pointer-events:none}.v .dd.on{fill:var(--ink);font-weight:700}.v .dd.hj{fill:var(--aci);font-weight:700}.v .hc{fill:var(--ac);stroke:var(--ink);stroke-width:1.3;r:11.5px;pointer-events:none}.v .tb{fill:none;stroke:var(--ink);stroke-width:4.6;pointer-events:none;stroke-linejoin:round}.v .tb2{fill:none;stroke:var(--ac);stroke-width:2.4;pointer-events:none;stroke-linejoin:round}
 .sg{cursor:pointer;outline:none}.sg .cc{fill:transparent}.sg:hover .cc{fill:var(--soft)}.sg:focus-visible .cc{stroke:var(--ink);stroke-width:2}.sg.on .cc{fill:var(--go)}.sg.on text{fill:var(--goi)}
 .key{margin:12px 0 0;gap:0 4px}.key button,.wl{font-size:12px;color:var(--mut);min-height:44px;padding:0 8px;display:inline-flex;gap:7px;align-items:center;border-radius:0}.key button:first-child{padding-left:0}.key i{width:14px;height:7px;border-radius:0}.wl i{width:9px;height:9px;border-radius:50%;border:1.2px solid #77776f;background:#fff}.key .ln{width:2px;height:11px;background:var(--wk)}
@@ -159,12 +159,12 @@ const pt=(r,t)=>{const a=(t-.25)*2*Math.PI;return[r*Math.cos(a),r*Math.sin(a)].m
 const rod=(r,R,t,w)=>{const a=(t-.25)*2*Math.PI,c=Math.cos(a),q=Math.sin(a),P=(d,e)=>(d*c-e*q).toFixed(2)+' '+(d*q+e*c).toFixed(2);return`M${P(r,-w)}L${P(R,-w)}L${P(R,w)}L${P(r,w)}Z`};
 const dot=(t,R,r)=>{const[x,y]=pt(R,t).split(' ');return`M${+x-r} ${y}a${r} ${r} 0 1 0 ${2*r} 0a${r} ${r} 0 1 0 ${-2*r} 0Z`};
 const SH=[ // forma do dia: (início, fim, meio, tem data, trabalho, fim de semana, feriado)
-(a,b,t,f,w,e,h)=>f?ring(74,94,a-.0004,b+.0004):h?rod(74,94,t,2.6):e?dot(t,84,4.1):rod(w?76:79,w?92:89,t,w?1.5:1),
+(a,b,t,f,w,e,h)=>f?rod(74,94,t,4.6)+(e?dot(t,84,1.9):''):h?rod(74,94,t,2.6):e?dot(t,84,4.1):rod(w?76:79,w?92:89,t,w?1.5:1),
 (a,b,t,f,w,e,h)=>f?ring(74,93,a-.0004,b+.0004):h?rod(74,93,t,2.8):e?dot(t,83.5,4.4):rod(w?75:79,w?92:88,t,w?1.8:1.2),
 (a,b,t,f,w,e,h)=>f?ring(68,94,a-.0004,b+.0004):h?rod(68,94,t,3):e?rod(77,94,t,3.3):rod(w?72:82,94,t,w?2:1.3),
 (a,b,t,f,w,e,h)=>f?ring(72,94,a-.0004,b+.0004):h?rod(72,94,t,2.8):e?dot(t,83,4.4):rod(w?74:78,w?92:88,t,w?1.8:1.2),
 (a,b,t,f,w,e)=>e&&!f?ring(71,93,a+.0022,b-.0022):ring(70,94,a+.0011,b-.0011)];
-const TB=(a,b)=>ring([72,72,66,70,70][vz],95,a+.0012,b-.0012);
+const TB=(a,b)=>rod(71,97,(a+b)/2,7);
 const mini=(c,y,m)=>{const n=dim(y,m),l=inm(c.ev,y,m),on=fm===y+'-'+m;let g='',lb='',tb='';
 for(let i=0;i<n;i++){const s=iso(y,m,i+1),e=bg(s),h=H(s),a=i/n,b=(i+1)/n,t=(i+.5)/n,k=dy(s).match(/class="([^"]*)"/)[1],we=!(wd(s)%6),now=s===NOW,d=i+1,[x,z]=pt(106,t).split(' ');
 g+=`<g class="${k}" data-d="${s}" ${e?`style="${css(e.k)}"`:''}><path class="ht0" d="${ring(48,98,a,b)}"/><path class="k" d="${SH[0](a,b,t,!!e,k.includes(' w'),we,!!h)}"/><title>${br(s)}${h?', '+esc(h[0]):''}${at(s).map(x=>', '+esc(x.t)).join('')}</title></g>`;
