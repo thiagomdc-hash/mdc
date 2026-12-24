@@ -61,6 +61,10 @@ sobre os dias, na roda ou no calendário, abre "Incluir data" com o período pre
 **Larguras.** 6 rodas por linha acima de 1080 px, 4 até 1080, 3 até 860, 2 até 560. No celular
 aparecem os números 1, múltiplos de 5 até 30, começo e fim de cada data, e hoje.
 
+**Textos.** Ano em 36 px (30 no celular), nome do mês selecionado em 27, títulos de 13 a 15, texto de 13 a
+13,5 e apoio em 12, que é o mínimo. As rodas têm escala própria. Campos de formulário em 16 px no
+celular, para o iPhone não ampliar a tela.
+
 **Programação.** Datas do ano por mês, com a situação editável na linha.
 **Planos.** Categorias do ano com a mesma barra segmentada, itens e situação editável na linha.
 **Ajustes.** Primeiro mês do ano, início da semana, períodos de trabalho, tipos de data, feriados
