@@ -44,6 +44,8 @@ const I = {
   star: '<svg viewBox="0 0 24 24" fill="currentColor" width="10" height="10"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z"/></svg>',
 };
 const EV_LABEL = { start: "Início da jornada", pause: "Pausa", resume: "Retorno", stop: "Fim do expediente" };
+const APP_VERSION = "1.3.0";  // igual a APP_VERSION em main.py
+
 const ST_LABEL = { idle: "Não iniciado", working: "Trabalhando", paused: "Em pausa", closed: "Encerrado" };
 
 // ---------------------------------------------------------------- state
@@ -894,7 +896,14 @@ async function renderSettings() {
 
     <div class="section-head"><span class="section-title">Sessão</span><span class="link">Fuso: ${esc(st.timezone)}</span></div>
     <section class="card group"><div class="field"><div><div class="fl">Sair deste dispositivo</div><div class="hint" id="me"></div></div><button class="btn danger" id="logout">Sair</button></div></section>
+    <footer class="app-version num" id="app-version">Ponto v${APP_VERSION}</footer>
   `, "settings");
+  // versão do servidor: se for diferente, o celular ainda está com a cópia antiga do app
+  fetch("/api/health", { cache: "no-store" }).then((r) => r.json()).then((h) => {
+    const el = $("#app-version"); if (!el || !h.version) return;
+    el.textContent = h.version === APP_VERSION ? `Ponto v${APP_VERSION}` : `App v${APP_VERSION} · servidor v${h.version}`;
+    if (h.version !== APP_VERSION) el.insertAdjacentHTML("beforeend", `<div class="hint">Feche e abra o app para carregar a versão nova.</div>`);
+  }).catch(() => { const el = $("#app-version"); if (el) el.textContent = `Ponto v${APP_VERSION} · offline`; });
 
   const save = async (patch, msg = "Salvo") => {
     if (Object.values(patch).flat().some((v) => typeof v === "number" && Number.isNaN(v))) return toast("Use o formato HH:MM", true);

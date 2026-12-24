@@ -92,6 +92,9 @@ TRANSITIONS: dict[str, dict[str, str]] = {
     "paused": {"resume": "working", "stop": "closed"},
     "closed": {"resume": "working"},
 }
+# Versão do app. Ao mudar, atualize também APP_VERSION em static/app.js e o CACHE em static/sw.js.
+APP_VERSION = "1.3.0"
+
 WEEKDAYS_PT = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"]
 
 DEFAULT_SETTINGS: dict[str, Any] = {
@@ -953,7 +956,7 @@ async def lifespan(_: FastAPI):
     prune_task.cancel()
 
 
-app = FastAPI(title="Ponto", version="1.0.0", lifespan=lifespan, docs_url="/api/docs", redoc_url=None,
+app = FastAPI(title="Ponto", version=APP_VERSION, lifespan=lifespan, docs_url="/api/docs", redoc_url=None,
               openapi_url="/api/openapi.json")
 
 
@@ -1206,7 +1209,7 @@ def google_callback(request: Request, code: Optional[str] = None, state: Optiona
 
 @app.get("/api/health")
 def health():
-    return {"ok": True, "time": fmt_ts(now_local()), "tz": TZ_NAME}
+    return {"ok": True, "version": APP_VERSION, "time": fmt_ts(now_local()), "tz": TZ_NAME}
 
 
 # ---------------------------------------------------------------------------

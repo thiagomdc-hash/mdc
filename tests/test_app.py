@@ -537,3 +537,10 @@ def test_sync_immediate_tap_is_plain_web_event(client):
     at(client, 9, 0, 5)
     r = _sync(client, ("c-now00001", "play", "2026-12-14T09:00:00"))
     assert r["status"]["events"][0]["source"] == "web"
+
+
+def test_health_reports_version_matching_frontend(client):
+    import re, pathlib
+    v = client.get("/api/health").json()["version"]
+    js = (pathlib.Path(client.m.__file__).parent / "static" / "app.js").read_text()
+    assert re.search(r'const APP_VERSION = "([^"]+)"', js).group(1) == v
