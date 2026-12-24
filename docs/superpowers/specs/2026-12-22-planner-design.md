@@ -42,15 +42,16 @@ só a caixa de planos tem fundo.
 **Ano**, de cima para baixo:
 1. *Linha do ano*, na largura toda, no lugar do fio que separava o cabeçalho; aparece nas três abas.
    Em proporção real: fina e cinza no que passou, grossa e preta no que falta, com um risquinho na
-   virada de cada mês. O ponto de hoje, terracota claro `#f0bfa8`, tem 10 px e termina onde começa o trecho que falta.
+   virada de cada mês. O ponto de hoje, mostarda claro `#f0d58a`, tem 10 px e termina onde começa o trecho que falta.
    Acima dela, "N dias passaram" à esquerda e "Faltam N dias" com os dias úteis à direita.
    *Caixa de planos*, encostada na linha, fundo `#f1f0ea`. Faixa de título `#e3e1d8` com "Planos",
    "N de M feitos", legenda das situações em uso e "Ver tudo". Uma coluna por categoria, separadas por
    fio: nome, um segmento por item e "N de M". No celular, uma categoria por linha.
 2. *Doze rodas*, 2 linhas de 6. Cada dia é uma marca no aro, com o número do lado de fora:
    comum = traço cinza; trabalho = traço preto; fim de semana = bolinha vazada; feriado = traço
-   vermelho; data = barra larga na cor do tipo, com um furinho se cair em fim de semana; hoje = número em
-   círculo terracota claro `#f0bfa8` e contorno igual nos quatro lados. No centro, mês e quantidade de datas.
+   vermelho; data = barra larga na cor do tipo, com um furinho se cair em fim de semana; hoje = pino
+   em mostarda claro `#f0d58a`: haste e círculo do número numa forma só, com um único contorno preto, no
+   lugar da marca do dia (a cor da data de hoje aparece na régua). No centro, mês e quantidade de datas.
    Cada marca fica no centro do seu dia, com passo igual na volta toda (360° ÷ dias do mês); marcas
    vizinhas nunca se encostam, nem em datas de vários dias.
    Abaixo, a legenda, que também liga e desliga cada tipo.
@@ -71,7 +72,7 @@ só a caixa de planos tem fundo.
 
 Clicar num dia vazio abre "Incluir data"; num dia ocupado, lista o que há nele. Arrastar com o mouse
 sobre os dias, na roda ou na régua, abre "Incluir data" com o período preenchido.
-Durante a seleção, os dias ganham uma faixa terracota bem claro `#f9e2d7` com contorno preto, sob as marcas e os
+Durante a seleção, os dias ganham uma faixa mostarda bem claro `#f8edcb` com contorno preto, sob as marcas e os
 números, e o centro da roda mostra "N dias" e as datas. Se o período passa de um mês para outro, a
 faixa aparece em cada roda. A régua mostra a mesma seleção, que só some ao fechar a janela.
 
