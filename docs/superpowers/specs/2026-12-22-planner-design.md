@@ -62,6 +62,10 @@ só a caixa de planos tem fundo.
      data: com 5 dias ou mais no mês, barra na cor do tipo com nome e período; com menos, um bloco
      pequeno com o nome ao lado, que passa para a esquerda nos últimos 6 dias do mês;
    - totais: dias úteis, de fim de semana, úteis de trabalho e feriados, mais a lista de feriados.
+   *Transição:* degradê suave de `#f1f0ea` para branco, só decorativo. Abaixo da caixa de planos desce
+   130px (90 no celular), por trás do alto das rodas; acima do mês sobe 46px, no vão depois da legenda.
+   O nome do mês e "Faltam N dias" ficam sobre o cinza cheio. Nada recortado atrás de texto.
+
    Clicar na data abre a edição, onde ficam detalhe e situação. No celular a régua rola para o lado e
    abre no dia de hoje. Clicar numa roda troca o mês e rola até ele se não estiver à vista.
 
