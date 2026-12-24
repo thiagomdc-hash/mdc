@@ -80,7 +80,7 @@ faixa aparece em cada roda. A régua mostra a mesma seleção, que só some ao f
 
 **Mês ampliado.** Dois cliques em qualquer parte de uma roda (ou Enter no mês já selecionado) trocam as
 doze rodas pela roda daquele mês, no espaço de 2×2, com o cronograma nas quatro colunas restantes; a altura
-do quadro não muda. No celular, o cronograma fica abaixo da roda.
+do quadro só cresce se as datas do mês não couberem. No celular, o cronograma fica abaixo da roda.
 - *Cliques.* O clique simples continua igual (centro seleciona o mês, dia abre "Nova data"), mas sua ação
   espera 300 ms pelo segundo clique. Arrastar para marcar um período funciona nas duas rodas.
 - *Cabeçalho.* Ícone de voltar próprio, sem texto: miniatura da roda com 40 px, aro cinza, 12 riscos
@@ -92,6 +92,13 @@ do quadro não muda. No celular, o cronograma fica abaixo da roda.
   cor do tipo, dia ("23 a 28" se durar mais), nome, período, observação e situação. Feriado no mesmo dia de
   uma data de um dia entra na linha dela. Entre as datas, "N dias livres" e o intervalo, com fio pontilhado;
   livre = sem data nem feriado visível. Mês vazio = um único intervalo.
+- *Dias na horizontal.* No topo, os dias 1 ao último (10,5 px, cinza; negrito nos dias com data ou feriado; hoje
+  num círculo mostarda). Se a grade tiver menos de 460 px, só 1, 5, 10, 15, 20, 25, o último e hoje. Uma linha
+  vertical `#f1f0eb` entre os dias, atrás dos textos. Fim de semana com fundo `rgba(120,116,96,.045)`; feriado
+  com `rgba(168,74,57,.06)`, que vale também no fim de semana; facultativo não recebe fundo.
+- *Período na linha.* Sob cada data ou feriado, uma linha fina `#c4c3bb` com o período preenchido (12 px de
+  altura) na cor do tipo a 42%, 62% com o mouse, e uma bolinha mostarda em hoje. O preenchimento e os números
+  coincidem com a coluna do dia (1 px). Entre 641 e 1279 px as linhas ficam mais compactas.
 - *Hoje.* Bolinha mostarda e "Hoje, N" entre as linhas; antes dela o fio é fino e cinza, depois é grosso e
   preto. Data que atravessa hoje fica antes.
 - *Ligação.* Passar o mouse numa linha destaca os dias na roda, e vice-versa. Clicar na linha abre a edição;
