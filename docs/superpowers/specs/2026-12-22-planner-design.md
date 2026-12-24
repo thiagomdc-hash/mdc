@@ -138,6 +138,13 @@ aparecem os números 1, múltiplos de 5 até 30, começo e fim de cada data, e h
 13,5 e apoio em 12, que é o mínimo. As rodas têm escala própria. Campos de formulário em 16 px no
 celular, para o iPhone não ampliar a tela.
 
+**Janelas** (datas, itens, ajustes). Fundo branco com 30% de transparência (`rgba(255,255,255,.7)`) e
+desfoque de 18 px, contorno fino claro, página escurecida em 26%; 420 px de largura. Título 14 px, rótulos
+11, campos 13 e botões 12,5. Campos só com uma linha embaixo, preta e mais grossa no campo em foco; seta
+própria nas listas. "Excluir" em vermelho e "Cancelar" só como texto, "Salvar" em bloco preto. Em telas de
+toque, campos com 16 px (evita o zoom automático do iPhone) e 44 px de altura. Fundo opaco com
+`prefers-reduced-transparency`.
+
 **Programação.** Datas do ano por mês, com a situação editável na linha.
 **Planos.** Categorias do ano com a mesma barra segmentada, itens e situação editável na linha.
 **Ajustes.** Primeiro mês do ano, início da semana, períodos de trabalho, tipos de data, feriados

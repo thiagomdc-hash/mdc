@@ -227,6 +227,25 @@ dialog h2{line-height:20px;font-size:15px}dialog label{margin-top:14px;line-heig
 .gw .sq9{position:absolute;left:0;right:0;bottom:8px;height:12px}.sq9::before{content:"";position:absolute;left:0;right:0;top:5.5px;height:1px;background:#c4c3bb;z-index:1}.sq9 u{position:relative}.sq9 .td::after{content:"";position:absolute;z-index:3;left:50%;top:2px;width:8px;height:8px;margin-left:-4px;border-radius:50%;background:#edc662;box-shadow:0 0 0 1px #111}
 .bd{position:absolute;z-index:2;bottom:8px;height:12px;background:color-mix(in srgb,var(--c) 42%,#fff);left:calc(var(--gl) + (100% - var(--gl))*(var(--f) - 1)/var(--n));width:calc((100% - var(--gl))*(var(--t) - var(--f) + 1)/var(--n));transition:background .15s}.ci:hover .bd,.ci.hv .bd{background:color-mix(in srgb,var(--c) 62%,#fff)}
 @media(min-width:641px) and (max-width:1279px){.gw .f5 .ci{padding-top:1px;padding-bottom:14px;min-height:0}.gw .sq9,.bd{bottom:1px}.gw .ni>i{top:calc(50% - 7px)}.gw .f5 .ng{min-height:24px;padding-top:0;padding-bottom:0}}
+/* janelas: vidro branco com 30% de transparência */
+dialog{background:rgba(255,255,255,.7);-webkit-backdrop-filter:blur(18px) saturate(1.1);backdrop-filter:blur(18px) saturate(1.1);border:1px solid rgba(255,255,255,.65);box-shadow:0 24px 60px rgba(17,17,17,.16);padding:22px 24px 18px;width:min(420px,calc(100vw - 24px))}
+dialog::backdrop{background:rgba(17,17,17,.26)}
+dialog h2{font-size:14px;font-weight:600;line-height:18px;margin:0 0 4px}dialog h3{font-size:12.5px;font-weight:600}
+dialog label{font-size:11px;line-height:14px;font-weight:400;color:#4c4c47;margin-top:12px}
+dialog label>*{margin-top:0;color:#111}
+dialog input:not([type=checkbox]):not([type=color]),dialog select,dialog textarea{font-size:13px;min-height:36px;height:36px;padding:0;background-color:transparent;border:0;border-bottom:1px solid rgba(17,17,17,.24);border-radius:0;transition:border-color .15s}
+dialog textarea{height:auto}
+dialog input:not([type=checkbox]):not([type=color]):hover,dialog select:hover,dialog textarea:hover{border-bottom-color:rgba(17,17,17,.55)}
+dialog input:not([type=checkbox]):not([type=color]):focus,dialog select:focus,dialog textarea:focus{outline:none;border-bottom-color:#111;box-shadow:0 1px 0 #111}
+dialog select{-webkit-appearance:none;appearance:none;padding-right:18px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' fill='none' stroke='%23111' stroke-width='1.2'%3E%3Cpath d='M1 .8l4 4 4-4'/%3E%3C/svg%3E") no-repeat right 2px center}
+dialog select option{background:#fff}
+dialog ::-webkit-calendar-picker-indicator{opacity:.55;width:13px;height:13px;margin-right:0;cursor:pointer}
+dialog .two2{column-gap:24px}
+dialog .btn{font-size:12.5px;font-weight:500;min-height:36px;padding:0 12px;background:none}dialog .btn:hover{text-decoration:underline;text-underline-offset:4px}
+dialog .btn.go{background:#111;color:#fff;padding:0 18px}dialog .btn.go:hover{background:#4a4a46;text-decoration:none}
+dialog .btn[data-a=del]{color:#a3392a}dialog .btn:not(.go):first-child{padding-left:0}dialog .btn:not(.go):last-child{padding-right:0}dialog form>.row:last-child{margin-top:20px!important}dialog .err{font-size:11.5px}
+@media(pointer:coarse){dialog input:not([type=checkbox]):not([type=color]),dialog select,dialog textarea{font-size:16px;min-height:44px;height:44px}dialog .btn{min-height:44px}}
+@media(prefers-reduced-transparency:reduce){dialog{background:#fff}}
 </style></head><body><nav id="sw5" aria-label="Escolha o visual"></nav><div class="wrap">
 <div class="fld"><header class="row"><button class="btn sq" data-a="yr" data-v="-1" aria-label="Ano anterior">‹</button><h1 id="yl"></h1><button class="btn sq" data-a="yr" data-v="1" aria-label="Próximo ano">›</button><p id="ny"></p><span class="grow"></span>
 <nav class="tabs" id="tabs" role="tablist" aria-label="Telas"></nav><span class="grow"></span><button class="lk" data-a="cfg" style="padding:0 10px">Ajustes</button><button class="btn go" id="add"></button></header>
