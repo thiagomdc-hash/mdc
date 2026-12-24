@@ -54,14 +54,22 @@ só a caixa de planos tem fundo.
    Cada marca fica no centro do seu dia, com passo igual na volta toda (360° ÷ dias do mês); marcas
    vizinhas nunca se encostam, nem em datas de vários dias.
    Abaixo, a legenda, que também liga e desliga cada tipo.
-3. *Mês selecionado*: calendário, datas do mês e resumo (dias úteis, de fim de semana, úteis de
-   trabalho e feriados). Clicar numa roda troca o mês e rola até ele se não estiver à vista.
+3. *Mês selecionado, em régua.* Setas de mês e nome; à direita "Faltam N dias" e úteis, "Começa em N dias"
+   ou "Mês encerrado". Abaixo, a linha do mês, igual à do ano, com um risquinho por dia, e a caixa presa
+   a ela, em três faixas:
+   - título "Dias e datas", quantidade de datas e "+ Data";
+   - um dia por coluna, com inicial da semana, número e a mesma marca das rodas. Embaixo, uma linha por
+     data: com 5 dias ou mais no mês, barra na cor do tipo com nome e período; com menos, um bloco
+     pequeno com o nome ao lado, que passa para a esquerda nos últimos 6 dias do mês;
+   - totais: dias úteis, de fim de semana, úteis de trabalho e feriados, mais a lista de feriados.
+   Clicar na data abre a edição, onde ficam detalhe e situação. No celular a régua rola para o lado e
+   abre no dia de hoje. Clicar numa roda troca o mês e rola até ele se não estiver à vista.
 
 Clicar num dia vazio abre "Incluir data"; num dia ocupado, lista o que há nele. Arrastar com o mouse
-sobre os dias, na roda ou no calendário, abre "Incluir data" com o período preenchido.
+sobre os dias, na roda ou na régua, abre "Incluir data" com o período preenchido.
 Durante a seleção, os dias ganham uma faixa amarelo-claro `#ffef99` com contorno preto, sob as marcas e os
 números, e o centro da roda mostra "N dias" e as datas. Se o período passa de um mês para outro, a
-faixa aparece em cada roda. O calendário do mês mostra a mesma seleção, que só some ao fechar a janela.
+faixa aparece em cada roda. A régua mostra a mesma seleção, que só some ao fechar a janela.
 
 **Larguras.** Parâmetro fixo: **a página nunca fica mais estreita que 1024 px, sempre com 6 rodas por
 linha**. Janela menor que isso rola para o lado, sem reorganizar nada. A exceção é o celular (até
