@@ -76,6 +76,18 @@ Durante a seleção, os dias ganham uma faixa mostarda bem claro `#f8edcb` com c
 números, e o centro da roda mostra "N dias" e as datas. Se o período passa de um mês para outro, a
 faixa aparece em cada roda. A régua mostra a mesma seleção, que só some ao fechar a janela.
 
+**Alinhamentos.** Tolerância de 1 px:
+- margens da página: seta do ano, textos, linhas e caixas começam e terminam no mesmo ponto; dentro das
+  caixas, recuo único de 18 px (14 no celular);
+- abas sempre no centro da página, sem mudar de lugar entre telas;
+- faixas "Planos" e "Dias e datas" com a mesma altura (51 px) e letra (15 px);
+- totais do mês em 5 colunas, com as divisórias na mesma posição das de planos (com 5 categorias);
+- régua: letras, números e marcas em três linhas fixas, centradas na coluna; círculo de hoje com pelo
+  menos 4 px livres acima e abaixo; barra de cada data começa e termina nas marcas dos seus dias, e
+  mostra o período só com 8 dias ou mais (nas menores, na dica);
+- Programação e Planos: título e situação na mesma linha de base, situação encostada na margem direita;
+- linhas do ano e do mês com a mesma espessura, em posição de pixel inteiro.
+
 **Larguras.** Parâmetro fixo: **a página nunca fica mais estreita que 1024 px, sempre com 6 rodas por
 linha**. Janela menor que isso rola para o lado, sem reorganizar nada. A exceção é o celular (até
 640 px), com layout próprio: 2 rodas por linha e uma categoria de planos por linha. De 1024 a 1120 px
