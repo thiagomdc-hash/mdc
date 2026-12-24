@@ -39,10 +39,10 @@ Três abas, **Ano**, **Programação** e **Planos**, mais **Ajustes**. O botão 
 Planos, "+ Categoria". As áreas são separadas por fios pretos, sem cartões nem sombras.
 
 **Ano**, de cima para baixo:
-1. *Contagem e planos*, lado a lado. Contagem: dias que faltam no ano, dias úteis e uma
-   barra dividida nos 12 meses: preto = o que passou, branco = o que falta, com um marcador amarelo
-   pequeno acima dela em hoje. Embaixo, porcentagem e dias de cada parte; as duas somam 100%, e
-   nenhuma mostra 0% enquanto tiver dias. Planos: uma coluna por categoria, um segmento
+1. *Contagem e planos*, lado a lado. Contagem: dias que faltam no ano, dias úteis e
+   uma linha em proporção real: fina e cinza no que passou, grossa e preta no que falta. O ponto
+   amarelo de hoje tem 10 px e termina onde começa o trecho que falta, sem cobri-lo. Embaixo,
+   "N dias passaram" e "Faltam N dias". Planos: uma coluna por categoria, um segmento
    por item (cheio = feito) e "N de M".
 2. *Doze rodas*, 2 linhas de 6. Cada dia é uma marca no aro, com o número do lado de fora:
    comum = traço cinza; trabalho = traço preto; fim de semana = bolinha vazada; feriado = traço
