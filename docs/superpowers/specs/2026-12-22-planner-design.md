@@ -36,15 +36,17 @@ e framework com build e PostgreSQL (mais memória e manutenção sem ganho neste
 
 ## Telas
 Três abas, **Ano**, **Programação** e **Planos**, mais **Ajustes**. O botão principal é "+ Data" e, em
-Planos, "+ Categoria". As áreas são separadas por fios pretos, sem cartões nem sombras.
+Planos, "+ Categoria". As áreas são separadas por fios, sem sombras;
+só a caixa de planos tem fundo.
 
 **Ano**, de cima para baixo:
-1. *Contagem e planos*, lado a lado. Contagem: dias que faltam no ano, dias úteis e
-   uma linha em proporção real: fina e cinza no que passou, grossa e preta no que falta, com um
-   risquinho na virada de cada mês. O ponto
-   amarelo de hoje tem 10 px e termina onde começa o trecho que falta, sem cobri-lo. Embaixo,
-   "N dias passaram" e "Faltam N dias". Planos: uma coluna por categoria, um segmento
-   por item (cheio = feito) e "N de M".
+1. *Linha do ano*, na largura toda, no lugar do fio que separava o cabeçalho; aparece nas três abas.
+   Em proporção real: fina e cinza no que passou, grossa e preta no que falta, com um risquinho na
+   virada de cada mês. O ponto amarelo de hoje tem 10 px e termina onde começa o trecho que falta.
+   Acima dela, "N dias passaram" à esquerda e "Faltam N dias" com os dias úteis à direita.
+   *Caixa de planos*, encostada na linha, fundo `#f1f0ea`. Faixa de título `#e3e1d8` com "Planos",
+   "N de M feitos", legenda das situações em uso e "Ver tudo". Uma coluna por categoria, separadas por
+   fio: nome, um segmento por item e "N de M". Abaixo de 1080 px, uma categoria por linha.
 2. *Doze rodas*, 2 linhas de 6. Cada dia é uma marca no aro, com o número do lado de fora:
    comum = traço cinza; trabalho = traço preto; fim de semana = bolinha vazada; feriado = traço
    vermelho; data = bloco largo na cor do tipo, contínuo quando dura vários dias; hoje = número em
@@ -60,7 +62,7 @@ sobre os dias, na roda ou no calendário, abre "Incluir data" com o período pre
 aparecem os números 1, múltiplos de 5 até 30, começo e fim de cada data, e hoje.
 
 **Programação.** Datas do ano por mês, com a situação editável na linha.
-**Planos.** Categorias do ano com itens e situação editável na linha.
+**Planos.** Categorias do ano com a mesma barra segmentada, itens e situação editável na linha.
 **Ajustes.** Primeiro mês do ano, início da semana, períodos de trabalho, tipos de data, feriados
 locais, exportar e importar meus dados, sair; para administradores, backup do banco.
 
@@ -70,6 +72,9 @@ locais, exportar e importar meus dados, sair; para administradores, backup do ba
 - Se duas datas caem no mesmo dia, a roda mostra a cor da mais curta; a lista do dia mostra todas.
 - Situação da data: A definir, Certo, Não rolou, Em dúvida. Do plano: A fazer, Andamento, Parcial,
   Parado, Feito. "N de M" conta só Feito.
+- Cor do segmento por situação, nesta ordem: Feito `#2b8a5f`, Andamento `#2f66c4`, Parcial `#e0a100`,
+  Parado `#c8402c`, A fazer vazado. A cor nunca é o único sinal: há legenda, dica com o nome do item e
+  descrição para leitor de tela.
 - Tipos iniciais e cores: Feriado `#d23c28`, Férias `#111111`, Passeio `#2f66c4`, Prazo `#e0a100`,
   Visita `#27856f`, Facultativo `#a9825c`. O dono pode criar, renomear, recolorir e excluir; excluir
   deixa as datas "Sem tipo", em cinza. Feriado e Facultativo não são excluídos, porque controlam a
