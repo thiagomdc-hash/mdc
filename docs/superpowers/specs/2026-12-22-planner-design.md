@@ -78,6 +78,23 @@ Durante a seleção, os dias ganham uma faixa mostarda claro `#f7e6b5` com conto
 números, e o centro da roda mostra "N dias" e as datas. Se o período passa de um mês para outro, a
 faixa aparece em cada roda. A régua mostra a mesma seleção, que só some ao fechar a janela.
 
+**Mês ampliado.** Dois cliques em qualquer parte de uma roda (ou Enter no mês já selecionado) trocam as
+doze rodas pela roda daquele mês, no espaço de 2×2, com o cronograma nas quatro colunas restantes; a altura
+do quadro não muda. No celular, o cronograma fica abaixo da roda.
+- *Cliques.* O clique simples continua igual (centro seleciona o mês, dia abre "Nova data"), mas sua ação
+  espera 300 ms pelo segundo clique. Arrastar para marcar um período funciona nas duas rodas.
+- *Cabeçalho.* "Voltar ao ano", "Cronograma de {mês}", setas de mês e "+ Data". Também voltam: Esc, se não
+  houver diálogo aberto, e dois cliques na roda grande.
+- *Cronograma.* Fio vertical só com o que há no mês, em ordem de início: datas e feriados, com quadradinho na
+  cor do tipo, dia ("23 a 28" se durar mais), nome, período, observação e situação. Feriado no mesmo dia de
+  uma data de um dia entra na linha dela. Entre as datas, "N dias livres" e o intervalo, com fio pontilhado;
+  livre = sem data nem feriado visível. Mês vazio = um único intervalo.
+- *Hoje.* Bolinha mostarda e "Hoje, N" entre as linhas; antes dela o fio é fino e cinza, depois é grosso e
+  preto. Data que atravessa hoje fica antes.
+- *Ligação.* Passar o mouse numa linha destaca os dias na roda, e vice-versa. Clicar na linha abre a edição;
+  num feriado, "Nova data" naquele dia.
+- *Movimento.* A roda cresce da posição original em 340 ms; sem animação com `prefers-reduced-motion`.
+
 **Meses passados.** A roda de um mês cujo último dia já passou fica mais clara: marcas e aro com 42% de
 opacidade, números `#8f8f89`, números marcados e nome do mês `#74746e`. O mês atual e os próximos ficam na
 cor cheia. Com o mouse ou o foco do teclado, o mês passado volta à cor
