@@ -44,7 +44,7 @@ const I = {
   star: '<svg viewBox="0 0 24 24" fill="currentColor" width="10" height="10"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z"/></svg>',
 };
 const EV_LABEL = { start: "Início da jornada", pause: "Pausa", resume: "Retorno", stop: "Fim do expediente" };
-const APP_VERSION = "1.3.0";  // igual a APP_VERSION em main.py
+const APP_VERSION = "1.3.1";  // igual a APP_VERSION em main.py
 
 const ST_LABEL = { idle: "Não iniciado", working: "Trabalhando", paused: "Em pausa", closed: "Encerrado" };
 

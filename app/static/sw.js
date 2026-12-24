@@ -1,12 +1,12 @@
 /* Ponto — service worker: app shell offline, API sempre pela rede,
    e envio em segundo plano das marcações feitas sem internet. */
 importScripts("/outbox.js");
-const CACHE = "ponto-1.3.0";  // acompanha APP_VERSION
+const CACHE = "ponto-1.3.1";  // acompanha APP_VERSION
 const SHELL = ["/", "/index.html", "/styles.css", "/app.js", "/outbox.js", "/manifest.webmanifest",
   "/icons/icon.svg", "/icons/icon-192.png", "/icons/icon-512.png"];
 
 self.addEventListener("install", (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: "reload" })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener("activate", (e) => {
@@ -22,7 +22,7 @@ self.addEventListener("fetch", (e) => {
   e.respondWith(caches.open(CACHE).then(async (cache) => {
     const key = url.pathname === "/" || e.request.mode === "navigate" ? "/index.html" : e.request;
     const cached = await cache.match(key);
-    const network = fetch(e.request).then((res) => {
+    const network = fetch(e.request, { cache: "no-cache" }).then((res) => {
       if (res.ok) cache.put(key, res.clone());
       return res;
     }).catch(() => cached);

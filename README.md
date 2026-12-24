@@ -198,7 +198,7 @@ Se o servidor já tem Docker e Portainer:
 4. **Deploy the stack.** O primeiro deploy constrói a imagem no próprio servidor (1–3 min).
    Depois, abra `https://SEU_DOMINIO`.
 
-Para atualizar: abra a stack → **Pull and redeploy**, com *Re-pull image and redeploy* marcado.
+Para atualizar: abra a stack → **Pull and redeploy**, com *Re-pull image and redeploy* **desmarcado** (a imagem é montada no próprio servidor; marcado, dá erro).
 O backup fica em **Ajustes → Exportação e backup** dentro do app.
 
 ### 3.1 Preparar a VM (Ubuntu 22.04/24.04)

@@ -544,3 +544,8 @@ def test_health_reports_version_matching_frontend(client):
     v = client.get("/api/health").json()["version"]
     js = (pathlib.Path(client.m.__file__).parent / "static" / "app.js").read_text()
     assert re.search(r'const APP_VERSION = "([^"]+)"', js).group(1) == v
+
+
+def test_static_files_are_revalidated(client):
+    for path in ("/", "/app.js", "/styles.css", "/outbox.js", "/sw.js"):
+        assert client.get(path).headers["cache-control"] == "no-cache", path
