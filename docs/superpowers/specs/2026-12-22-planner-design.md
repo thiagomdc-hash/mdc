@@ -112,11 +112,11 @@ locais, exportar e importar meus dados, sair; para administradores, backup do ba
 - Se duas datas caem no mesmo dia, a roda mostra a cor da mais curta; a lista do dia mostra todas.
 - Situação da data: A definir, Certo, Não rolou, Em dúvida. Do plano: A fazer, Andamento, Parcial,
   Parado, Feito. "N de M" conta só Feito.
-- Cor do segmento por situação, nesta ordem: Feito `#2b8a5f`, Andamento `#2f66c4`, Parcial `#e0a100`,
-  Parado `#c8402c`, A fazer vazado. A cor nunca é o único sinal: há legenda, dica com o nome do item e
+- Cor do segmento por situação, nesta ordem: Feito `#567d68`, Andamento `#4b678c`, Parcial `#a57d2f`,
+  Parado `#a3523f`, A fazer vazado. A cor nunca é o único sinal: há legenda, dica com o nome do item e
   descrição para leitor de tela.
-- Tipos iniciais e cores: Feriado `#d23c28`, Férias `#111111`, Passeio `#2f66c4`, Prazo `#e0a100`,
-  Visita `#27856f`, Facultativo `#a9825c`. O dono pode criar, renomear, recolorir e excluir; excluir
+- Tipos iniciais e cores: Feriado `#a84a39`, Férias `#111111`, Passeio `#4b678c`, Prazo `#a57d2f`,
+  Visita `#43766c`, Facultativo `#847060`. O dono pode criar, renomear, recolorir e excluir; excluir
   deixa as datas "Sem tipo", em cinza. Feriado e Facultativo não são excluídos, porque controlam a
   exibição dos feriados automáticos.
 - Feriados nacionais calculados. Carnaval (segunda e terça), Quarta-feira de Cinzas e Corpus Christi
