@@ -40,7 +40,8 @@ Planos, "+ Categoria". As áreas são separadas por fios pretos, sem cartões ne
 
 **Ano**, de cima para baixo:
 1. *Contagem e planos*, lado a lado. Contagem: dias que faltam no ano, dias úteis e
-   uma linha em proporção real: fina e cinza no que passou, grossa e preta no que falta. O ponto
+   uma linha em proporção real: fina e cinza no que passou, grossa e preta no que falta, com um
+   risquinho na virada de cada mês. O ponto
    amarelo de hoje tem 10 px e termina onde começa o trecho que falta, sem cobri-lo. Embaixo,
    "N dias passaram" e "Faltam N dias". Planos: uma coluna por categoria, um segmento
    por item (cheio = feito) e "N de M".
