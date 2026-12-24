@@ -36,12 +36,16 @@ const OUTBOX = (() => {
       flushing = (async () => {
         const items = await this.all();
         if (!items.length) return null;
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 15000);  // conexão pendurada não trava a fila
         const res = await fetch("/api/sync", {
+          signal: ctrl.signal,
           method: "POST",
           credentials: "same-origin",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ events: items.map(({ client_id, action, ts, note }) => ({ client_id, action, ts, note: note || null })) }),
         });
+        clearTimeout(timer);
         if (!res.ok) { const err = new Error(`sync ${res.status}`); err.status = res.status; throw err; }
         const data = await res.json();
         await this.remove(data.results.map((r) => r.client_id));  // aplicadas, repetidas ou em conflito

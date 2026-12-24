@@ -63,16 +63,23 @@ async function api(path, opts = {}) {
   const init = { credentials: "same-origin", headers: {}, ...opts };
   const isGet = !opts.method || opts.method === "GET";
   if (opts.body && typeof opts.body !== "string") { init.body = JSON.stringify(opts.body); init.headers["Content-Type"] = "application/json"; }
+  // Sinal fraco costuma "pendurar" a conexão em vez de falhar: sem limite de tempo o app
+  // ficaria esperando para sempre. Estourado o prazo, vale como sem internet.
+  const cachedCopy = isGet && localStorage.getItem(CACHE_KEY(path));
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), cachedCopy ? 5000 : 12000);
+  init.signal = ctrl.signal;
   let r;
   try {
     r = await fetch(path, init);
   } catch {
+    clearTimeout(timer);
     // sem internet: leituras usam a última cópia guardada; alterações não são possíveis
     setOffline(true);
-    const cached = isGet && localStorage.getItem(CACHE_KEY(path));
-    if (cached) return JSON.parse(cached);
+    if (cachedCopy) return JSON.parse(cachedCopy);
     throw new ApiError(0, isGet ? "Sem conexão e sem dados guardados neste aparelho." : "Sem conexão: essa alteração precisa de internet.");
   }
+  clearTimeout(timer);
   setOffline(false);
   if (r.status === 401 && path !== "/api/login") { renderLogin(); throw new ApiError(401, "Não autenticado"); }
   const data = r.headers.get("content-type")?.includes("json") ? await r.json() : null;
@@ -953,7 +960,12 @@ async function route() {
   const h = location.hash.replace(/^#/, "") || "/";
   await loadPending();
   try {
+    // com cópia guardada, abre na hora com ela e atualiza em segundo plano
+    const cs = localStorage.getItem(CACHE_KEY("/api/settings"));
+    if (!S.settings && cs) { S.settings = JSON.parse(cs); api("/api/settings").then((v) => (S.settings = v)).catch(() => {}); }
     if (!S.settings) S.settings = await api("/api/settings");
+    const ch = localStorage.getItem(CACHE_KEY("/api/holidays"));
+    if (ch && !S.holidays.length) S.holidays = JSON.parse(ch);
     api("/api/holidays").then((h) => (S.holidays = h)).catch(() => {});
   } catch (e) {
     if (e.status === 0) return renderOfflineFirstRun();
@@ -963,9 +975,17 @@ async function route() {
   if (h === "/reports") return renderReports();
   if (h === "/settings") return renderSettings();
   try {
-    if (S.pending.length) await syncNow();
-    try { await loadToday(); } catch (e) { if (e.status !== 0) throw e; }  // offline sem cópia: dia vazio local
-    renderHome();
+    const cd = localStorage.getItem(CACHE_KEY("/api/status?full=1"));
+    if (cd) {
+      // abre na hora com a última cópia + a fila do aparelho; o servidor atualiza depois
+      if (!S.day) S.day = JSON.parse(cd);
+      renderHome();
+      refreshHome(true);
+    } else {
+      try { await loadToday(); } catch (e) { if (e.status !== 0) throw e; }  // offline sem cópia: dia vazio local
+      renderHome();
+      if (S.pending.length) syncNow();
+    }
     loadConflicts();
     if (S.pendingAction) {
       const a = S.pendingAction; S.pendingAction = null; sessionStorage.removeItem("ponto-action");

@@ -648,10 +648,12 @@ def sync_event(conn: sqlite3.Connection, owner: str, client_id: str, action: str
         validate_sequence(merged)
     except HTTPException:
         return conflict(f"{label}: não se encaixa nas marcações já registradas nesse dia.")
+    # toque enviado na hora = marcação web comum; chegou atrasado = feito sem internet
+    source = "offline" if (now - ts).total_seconds() > 60 else "web"
     conn.execute(
         "INSERT INTO time_events (session_id, event_type, ts, source, note, created_at, client_id)"
-        " VALUES (?, ?, ?, 'offline', ?, ?, ?)",
-        (session["id"], ev_type, fmt_ts(ts), note, fmt_ts(now), client_id),
+        " VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (session["id"], ev_type, fmt_ts(ts), source, note, fmt_ts(now), client_id),
     )
     refresh_status(conn, session["id"])
     return {"client_id": client_id, "status": "applied", "event_type": ev_type, "ts": fmt_ts(ts)}

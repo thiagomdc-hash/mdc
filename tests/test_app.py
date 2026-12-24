@@ -531,3 +531,9 @@ def test_sync_is_scoped_per_user(client):
     eu.post("/api/sync", json={"events": [{"client_id": "g-0000002", "action": "play", "ts": "2026-12-14T09:00:00"}]})
     assert len(eu.get("/api/conflicts").json()) == 1
     assert client.get("/api/conflicts").json() == []
+
+
+def test_sync_immediate_tap_is_plain_web_event(client):
+    at(client, 9, 0, 5)
+    r = _sync(client, ("c-now00001", "play", "2026-12-14T09:00:00"))
+    assert r["status"]["events"][0]["source"] == "web"
