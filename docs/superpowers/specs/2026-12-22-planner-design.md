@@ -78,6 +78,11 @@ Durante a seleção, os dias ganham uma faixa mostarda claro `#f7e6b5` com conto
 números, e o centro da roda mostra "N dias" e as datas. Se o período passa de um mês para outro, a
 faixa aparece em cada roda. A régua mostra a mesma seleção, que só some ao fechar a janela.
 
+**Meses passados.** A roda de um mês cujo último dia já passou fica mais clara: marcas e aro com 42% de
+opacidade, números `#8f8f89`, números marcados e nome do mês `#74746e`. O mês atual e os próximos ficam na
+cor cheia. Com o mouse ou o foco do teclado, o mês passado volta à cor
+cheia; selecionado, ganha o centro preto como os outros. Num ano passado, os doze ficam claros; num ano futuro, nenhum.
+
 **Fundo.** Na tela Ano, as cores vão de borda a borda da janela, em qualquer largura: faixas de título,
 caixa de planos, degradê e área do mês, que segue em cinza até o fim da página. O conteúdo continua na
 largura da página (até 1480 px, centrado). O fundo não cria rolagem lateral.
