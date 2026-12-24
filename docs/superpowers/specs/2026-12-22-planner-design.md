@@ -83,7 +83,9 @@ doze rodas pela roda daquele mês, no espaço de 2×2, com o cronograma nas quat
 do quadro não muda. No celular, o cronograma fica abaixo da roda.
 - *Cliques.* O clique simples continua igual (centro seleciona o mês, dia abre "Nova data"), mas sua ação
   espera 300 ms pelo segundo clique. Arrastar para marcar um período funciona nas duas rodas.
-- *Cabeçalho.* "Voltar ao ano", "Cronograma de {mês}", setas de mês e "+ Data". Também voltam: Esc, se não
+- *Cabeçalho.* Ícone de seta para voltar, sem moldura nem texto, com dica e rótulo acessível "Voltar ao ano" e
+  área de toque de 44 px; "Cronograma de {mês}" (só o mês no celular), setas de mês e "+ Data". O foco vai
+  para o ícone só quando o mês é aberto pelo teclado. Também voltam: Esc, se não
   houver diálogo aberto, e dois cliques na roda grande.
 - *Cronograma.* Fio vertical só com o que há no mês, em ordem de início: datas e feriados, com quadradinho na
   cor do tipo, dia ("23 a 28" se durar mais), nome, período, observação e situação. Feriado no mesmo dia de
