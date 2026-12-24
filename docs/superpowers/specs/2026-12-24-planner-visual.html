@@ -193,6 +193,13 @@ h2{font-size:13px;letter-spacing:0}.big{font-weight:300;font-size:76px;line-heig
 .mt0 h2,.mx .mt0 h2{line-height:44px!important}.mt0 .ar0{height:44px}
 .ff .fr{column-gap:8px}.ff .fr b{letter-spacing:-.01em}
 dialog h2{line-height:20px;font-size:15px}dialog label{margin-top:14px;line-height:18px}dialog label>*{display:block;margin-top:4px}.two2{gap:0 10px}#f>.row:last-child{margin-top:12px!important}#f p .lk{min-height:0;padding:0}
+/* cores de borda a borda; conteúdo na largura da página */
+:root{--pad:0px}
+.bx,.bx>.bh,.mx .bh{box-shadow:0 0 0 100vmax var(--bl);clip-path:inset(0 -100vmax)}.bx{--bl:#f1f0ea}.bx>.bh,.mx .bh{--bl:#e3e1d8}
+.bm{box-shadow:0 0 0 100vmax #f1f0ea;clip-path:inset(0 -100vmax -100vmax)}
+@media(min-width:641px){.bg,.sc{column-gap:36px}.ft{column-gap:36px}.bg>.bc,.sc>div,.ff{padding-inline:0!important;border-left:0!important;position:relative}
+.bc+.bc::before,.sc>div+div::before,.ff::before{content:"";position:absolute;left:-18px;top:0;bottom:0;width:1px;background:var(--sp)}}
+@media(max-width:640px){:root{--pad:0px}.bx .bc{padding-inline:0!important}.sc div:nth-child(even){padding-left:16px}}
 </style></head><body><nav id="sw5" aria-label="Escolha o visual"></nav><div class="wrap">
 <div class="fld"><header class="row"><button class="btn sq" data-a="yr" data-v="-1" aria-label="Ano anterior">‹</button><h1 id="yl"></h1><button class="btn sq" data-a="yr" data-v="1" aria-label="Próximo ano">›</button><p id="ny"></p><span class="grow"></span>
 <nav class="tabs" id="tabs" role="tablist" aria-label="Telas"></nav><span class="grow"></span><button class="lk" data-a="cfg" style="padding:0 10px">Ajustes</button><button class="btn go" id="add"></button></header>
@@ -291,7 +298,7 @@ const YR=[view,view,view,view,view];
 let scY='',scS={};
 let mvd=0;function draw(){$('#hd').innerHTML='';const ks=['.tk','.cw'],kk=vz+'-'+Y+'-'+tab;if(scY===kk)ks.forEach(k=>{const e=$(k);scS[k]=e&&[e.scrollLeft,e.scrollTop]});else scS={};draw0();topo();rol();tr();ks.forEach(k=>{const e=$(k);if(!e)return;if(scS[k]){[e.scrollLeft,e.scrollTop]=scS[k];return}const n=e.querySelector('.nw,.here,button:not(.past)');if(n&&k==='.tk')e.scrollLeft=n.offsetLeft-e.offsetLeft-e.clientWidth/2+95;if(e.querySelector('.here')&&k==='.cw')e.scrollTop=e.querySelector('.here').offsetTop-e.offsetTop-e.clientHeight/2});scY=kk}
 // transição entre as caixas e a área das rodas: só na borda, nunca atrás de texto
-function tr(){$('.px')?.remove();{const mp=$('.mp');if(mp){mp.style.removeProperty('margin-top');const y=mp.getBoundingClientRect().top+scrollY,b=parseFloat(getComputedStyle(mp).marginTop);mp.style.setProperty('margin-top',b+Math.ceil(y)-y+'px','important')}}const v=$('#v'),t=$('.bx'),m=$('.tm');if(tab||!t||!m)return;const R=v.getBoundingClientRect(),y0=t.getBoundingClientRect().bottom,Z=m.getBoundingClientRect().top-y0,H=m.getBoundingClientRect().bottom-y0+8,W=R.width,c=document.createElement('canvas'),k=Math.max(2,devicePixelRatio||1);c.className='px';c.setAttribute('aria-hidden','true');c.width=Math.round(W*k);c.height=Math.round(H*k);c.style.cssText=`top:${y0-R.top}px;width:${W}px;height:${H}px`;v.prepend(c);
+function tr(){$('.px')?.remove();{const mp=$('.mp');if(mp){mp.style.removeProperty('margin-top');const y=mp.getBoundingClientRect().top+scrollY,b=parseFloat(getComputedStyle(mp).marginTop);mp.style.setProperty('margin-top',b+Math.ceil(y)-y+'px','important')}}const v=$('#v'),t=$('.bx'),m=$('.tm');if(tab||!t||!m)return;const R=v.getBoundingClientRect(),y0=t.getBoundingClientRect().bottom,Z=m.getBoundingClientRect().top-y0,H=m.getBoundingClientRect().bottom-y0+8,W=Math.max(document.documentElement.clientWidth,$('.wrap').offsetWidth),c=document.createElement('canvas'),k=Math.max(2,devicePixelRatio||1);c.className='px';c.setAttribute('aria-hidden','true');c.width=Math.round(W*k);c.height=Math.round(H*k);c.style.cssText=`left:${-R.left-scrollX}px;top:${y0-R.top}px;width:${W}px;height:${H}px`;v.prepend(c);
 const g=c.getContext('2d');g.scale(c.width/W,k);const A='#f1f0ea',box=(x,y,w,h)=>{const q=n=>Math.round(n*k)/k,a=q(x),b=q(y);g.fillRect(a,b,q(x+w)-a,q(y+h)-b)};g.fillStyle=A;
 if(vz===0){const h=W<640?90:130,G=(a,b)=>{const q=g.createLinearGradient(0,a,0,b);for(let i=0;i<=8;i++){const e=i/8;q.addColorStop(e,`rgba(241,240,234,${1-e*e*(3-2*e)})`)}g.fillStyle=q;g.fillRect(0,Math.min(a,b),W,Math.abs(b-a))};G(0,h);G(Z,Z-46);g.fillStyle=A;g.fillRect(0,Z,W,H-Z)}}
 let pt0;addEventListener('resize',()=>{clearTimeout(pt0);pt0=setTimeout(tr,80)});document.fonts?.ready.then(()=>tr());

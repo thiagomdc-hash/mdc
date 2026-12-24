@@ -78,9 +78,14 @@ Durante a seleção, os dias ganham uma faixa mostarda claro `#f7e6b5` com conto
 números, e o centro da roda mostra "N dias" e as datas. Se o período passa de um mês para outro, a
 faixa aparece em cada roda. A régua mostra a mesma seleção, que só some ao fechar a janela.
 
+**Fundo.** Na tela Ano, as cores vão de borda a borda da janela, em qualquer largura: faixas de título,
+caixa de planos, degradê e área do mês, que segue em cinza até o fim da página. O conteúdo continua na
+largura da página (até 1480 px, centrado). O fundo não cria rolagem lateral.
+
 **Alinhamentos.** Tolerância de 1 px:
-- margens da página: seta do ano, textos, linhas e caixas começam e terminam no mesmo ponto; dentro das
-  caixas, recuo único de 18 px (14 no celular);
+- margem única: setas, textos, linhas, colunas e legenda começam e terminam no mesmo ponto, também dentro
+  das faixas de cor, que não têm recuo próprio; colunas de planos e de totais separadas por 36 px, com a
+  divisória no meio;
 - abas sempre no centro da página, sem mudar de lugar entre telas;
 - faixas "Planos" e "Dias e datas" com a mesma altura (51 px) e letra (15 px);
 - totais do mês em 5 colunas, com as divisórias na mesma posição das de planos (com 5 categorias);
