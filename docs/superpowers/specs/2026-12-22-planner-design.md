@@ -1,86 +1,97 @@
-# Planner — etapa 1: calendário anual e tarefas por categoria
+# Planner — etapa 1: o ano em doze rodas
+
+**Visual aprovado em 24/12/2026: "Fios".** Referência clicável, com dados fictícios:
+`docs/superpowers/specs/2026-12-24-planner-visual.html`. Medidas, cores e proporções saem dela;
+em conflito com o texto, este documento vence.
 
 ## Intenção
-App pessoal de planejamento, separado do Ponto, publicado em Docker na mesma VPS Oracle.
-O produto final cobre tarefas e finanças; será feito por etapas. Esta etapa entrega um
-calendário anual com compromissos e listas de tarefas por categoria.
+App pessoal de planejamento, separado do Ponto, em Docker na mesma VPS Oracle. O produto final
+cobre tarefas e finanças; será feito por etapas. Esta etapa substitui a planilha anual do dono:
+datas do ano, período de trabalho e planos por categoria.
 
-O dono pediu: app em Docker na VPS Oracle, por etapas, calendário anual, agendas, tarefas por
-categoria. Escolheu: app separado do Ponto. O restante são propostas nossas; as marcadas com
-**(decisão nossa)** podem ser mudadas.
+O dono pediu: Docker na VPS Oracle, por etapas, calendário anual, agendas, atividades por categoria.
+Escolheu: app separado e o visual acima. As propostas nossas estão marcadas com **(decisão nossa)**.
 
 ## Objetivos
-- Ver o ano inteiro de uma vez e abrir qualquer dia.
-- Criar compromissos: título, categoria, observação, dia inteiro ou com horário, um ou vários dias,
-  repetição semanal, mensal ou anual, com fim opcional.
-- Criar tarefas por categoria, com data opcional. Sem data = "A planejar".
-- Criar, renomear, recolorir e excluir categorias; filtrar o ano por elas.
+- Ver o ano inteiro de uma vez, com quanto passou e quanto falta.
+- Marcar datas de um ou vários dias, com tipo (cor), detalhe e situação.
+- Marcar períodos de trabalho e saber os dias úteis.
+- Manter planos do ano por categoria, com situação, e levar o que sobrou para o ano seguinte.
 
 ## Fora desta etapa
-Valores financeiros, metas, sincronização com Google Agenda, notificações, edição offline,
-compartilhar calendários entre pessoas.
+Valores financeiros, horário e repetição de datas **(decisão nossa: o visual aprovado não os tem)**,
+Google Agenda, notificações, edição sem internet, compartilhar entre pessoas.
 
 ## O que seria um fracasso
-- Compromisso aparecer no dia errado (fuso, mês curto, ano bissexto).
+- Data aparecer no dia errado (fuso, ano bissexto, virada de ano).
 - Uma pessoa ver dados de outra.
+- Perder o que foi digitado ou importado.
 - Publicar o Planner derrubar o Ponto.
+- Dados pessoais do dono irem para este repositório, que é público.
 
-## Abordagens
-1. **App próprio, na pasta `planner/` deste repositório — escolhida.** Mesma base do Ponto
-   (FastAPI, SQLite, JavaScript puro), com container, banco e endereço próprios.
-   Custo: um segundo app para manter e parte do login repetida.
-2. **Área dentro do Ponto.** Um só login, backup e container. Descartada pelo dono.
-3. **Framework com etapa de build (React/Next) e PostgreSQL.** Mais recursos prontos, porém mais
-   memória e manutenção, sem ganho para este tamanho de app.
-
-A pasta no mesmo repositório é **(decisão nossa)**: o app não importa nada do Ponto e pode ir para
-um repositório próprio depois.
+## Abordagem
+App próprio na pasta `planner/` deste repositório, com a base do Ponto (FastAPI, SQLite, JavaScript
+puro), mas container, banco, login e endereço próprios. Descartadas: área dentro do Ponto (pelo dono)
+e framework com build e PostgreSQL (mais memória e manutenção sem ganho neste tamanho).
 
 ## Telas
-Três abas: **Ano**, **Tarefas**, **Ajustes**. Tema claro, em português, visual da mesma família do Ponto.
+Três abas, **Ano**, **Programação** e **Planos**, mais **Ajustes**. O botão principal é "+ Data" e, em
+Planos, "+ Categoria". As áreas são separadas por fios pretos, sem cartões nem sombras.
 
-**Ano, no computador (largura ≥ 900 px).** Uma linha por mês, colunas 1 a 31:
+**Ano**, de cima para baixo:
+1. *Contagem e planos*, lado a lado. Contagem: dias que faltam no ano, dias úteis e uma
+   barra dividida nos 12 meses: preto = o que passou, branco = o que falta, com um marcador amarelo
+   pequeno acima dela em hoje. Embaixo, porcentagem e dias de cada parte; as duas somam 100%, e
+   nenhuma mostra 0% enquanto tiver dias. Planos: uma coluna por categoria, um segmento
+   por item (cheio = feito) e "N de M".
+2. *Doze rodas*, 2 linhas de 6. Cada dia é uma marca no aro, com o número do lado de fora:
+   comum = traço cinza; trabalho = traço preto; fim de semana = bolinha vazada; feriado = traço
+   vermelho; data = bloco largo na cor do tipo, contínuo quando dura vários dias; hoje = número em
+   círculo amarelo e contorno igual nos quatro lados. No centro, mês e quantidade de datas.
+   Abaixo, a legenda, que também liga e desliga cada tipo.
+3. *Mês selecionado*: calendário, datas do mês e resumo (dias úteis, de fim de semana, úteis de
+   trabalho e feriados). Clicar numa roda troca o mês e rola até ele se não estiver à vista.
 
-    2027   ‹ ›  [Hoje]        ● Casa ● Trabalho ○ Finanças
-         1  2  3  4  5  6  7  8  9 ...
-    JAN  ◦     ▬▬▬▬ viagem ▬▬▬▬
-    FEV        ■  ■           ■ +2
+Clicar num dia vazio abre "Incluir data"; num dia ocupado, lista o que há nele. Arrastar com o mouse
+sobre os dias, na roda ou no calendário, abre "Incluir data" com o período preenchido.
 
-Até 3 faixas por mês; o excedente de cada dia vira "+N". Fins de semana sombreados, feriados e o dia
-de hoje destacados.
+**Larguras.** 6 rodas por linha acima de 1080 px, 4 até 1080, 3 até 860, 2 até 560. No celular
+aparecem os números 1, múltiplos de 5 até 30, começo e fim de cada data, e hoje.
 
-**Ano, no celular.** 12 mini-meses, começando no domingo. Quanto mais itens no dia, mais escuro
-(0, 1, 2, 3, 4 ou mais).
-
-**Painel do dia.** Ao tocar num dia: feriado, compromissos (dia inteiro primeiro, depois por horário),
-tarefas da data e botões para adicionar. No dia de hoje, inclui as tarefas atrasadas. Lateral no
-computador, folha inferior no celular.
-
-**Tarefas.** Agrupadas por categoria; dentro de cada uma: atrasadas, com data, A planejar e concluídas
-(recolhidas). Entrada rápida por categoria.
-
-**Ajustes.** Categorias, conta conectada, sair e, para administradores, baixar backup.
+**Programação.** Datas do ano por mês, com a situação editável na linha.
+**Planos.** Categorias do ano com itens e situação editável na linha.
+**Ajustes.** Primeiro mês do ano, início da semana, períodos de trabalho, tipos de data, feriados
+locais, exportar e importar meus dados, sair; para administradores, backup do banco.
 
 ## Regras
-- Datas em `YYYY-MM-DD` e horas em `HH:MM`, sem conversão de fuso. "Hoje" vem do servidor (`TZ`).
-- Fim não pode ser anterior ao início. Horário de fim exige horário de início.
-- Repetição mensal no dia 31 usa o último dia dos meses curtos; anual em 29/02 usa 28/02 nos anos
-  comuns. O dia original é sempre a referência (31/jan → 28/fev → 31/mar).
-- Um compromisso que atravessa a virada do ano aparece nos dois anos.
-- Editar um compromisso repetido altera a série toda. Ao excluir, escolhe-se "só este dia" ou "todos".
-  **(decisão nossa)**
-- Tarefas não se repetem nesta etapa. **(decisão nossa)**
-- Excluir uma categoria mantém os itens, em "Sem categoria". **(decisão nossa)**
-- Primeiro acesso cria Casa, Trabalho, Finanças, Saúde e Pessoal. Excluídas não voltam.
-- Feriados nacionais calculados, sem cadastro; Carnaval e Corpus Christi aparecem como ponto
-  facultativo. Feriado local pode ser um compromisso anual. **(decisão nossa)**
+- Datas em `YYYY-MM-DD`, sem conversão de fuso. "Hoje" vem do servidor (`TZ`).
+- Fim não pode ser anterior ao início. Uma data que cruza a virada aparece nos dois anos.
+- Se duas datas caem no mesmo dia, a roda mostra a cor da mais curta; a lista do dia mostra todas.
+- Situação da data: A definir, Certo, Não rolou, Em dúvida. Do plano: A fazer, Andamento, Parcial,
+  Parado, Feito. "N de M" conta só Feito.
+- Tipos iniciais e cores: Feriado `#d23c28`, Férias `#111111`, Passeio `#2f66c4`, Prazo `#e0a100`,
+  Visita `#27856f`, Facultativo `#a9825c`. O dono pode criar, renomear, recolorir e excluir; excluir
+  deixa as datas "Sem tipo", em cinza. Feriado e Facultativo não são excluídos, porque controlam a
+  exibição dos feriados automáticos.
+- Feriados nacionais calculados. Carnaval (segunda e terça), Quarta-feira de Cinzas e Corpus Christi
+  são facultativos. Feriado local é cadastrado em Ajustes e vale como feriado.
+- Dia útil = segunda a sexta que não é feriado; facultativo conta como útil.
+- Dias passados incluem hoje; dias que faltam vão de amanhã a 31/12. Ano futuro mostra "Começa em N
+  dias"; ano passado, "encerrado".
+- "Trazer o que não terminou" aparece quando o ano não tem planos e o anterior tem pendências. Copia
+  as categorias com seus itens não feitos, mantendo a situação; o ano anterior não muda.
+- Excluir, editar e trazer pendências oferecem "Desfazer".
+- Excluir uma categoria de planos exclui seus itens, com confirmação que diz quantos são.
+- Importar só funciona com a conta sem datas e sem planos, e grava tudo ou nada. **(decisão nossa)**
+- A conta nova começa com os tipos acima e mais nada.
 
 ## Acesso e dados
 - Login com Google (mesmo cliente do Ponto, com novo endereço de retorno) e/ou PIN.
 - Entram só os e-mails de `ADMIN_EMAILS` e `ALLOWED_EMAILS`. Cada conta vê só os próprios dados.
-- Todo acesso a um item confere o dono; item de outra pessoa responde 404.
+- Item de outra pessoa responde 404.
 - Backup do banco completo só para administradores ou pelo `API_TOKEN`.
 - Sem internet, o app abre e avisa que está sem conexão; não grava.
+- Os dados da planilha do dono entram por um arquivo de importação entregue a ele, fora do repositório.
 
 ## Publicação
 As portas 80 e 443 da VPS já são do servidor HTTPS do Ponto. Ele passa a atender também
@@ -89,4 +100,4 @@ As portas 80 e 443 da VPS já são do servidor HTTPS do Ponto. Ele passa a atend
 serve `planner.<ip-com-traços>.sslip.io`. O Planner também sobe sozinho, em outra VPS, com HTTPS próprio.
 
 ## Livre para quem construir
-Nomes internos, ícones, espaçamentos, textos de apoio e animações.
+Nomes internos, ícone do app, textos de apoio e animações discretas.
