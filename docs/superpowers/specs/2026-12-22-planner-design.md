@@ -46,7 +46,7 @@ só a caixa de planos tem fundo.
    Acima dela, "N dias passaram" à esquerda e "Faltam N dias" com os dias úteis à direita.
    *Caixa de planos*, encostada na linha, fundo `#f1f0ea`. Faixa de título `#e3e1d8` com "Planos",
    "N de M feitos", legenda das situações em uso e "Ver tudo". Uma coluna por categoria, separadas por
-   fio: nome, um segmento por item e "N de M". Abaixo de 1024 px, uma categoria por linha.
+   fio: nome, um segmento por item e "N de M". No celular, uma categoria por linha.
 2. *Doze rodas*, 2 linhas de 6. Cada dia é uma marca no aro, com o número do lado de fora:
    comum = traço cinza; trabalho = traço preto; fim de semana = bolinha vazada; feriado = traço
    vermelho; data = bloco largo na cor do tipo, contínuo quando dura vários dias; hoje = número em
@@ -58,9 +58,11 @@ só a caixa de planos tem fundo.
 Clicar num dia vazio abre "Incluir data"; num dia ocupado, lista o que há nele. Arrastar com o mouse
 sobre os dias, na roda ou no calendário, abre "Incluir data" com o período preenchido.
 
-**Larguras.** Parâmetro fixo: **6 rodas por linha a partir de 1024 px** de largura da página. Abaixo, 4 até
-1023, 3 até 860 e 2 até 560. De 1024 a 1120 px os números dos dias sobem de 14 para 15,5 unidades do
-desenho, para não ficarem menores que 10 px. No celular
+**Larguras.** Parâmetro fixo: **a página nunca fica mais estreita que 1024 px, sempre com 6 rodas por
+linha**. Janela menor que isso rola para o lado, sem reorganizar nada. A exceção é o celular (até
+640 px), com layout próprio: 2 rodas por linha e uma categoria de planos por linha. De 1024 a 1120 px
+os números dos dias sobem de 14 para 15,5 unidades do desenho, para não ficarem menores que 10 px.
+No celular
 aparecem os números 1, múltiplos de 5 até 30, começo e fim de cada data, e hoje.
 
 **Textos.** Ano em 36 px (30 no celular), nome do mês selecionado em 27, títulos de 13 a 15, texto de 13 a
