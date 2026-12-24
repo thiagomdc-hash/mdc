@@ -57,6 +57,9 @@ só a caixa de planos tem fundo.
 
 Clicar num dia vazio abre "Incluir data"; num dia ocupado, lista o que há nele. Arrastar com o mouse
 sobre os dias, na roda ou no calendário, abre "Incluir data" com o período preenchido.
+Durante a seleção, os dias ganham uma faixa amarelo-claro `#ffef99` com contorno preto, sob as marcas e os
+números, e o centro da roda mostra "N dias" e as datas. Se o período passa de um mês para outro, a
+faixa aparece em cada roda. O calendário do mês mostra a mesma seleção, que só some ao fechar a janela.
 
 **Larguras.** Parâmetro fixo: **a página nunca fica mais estreita que 1024 px, sempre com 6 rodas por
 linha**. Janela menor que isso rola para o lado, sem reorganizar nada. A exceção é o celular (até
