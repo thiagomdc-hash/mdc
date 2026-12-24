@@ -138,11 +138,11 @@ aparecem os números 1, múltiplos de 5 até 30, começo e fim de cada data, e h
 13,5 e apoio em 12, que é o mínimo. As rodas têm escala própria. Campos de formulário em 16 px no
 celular, para o iPhone não ampliar a tela.
 
-**Janelas** (datas, itens, ajustes). Fundo branco com 45% de transparência (`rgba(255,255,255,.55)`) e
-desfoque de 24 px, contorno fino claro, página escurecida em 26%; 420 px de largura. Título 14 px, rótulos
+**Janelas** (datas, itens, ajustes). Fundo branco com 60% de transparência (`rgba(255,255,255,.4)`) e
+`backdrop-filter: blur(28px) contrast(.6) brightness(1.25) saturate(1.5)`, que clareia o que está atrás, contorno fino claro, página escurecida em 26%; 420 px de largura. Título 14 px, rótulos
 11, campos 13 e botões 12,5. Campos só com uma linha embaixo, preta e mais grossa no campo em foco; seta
-própria nas listas. Rótulos em `#33332f` e textos em vermelho
-("Excluir" e erros) em `#8f2c1f`, para manter o contraste sobre o fundo transparente. "Excluir" e "Cancelar" só como texto, "Salvar" em bloco preto. Em telas de
+própria nas listas. Rótulos em `#2b2b28` e textos em vermelho
+("Excluir" e erros) em `#7d2216`: contraste mínimo de 4,5 também sobre a roda escura. "Excluir" e "Cancelar" só como texto, "Salvar" em bloco preto. Em telas de
 toque, campos com 16 px (evita o zoom automático do iPhone) e 44 px de altura. Fundo opaco com
 `prefers-reduced-transparency`.
 
