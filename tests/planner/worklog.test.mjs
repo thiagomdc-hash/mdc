@@ -193,3 +193,27 @@ for (const width of [1280, 390]) {
     } finally { await app.stop(); }
   });
 }
+
+/* janela do app instalado em qualquer largura: a página nunca rola para o lado, nem mostra barra em parte dela */
+test("nenhuma tela tem barra de rolagem horizontal", opts, async () => {
+  const app = await start({ now: at("18:00") });
+  try {
+    await plans(app); await workday(app, D, "start 08:00, pause 12:00");
+    await Promise.all([[1366, 800, 700], [1100, 799, 390], [1000, 640, 320]].map(async (widths) => {
+      const page = await app.open("#/ano", { width: widths[0], isMobile: false, hasTouch: false });
+      for (const width of widths) {
+        await page.setViewportSize({ width, height: 760 });
+        for (const hash of ["#/ano", "#/planos", "Cronograma", "Checklist", "#/", "#/reports", `#/day/${D}`]) {
+          if (hash[0] === "#") await page.evaluate((h) => { location.hash = h; }, hash); else await page.click(`.kt >> text=${hash}`);
+          await page.waitForSelector({ "#/ano": ".pms", "#/planos": ".kp", "#/": "#swap", "#/reports": ".pt-ch" }[hash] || "#v");
+          const bad = await page.evaluate(() => {
+            const root = document.documentElement, scrolls = (e) => { const c = getComputedStyle(e); return /auto|scroll/.test(c.overflowX) && c.scrollbarWidth !== "none" && e.scrollWidth > e.clientWidth; };
+            return [root.scrollWidth - root.clientWidth, ...[...document.querySelectorAll("body *")].filter(scrolls).map((e) => e.className)];
+          });
+          assert.deepEqual(bad, [0], `${hash} em ${width}`);
+        }
+      }
+      assert.deepEqual(page.errors, []);
+    }));
+  } finally { await app.stop(); }
+});

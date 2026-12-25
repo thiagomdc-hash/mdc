@@ -84,8 +84,8 @@ test("mês ampliado abre com dois cliques e volta sem mudar a altura", opts, asy
   assert.deepEqual(page.errors, []);
 });
 
-test("rodas por linha e largura mínima", opts, async () => {
-  for (const [width, columns, overflow] of [[1280, 6, false], [1024, 6, false], [800, 6, true], [640, 2, false], [390, 2, false]]) {
+test("rodas por linha, sem rolar para o lado", opts, async () => {
+  for (const [width, columns, overflow] of [[1280, 6, false], [1024, 6, false], [800, 6, false], [799, 2, false], [640, 2, false], [390, 2, false]]) {
     const page = await app.open("#/ano", { width }); await twelve(page);
     const r = await page.evaluate(() => ({ columns: new Set([...document.querySelectorAll(".tw article")].map((a) => Math.round(a.getBoundingClientRect().left))).size, over: document.documentElement.scrollWidth > innerWidth }));
     assert.deepEqual(r, { columns, over: overflow }, `${width} px`);
