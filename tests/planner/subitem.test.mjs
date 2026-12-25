@@ -24,18 +24,18 @@ async function box(title, options = {}) {
 const texts = (page) => page.$$eval("dialog .ci", (l) => l.map((e) => [e.querySelector("input")?.value ?? e.textContent.trim(), e.querySelector(".ckb").getAttribute("aria-checked") === "true"]));
 const CHECKS = [{ text: "Comparar", done: true }, { text: "Abrir conta", done: false }, { text: "Definir valor", done: false }];
 
-for (const width of [1280, 390]) test(`abre bloqueada; marcar e adicionar gravam na hora (${width})`, opts, async () => {
+for (const width of [1280, 390]) test(`abre bloqueada; só marcar e concluir gravam na hora (${width})`, opts, async () => {
   const { id } = await add(`Ferramentas ${width}`, { note: "Sem taxa.\nVer dia 5.", checks: CHECKS }), page = await box(`Ferramentas ${width}`, { width });
   assert.equal(await page.textContent("#dt"), `Ferramentas ${width}`);
   assert.match(await page.textContent("dialog .sb"), /1 jan a 31 jan.*Faltam 19 dias/);
-  assert.equal(await page.locator("dialog :is(#ft,#fs,#fe,#fn,.ci input,.go,[data-a=del])").count(), 0, "nada preenchido pode ser editado");
+  assert.equal(await page.locator("dialog :is(input:not(#fk),textarea,select,.go,[data-a=del])").count(), 0, "nada pode ser escrito");
   assert.equal(await page.textContent("dialog .nt"), "Sem taxa.\nVer dia 5."); assert.match(await page.textContent("dialog .pg"), /2 pendentes/);
   assert.ok(await page.evaluate(() => document.querySelector("dialog .cl").compareDocumentPosition(document.querySelector("dialog .nt")) & Node.DOCUMENT_POSITION_FOLLOWING), "checklist antes das observações");
   assert.notEqual(await page.evaluate(() => document.activeElement.tagName), "INPUT", "não abre o teclado do celular");
   await page.click('dialog .ci:has-text("Abrir conta") .ckb'); await until(async () => (await saved(id)).checks[1].done, "marcou"); assert.match(await page.textContent("dialog .pg"), /1 pendente$/);
-  await page.fill("#fa", "  Aporte automático "); await page.press("#fa", "Enter"); await until(async () => (await saved(id)).checks.length === 4, "adicionou");
+  await page.click("dialog .pn"); await page.fill("#fa", "  Aporte automático "); await page.press("#fa", "Enter");
   assert.equal(await page.inputValue("#fa"), ""); assert.equal(await page.evaluate(() => document.activeElement.id), "fa", "pronto para o próximo");
-  await page.fill("#fa", "Sem apertar Enter"); await page.click("dialog [data-a=close]"); await until(async () => (await saved(id)).checks.length === 5, "o que ficou escrito também entra");
+  await page.fill("#fa", "Sem apertar Enter"); await page.click("dialog .go"); await until(async () => (await saved(id)).checks.length === 5, "o que ficou escrito também entra");
   await page.click(`.w-sr >> text=Ferramentas ${width}`); await page.check("#fk"); await until(async () => (await saved(id)).done, "concluiu"); await page.keyboard.press("Escape");
   await page.waitForSelector(`.w-sr.k-done:has-text("Ferramentas ${width}")`);
   const s = await saved(id); assert.deepEqual([s.title, s.start, s.end, s.note], [`Ferramentas ${width}`, "2027-01-01", "2027-01-31", "Sem taxa.\nVer dia 5."]);
@@ -58,11 +58,12 @@ test("o lápis libera tudo; Cancelar volta a bloquear; Salvar grava e dá para d
   await until(back, "voltou"); assert.deepEqual({ ...(await back()), id }, old, "a exclusão desfeita traz checklist e observações"); assert.deepEqual(page.errors, []); await page.close();
 });
 
-test("observação vazia já abre para escrever, e marcar uma tarefa não apaga o rascunho", opts, async () => {
-  const { id } = await add("Vazio", { checks: CHECKS }), page = await box("Vazio");
-  await page.fill("#fn", "Rascunho"); await page.click("dialog .ci:nth-child(2) .ckb"); await until(async () => (await saved(id)).checks[1].done, "marcou");
-  assert.equal(await page.inputValue("#fn"), "Rascunho"); assert.equal((await saved(id)).note, "");
-  await page.click("dialog .go"); await until(async () => (await saved(id)).note === "Rascunho", "gravou"); assert.equal((await saved(id)).checks[1].done, true);
+test("vazio também abre bloqueado; o lápis libera checklist e observações", opts, async () => {
+  const { id } = await add("Vazio"), page = await box("Vazio");
+  assert.equal(await page.locator("dialog :is(input:not(#fk),textarea,.go)").count(), 0); assert.match(await page.textContent("dialog"), /Nenhuma tarefa\s*Observações\s*Nenhuma observação/);
+  await page.keyboard.press("Tab"); await page.keyboard.type("abc"); assert.deepEqual([(await saved(id)).note, (await saved(id)).checks], ["", []]);
+  await page.click("dialog .pn"); await page.fill("#fa", "Uma"); await page.fill("#fn", "Rascunho"); await page.click("dialog .go");
+  await until(async () => (await saved(id)).note === "Rascunho", "gravou"); assert.deepEqual((await saved(id)).checks, [{ text: "Uma", done: false }]);
   await page.click(".w-sr >> text=Vazio"); assert.equal(await page.textContent("dialog .nt"), "Rascunho"); await page.close();
 });
 
@@ -70,8 +71,7 @@ test("sem internet a marca volta e a caixa avisa; arrastar o prazo mantém check
   const { id } = await add("Rede", { note: "Fica", checks: CHECKS }), page = await box("Rede");
   await page.context().setOffline(true); await page.click("dialog .ci:nth-child(2) .ckb"); await page.waitForSelector('#er:has-text("Sem conexão")');
   assert.deepEqual(await texts(page), [["Comparar", true], ["Abrir conta", false], ["Definir valor", false]]);
-  await page.fill("#fa", "Não some"); await page.press("#fa", "Enter"); await until(async () => (await page.inputValue("#fa")) === "Não some", "o texto volta para o campo");
-  await page.fill("#fa", ""); await page.context().setOffline(false); await page.click("dialog .ci:nth-child(2) .ckb"); await until(async () => (await saved(id)).checks[1].done, "marcou");
+  await page.context().setOffline(false); await page.click("dialog .ci:nth-child(2) .ckb"); await until(async () => (await saved(id)).checks[1].done, "marcou");
   await page.keyboard.press("Escape"); await page.click('.w-sr:has-text("Rede") .ckb'); await until(async () => (await saved(id)).done, "feito");
   const s = await saved(id); assert.deepEqual([s.note, s.checks.length], ["Fica", 3]); assert.deepEqual(page.errors, []); await page.close();
 });

@@ -234,7 +234,7 @@ test("fundo de borda a borda e página centrada em qualquer largura", opts, asyn
         return { full: document.documentElement.scrollWidth, wrap: [w.left, w.right], top: box.top + scrollY, height: box.height };
       });
       assert.ok(Math.abs(wrap[0] - (full - wrap[1])) <= 1, `centro: ${at} ${wrap}`);
-      assert.equal(full, Math.max(width, width > 640 ? 1024 : 0), `rolagem: ${at}`);
+      assert.equal(full, width, `rolagem: ${at}`);
       // o meio do degradê tem a mesma cor nas duas bordas e no conteúdo
       const strip = (x) => page.screenshot({ fullPage: true, clip: { x, y: top, width: 2, height: Math.min(height, 100) } }).then((b) => page.evaluate(async (src) => {
         const img = await createImageBitmap(await (await fetch(`data:image/png;base64,${src}`)).blob()), g = new OffscreenCanvas(2, img.height).getContext("2d");

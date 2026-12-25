@@ -9,6 +9,8 @@ const flat = (rows) => rows.map((r) => [r.event.id, r.from, r.to, r.style]);
 test("régua: barra a partir de 5 dias, nome à esquerda no fim do mês", () => {
   const out = [ev(3, "2026-10-29", "2026-10-31"), ev(2, "2026-10-23", "2026-10-28"), ev(1, "2026-10-12")];
   assert.deepEqual(flat(rulerRows(out, 2026, 10)), [[1, 12, 12, "tag"], [2, 23, 28, "bar"], [3, 29, 31, "tag-left"]]);
+  const long = { ...ev(4, "2026-12-24", "2026-12-26"), title: "Visita da família" }, short = { ...ev(5, "2026-12-17"), title: "Consulta" };
+  assert.deepEqual(flat(rulerRows([long, short], 2026, 12)), [[5, 17, 17, "tag"], [4, 24, 26, "tag-left"]], "o nome não é cortado na borda");
   const virada = [ev(9, "2026-12-28", "2027-01-05")];
   assert.deepEqual(flat(rulerRows(virada, 2026, 12)), [[9, 28, 31, "tag-left"]]);
   assert.deepEqual(flat(rulerRows(virada, 2027, 1)), [[9, 1, 5, "bar"]]);
