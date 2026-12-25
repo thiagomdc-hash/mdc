@@ -215,10 +215,13 @@ export function scrollToToday(root) {
   if (now) ruler.scrollLeft = now.offsetLeft - ruler.clientWidth / 2;
 }
 
+/** Onde termina o topo fixo: dali para cima o conteúdo fica escondido. */
+const topEdge = () => Math.max(0, $(".fld")?.getBoundingClientRect().bottom ?? 0);
+
 export function showMonth(root) {
   const el = $(".mp", root); if (!el) return;
   const r = el.getBoundingClientRect();
-  if (r.bottom > innerHeight || r.top < 60) el.scrollIntoView({ block: r.height < innerHeight - 80 ? "end" : "start", behavior: reducedMotion() ? "auto" : "smooth" });
+  if (r.bottom > innerHeight || r.top < topEdge()) el.scrollIntoView({ block: r.height < innerHeight - topEdge() - 20 ? "end" : "start", behavior: reducedMotion() ? "auto" : "smooth" });
 }
 
 /** Marca um período nas rodas e na régua; sem datas, limpa. */
@@ -257,7 +260,7 @@ export function openZoom(root, state, key, redraw, fromKeyboard) {
     play(big, [{ transform: `translate(${before.left - after.left}px,${before.top - after.top}px) scale(${before.width / after.width})` }, { transform: "none" }], { duration: 340, easing: "cubic-bezier(.2,.8,.2,1)" });
     play($(".cr", root), [{ opacity: 0, transform: "translateX(16px)" }, { opacity: 0, offset: 0.3 }, { opacity: 1, transform: "none" }], { duration: 420, easing: "ease-out" });
   }
-  if (after.top < 0 || after.bottom > innerHeight) $(".bw", root).scrollIntoView({ block: after.height < innerHeight - 40 ? "center" : "start" });
+  if (after.top < topEdge() || after.bottom > innerHeight) $(".bw", root).scrollIntoView({ block: after.height < innerHeight - topEdge() - 40 ? "center" : "start" });
   if (fromKeyboard) $(".bk0", root).focus({ preventScroll: true });
 }
 

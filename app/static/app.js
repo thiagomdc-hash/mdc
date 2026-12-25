@@ -33,9 +33,11 @@ const I = {
   stop: icon('<rect x="7" y="7" width="10" height="10" fill="currentColor"/>'),
   left: icon('<path d="m14.5 18-6-6 6-6"/>'),
   right: icon('<path d="m9.5 18 6-6-6-6"/>'),
+  gear: icon('<path d="M10.2 4.9L10.5 2.3L13.5 2.3L13.8 4.9L15.8 5.7L17.8 4.1L19.9 6.2L18.3 8.2L19.1 10.2L21.7 10.5L21.7 13.5L19.1 13.8L18.3 15.8L19.9 17.8L17.8 19.9L15.8 18.3L13.8 19.1L13.5 21.7L10.5 21.7L10.2 19.1L8.2 18.3L6.2 19.9L4.1 17.8L5.7 15.8L4.9 13.8L2.3 13.5L2.3 10.5L4.9 10.2L5.7 8.2L4.1 6.2L6.2 4.1L8.2 5.7Z"/><circle cx="12" cy="12" r="3"/>'),
+  plus: icon('<path d="M12 6v12M6 12h12"/>'),
 };
 const EV_LABEL = { start: "Início", pause: "Pausa", resume: "Retorno", stop: "Fim" };
-const APP_VERSION = "1.4.3";  // igual a APP_VERSION em main.py
+const APP_VERSION = "1.4.7";  // igual a APP_VERSION em main.py
 
 const ST_LABEL = { idle: "Fora da jornada", working: "Trabalhando", paused: "Em pausa", closed: "Jornada encerrada" };
 
@@ -134,10 +136,10 @@ function shell(content, route, { title = "", line = "", add = "", settings = "#/
   const focused = document.activeElement?.id;
   $("#root").innerHTML = `
     <div class="wrap"><div class="fld">
-      <nav id="esp" aria-label="Espaço">${spaces}</nav>
-      <header class="row">${planner ? '<button class="btn sq" data-a="year" data-v="-1" aria-label="Ano anterior">‹</button>' : ""}<h1 id="yl">${title}</h1>${planner ? '<button class="btn sq" data-a="year" data-v="1" aria-label="Próximo ano">›</button>' : ""}<span class="grow"></span>
+      <nav id="esp" aria-label="Espaço"><img class="mk-l" src="/icons/logo-small.svg" alt="" width="28" height="28">${spaces}</nav>
+      <header class="row"><img class="mk-s" src="/icons/logo-small.svg" alt="" width="26" height="26">${planner ? '<button class="btn sq" data-a="year" data-v="-1" aria-label="Ano anterior">‹</button>' : ""}<h1 id="yl">${title}</h1>${planner ? '<button class="btn sq" data-a="year" data-v="1" aria-label="Próximo ano">›</button>' : ""}<span class="grow"></span>
         <nav class="tabs" id="tabs" aria-label="Telas">${tabs.map((t) => `${link(t)}${t[2]}</a>`).join("")}</nav><span class="grow"></span>
-        ${planner ? '<button class="lk" data-a="settings" style="padding:0 10px">Ajustes</button>' : `<a class="lk" href="${settings}" ${route === "settings" ? 'aria-current="page"' : ""} style="padding:0 10px">Ajustes</a>`}${add}</header>
+        ${planner ? `<button class="gr" data-a="settings" aria-label="Ajustes" title="Ajustes">${I.gear}</button>` : `<a class="gr" href="${settings}" ${route === "settings" ? 'aria-current="page"' : ""} aria-label="Ajustes" title="Ajustes">${I.gear}</a>`}${add}</header>
       <div id="hd">${line}</div>
     </div><main id="v">${content}</main></div>
     <nav id="pb" aria-label="Menu"><div>${Object.values(SPACES).flatMap((s) => s.tabs).map((t) => `${link(t)}<svg viewBox="0 0 24 24" aria-hidden="true">${MENU_ICONS[t[0]]}</svg><span>${t[3]}</span></a>`).join("")}</div></nav>`;
@@ -145,7 +147,9 @@ function shell(content, route, { title = "", line = "", add = "", settings = "#/
 }
 /** Faixa de título e conteúdo das telas do Ponto. */
 const area = (head, body, attrs = "") => `<section class="bx kx" ${attrs}><header class="bh">${head}</header>${body}</section><div class="kz"></div>`;
-const ADD = '<button class="btn go" id="add-ev">+ Marcação</button>';
+/** Botão preto do cabeçalho: com o nome no computador, só o + no celular. */
+const addButton = (attrs, name) => `<button class="btn go ad" ${attrs} title="Adicionar ${name.toLowerCase()}">${I.plus}<span>+ ${name}</span></button>`;
+const ADD = addButton('id="add-ev"', "Marcação");
 
 // ---------------------------------------------------------------- linha do dia
 const clock = (ms) => fmtClock(new Date(ms + 59000));  // para cima, como o que falta
@@ -185,7 +189,7 @@ async function renderPlanner(screen) {
   const turn = ++plannerTurn;
   document.title = "Planner";
   shell('<div class="be"><p class="mut">Abrindo…</p></div>', screen, {
-    add: `<button class="btn go" data-a="${screen === "planos" ? "new-plan" : "new"}">${screen === "planos" ? "+ Categoria" : "+ Data"}</button>` });
+    add: screen === "planos" ? addButton('data-a="new-plan"', "Categoria") : addButton('data-a="new"', "Data") });
   try {
     if (!$("#planner-css")) await new Promise((ok, no) => {
       const css = Object.assign(document.createElement("link"), { id: "planner-css", rel: "stylesheet", href: "/planner/planner.css", onload: ok });
@@ -236,7 +240,7 @@ async function renderLogin() {
   const sub = google && pin ? "Entre com sua conta Google ou com o PIN" : google ? "Entre com sua conta Google" : pin ? "Digite seu PIN para continuar" : "Nenhum método de login configurado no servidor.";
   $("#root").innerHTML = `
     <div class="login"><div class="box">
-      <img class="logo" src="/icons/icon.svg" alt="">
+      <img class="logo" src="/icons/logo.svg" alt="">
       <h1>Ponto</h1><p>${sub}</p>
       ${S.authError ? `<p class="err" role="alert">${esc(AUTH_ERRORS[S.authError] || "Falha no login.")}</p>` : ""}
       ${google ? `<a class="btn google" id="google-btn" href="/api/auth/google/login">${GOOGLE_G}<span>Fazer login com o Google</span></a>` : ""}
@@ -881,7 +885,7 @@ async function route() {
 }
 
 function renderOfflineFirstRun() {
-  $("#root").innerHTML = `<div class="login"><div class="box"><img class="logo" src="/icons/icon.svg" alt="">
+  $("#root").innerHTML = `<div class="login"><div class="box"><img class="logo" src="/icons/logo.svg" alt="">
     <h1>Sem conexão</h1><p>Abra o Ponto com internet uma vez neste aparelho. Depois disso ele funciona offline.</p>
     <button class="btn go" onclick="location.reload()">Tentar de novo</button></div></div>`;
 }
@@ -891,7 +895,7 @@ window.addEventListener("offline", () => setOffline(true));
 navigator.serviceWorker?.addEventListener("message", (e) => { if (e.data?.type === "synced") loadPending().then(() => $("#timer") && refreshHome(true)); });
 
 if (S.authError) history.replaceState(null, "", "/" + location.hash);
-window.addEventListener("hashchange", route);
+window.addEventListener("hashchange", () => { scrollTo(0, 0); route(); });
 document.addEventListener("visibilitychange", () => { if (!document.hidden && $("#timer")) refreshHome(true); });
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
 route();

@@ -132,7 +132,7 @@ test("mudar a carga do dia atualiza o banco do mês", opts, () => alone(async (a
   await workday(a, "2026-12-23", "start 08:00, stop 16:00");
   const page = await a.open("#/"), bank = () => text(page, "#s-bank dd");
   await page.waitForSelector("#s-bank:not([hidden])"); const before = await bank();
-  await page.click('header >> text=Ajustes'); await page.waitForSelector("#logout");
+  await page.click('header [aria-label="Ajustes"]'); await page.waitForSelector("#logout");
   await page.fill('[data-wd="0"]', "00:00"); await page.locator('[data-wd="0"]').blur();
   await until(async () => (await a.call("GET", "/api/settings")).weekday_targets[0] === 0, "carga salva");
   await page.click('#tabs a:text-is("Hoje")'); await page.waitForSelector("#s-bank:not([hidden])");
@@ -245,4 +245,85 @@ test("fundo de borda a borda e página centrada em qualquer largura", opts, asyn
       await page.close();
     }
   }));
+});
+
+test("ícone do app: no cabeçalho, na aba e no app instalado", opts, async () => {
+  const size = (page, s) => page.$eval(s, (i) => (i.checkVisibility() && i.complete ? [i.naturalWidth > 0, Math.round(i.getBoundingClientRect().height)] : null));
+  for (const [width, seen, hidden, px] of [[1280, ".mk-l", ".mk-s", 28], [390, ".mk-s", ".mk-l", 26], [320, ".mk-s", ".mk-l", 26]]) for (const hash of ["#/", "#/reports", "#/planos"]) {
+    const page = await app.open(hash, { width }); await page.waitForLoadState("load");
+    await page.waitForFunction((s) => document.querySelector(s).naturalWidth > 0, seen); assert.deepEqual(await size(page, seen), [true, px]); assert.equal(await size(page, hidden), null);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+    // tudo na mesma linha, e a seta do ano (ou o título) na margem quando não há ícone antes
+    const row = await page.evaluate(() => {
+      const shown = [...document.querySelectorAll("header.row > *")].filter((e) => e.checkVisibility() && e.offsetWidth && !e.matches(".tabs, .grow")), mid = shown.map((e) => { const r = e.getBoundingClientRect(); return (r.top + r.bottom) / 2; });
+      return Math.max(...mid) - Math.min(...mid);
+    });
+    assert.ok(row <= 4, `${width} ${hash}: cabeçalho quebrou a linha (${row})`);
+    await page.close();
+  }
+  const page = await app.open("");
+  const links = await page.$$eval('link[rel="icon"], link[rel="apple-touch-icon"]', (l) => l.map((x) => x.getAttribute("href")));
+  const manifest = await (await fetch(`${app.base}/manifest.webmanifest`)).json();
+  const icons = [...manifest.icons, ...manifest.shortcuts.flatMap((s) => s.icons)];
+  for (const src of [...links, ...icons.map((i) => i.src)]) assert.match((await fetch(app.base + src)).headers.get("content-type"), /^image\//, src);
+  for (const { src, sizes } of icons.filter((i) => i.type === "image/png")) {
+    const real = await page.evaluate(async (u) => { const b = await createImageBitmap(await (await fetch(u)).blob()); return `${b.width}x${b.height}`; }, src);
+    assert.equal(real, sizes, src);
+  }
+});
+
+test("cabeçalho: engrenagem abre Ajustes e o botão de adicionar encolhe no celular", opts, async () => {
+  for (const width of [1280, 390, 320]) for (const [hash, name, opened] of [["#/", "+ Marcação", "#settings, #logout"], ["#/ano", "+ Data", "dialog[open]"], ["#/planos", "+ Categoria", "dialog[open]"]]) {
+    const page = await app.open(hash, { width }), head = page.locator("header.row"), phone = width < 641;
+    const add = head.getByRole("button", { name, exact: true }), gear = head.locator('[aria-label="Ajustes"]');
+    const [a, g] = [await add.boundingBox(), await gear.boundingBox()];
+    assert.deepEqual([g.width, g.height], [44, 44]); assert.ok(a.height >= 44);
+    assert.equal(a.width === 44, phone, `${width} ${hash}: ${a.width}`);
+    assert.equal(await add.locator("svg").isVisible(), phone);
+    assert.ok(a.x + a.width <= width - 15 && Math.abs(a.y + a.height / 2 - g.y - g.height / 2) <= 2, "alinhados e dentro da margem");
+    await add.click(); await page.waitForSelector("dialog[open]"); await page.keyboard.press("Escape"); await page.waitForSelector("dialog[open]", { state: "detached" });
+    await gear.click(); await page.waitForSelector(opened);
+    if (hash === "#/") assert.equal(await gear.getAttribute("aria-current"), "page");
+    await page.close();
+  }
+});
+
+test("topo fixo: do ícone à linha do tempo, com o resto rolando por baixo", opts, () => alone(async (a) => {
+  await workday(a, "2026-12-24", "start 08:04");
+  for (const [width, height] of [[1280, 640], [390, 700]]) for (const hash of ["#/", "#/reports", "#/settings", "#/ano", "#/planos"]) {
+    const page = await a.open(hash, { width, height }), at = `${width} ${hash}`; await page.waitForSelector("#hd .ln0");
+    await page.evaluate(() => { document.querySelector("#v").style.minHeight = "2400px"; }); // tela curta também precisa rolar
+    const box = () => page.evaluate(() => { const q = (s) => Math.round(document.querySelector(s).getBoundingClientRect().top * 10) / 10; return [q("header.row"), q("#yl"), q("#hd .ln0")]; });
+    const before = await box(); await page.evaluate(() => scrollTo(0, 500));
+    assert.deepEqual(await box(), before, `${at}: topo ficou no lugar`);
+    // nada do conteúdo aparece nem recebe clique acima da linha, de ponta a ponta
+    const leaks = await page.evaluate((y) => { const out = []; for (let i = 2; i < innerWidth; i += 16) for (let j = 2; j < y; j += 8) { const e = document.elementFromPoint(i, j); if (e?.closest("#v")) out.push(`${i},${j}`); } return out; }, before[2] + 7);
+    assert.deepEqual(leaks, [], at);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+    await page.close();
+  }
+  // trocar de tela começa do alto
+  let page = await a.open("#/planos", { width: 1280, height: 500 }); await page.evaluate(() => scrollTo(0, 300));
+  await page.click('#tabs a:has-text("Ano")'); await page.waitForSelector(".mp"); assert.equal(await page.evaluate(() => scrollY), 0); await page.close();
+  // o que o app rola até a vista não para atrás do topo
+  page = await a.open("#/ano", { width: 1280, height: 640 });
+  const top = (s) => page.evaluate((q) => document.querySelector(q).getBoundingClientRect().top - document.querySelector("#hd .ln0").getBoundingClientRect().bottom, s);
+  await page.evaluate(() => document.querySelector(".mp").scrollIntoView({ block: "start" })); assert.ok(await top(".mp") >= 0);
+  await page.dblclick('.tw .sg[data-v="2026-01"]').catch(() => page.dblclick(".tw .sg >> nth=0")); await page.waitForSelector(".bw .v"); await page.waitForTimeout(450); assert.ok(await top(".bw") >= -1, "roda grande abaixo do topo");
+  await page.close();
+  // celular deitado: sobra pouca altura, o topo rola junto
+  page = await a.open("#/", { width: 844, height: 390 }); await page.waitForSelector("#hd .ln0"); await page.evaluate(() => scrollTo(0, 200));
+  assert.ok(await page.evaluate(() => document.querySelector("header.row").getBoundingClientRect().bottom) < 0);
+}));
+
+test("celular: tocar não deixa marca azul do navegador; o foco do teclado continua", opts, async () => {
+  for (const hash of ["#/", "#/reports", "#/settings", "#/ano", "#/planos"]) {
+    const page = await app.open(hash, { width: 390 }); await page.waitForSelector("#hd .ln0");
+    if (hash === "#/ano") { await page.locator("header.row .ad").tap(); await page.waitForSelector("dialog[open]"); }
+    const colors = await page.evaluate(() => [...new Set([...document.querySelectorAll("*")].map((e) => getComputedStyle(e).webkitTapHighlightColor))]);
+    assert.deepEqual(colors, ["rgba(0, 0, 0, 0)"], hash);
+    await page.close();
+  }
+  const page = await app.open("#/"); await page.waitForSelector("#hd .ln0"); await page.keyboard.press("Tab");
+  assert.equal(await page.evaluate(() => getComputedStyle(document.activeElement).outlineStyle), "solid");
 });
