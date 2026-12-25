@@ -37,7 +37,7 @@ for (const width of [1280, 390]) test(`aprovar, desfazer e recusar (${width})`, 
   assert.equal(await page.textContent("#sug"), "2"); assert.ok((await events()).includes("Dentista <b>"));
   await row(0).locator("text=Desfazer").click(); await row(0).locator("text=Desfeita").waitFor(); assert.ok(!(await events()).includes("Dentista <b>"));
   await row(1).locator("text=Aprovar").click(); await row(1).locator("text=Aprovada").waitFor();
-  await row(2).locator("text=Recusar").click(); await row(2).locator("text=Recusada").last().waitFor(); assert.ok(!(await events()).includes("Recusada"));
+  await row(2).locator("text=Recusar").click(); await row(2).locator('.r:text-is("Recusada")').waitFor(); assert.ok(!(await events()).includes("Recusada"));
   assert.equal(await page.locator("#sug").count(), 0);
   await page.click("dialog [data-close]"); await page.waitForSelector("dialog", { state: "detached" });
   // a tela do Planner já mostra o que foi aprovado

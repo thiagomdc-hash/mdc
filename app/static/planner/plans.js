@@ -2,11 +2,10 @@
 import { MONTHS, daysBetween, iso, plural, shortDate, shortPeriod, toNumber, fromNumber } from "./calendar.js";
 import { $, $$, PLAN_STATUS, carryButton, check, doneCount, esc } from "./dom.js";
 import { findItem, findSubitem, moveItem, moveSubitem, setStatus } from "./dialogs.js";
-import { itemState, spanColors, subState, weekColors, weekGrid } from "./weeks.js";
+import { itemState, lateText, remainingText, spanColors, subState, weekColors, weekGrid } from "./weeks.js";
 
 const VIEWS = ["Quadro", "Cronograma", "Checklist"];
 const rowsOf = (plans) => plans.flatMap((plan) => plan.items.map((item) => ({ plan, item })));
-const lateText = (today, end) => plural(daysBetween(end, today), "dia", "dias");
 
 // ------------------------------------------------------------ quadro
 const board = (rows) => `<div class="kb">${Object.entries(PLAN_STATUS).map(([status, name]) => {
@@ -40,10 +39,6 @@ function checklist(state, rows) {
 }
 
 // ------------------------------------------------------------ cronograma
-const remainingText = (kind, start, end, today, year) => {
-  const left = daysBetween(today, end);
-  return kind === "done" ? "Feito" : kind === "late" ? `${lateText(today, end)} de atraso` : start > today ? `Começa ${shortDate(start, year)}` : left > 1 ? `Faltam ${left} dias` : left ? "Falta 1 dia" : "Termina hoje";
-};
 function schedule(state, rows) {
   const { data: { today, settings }, year } = state, grid = weekGrid(year, settings.week_start), now = grid.of(today);
   const inYear = now >= 0 && today.slice(0, 4) === String(year), last = `${year}-12-31`;

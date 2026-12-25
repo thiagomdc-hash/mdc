@@ -34,6 +34,8 @@ Year = Annotated[int, Field(ge=MIN_YEAR, le=MAX_YEAR)]
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
 Note = Annotated[str, StringConstraints(strip_whitespace=True, max_length=300)]
+LongNote = Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)]
+Task = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 Color = Annotated[str, StringConstraints(pattern=r"^#[0-9a-f]{6}$", to_lower=True)]
 PlanColor = Annotated[str, AfterValidator(_plan_color)]
 EventStatus = Literal["tbd", "ok", "cancelled", "unsure"]
@@ -87,9 +89,17 @@ class WorkPeriodIn(Period):
     name: Name
 
 
+class Check(BaseModel):
+    text: Task
+    done: bool = False
+
+
 class SubitemIn(Deadline):
     title: Title
     done: bool = False
+    # quem não envia (arrastar o prazo, marcar na lista, app antigo no aparelho) mantém o que está gravado
+    note: Optional[LongNote] = None
+    checks: Optional[list[Check]] = Field(None, max_length=100)
     position: Optional[Position] = None
 
 

@@ -75,6 +75,8 @@ CREATE TABLE IF NOT EXISTS planner_plan_subitems (
     end_date    TEXT,
     done        INTEGER NOT NULL DEFAULT 0 CHECK (done IN (0, 1)),
     position    INTEGER NOT NULL DEFAULT 0,
+    note        TEXT NOT NULL DEFAULT '',
+    checks      TEXT NOT NULL DEFAULT '[]',  -- [{"text": ..., "done": ...}], na ordem da tela
     CHECK ((start_date IS NULL) = (end_date IS NULL) AND (end_date IS NULL OR end_date >= start_date))
 );
 CREATE INDEX IF NOT EXISTS planner_idx_subitems ON planner_plan_subitems(item_id, position);
@@ -82,5 +84,9 @@ CREATE INDEX IF NOT EXISTS planner_idx_subitems ON planner_plan_subitems(item_id
 
 
 def init(conn: sqlite3.Connection) -> None:
-    """Cria o que falta. Só acrescenta tabelas: nunca toca nas do Ponto."""
+    """Cria o que falta. Só acrescenta tabelas e colunas: nunca toca nas do Ponto."""
     conn.executescript(SCHEMA)
+    have = {c[1] for c in conn.execute("PRAGMA table_info(planner_plan_subitems)")}
+    for name, default in (("note", "''"), ("checks", "'[]'")):  # banco da 1.7.1 ou anterior
+        if name not in have:
+            conn.execute(f"ALTER TABLE planner_plan_subitems ADD COLUMN {name} TEXT NOT NULL DEFAULT {default}")
