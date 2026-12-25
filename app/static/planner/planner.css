@@ -528,3 +528,6 @@ i.w-doing.w-h, i.w-done.w-h { background: #edc662 !important; border: 1px solid 
   .w-tk > i.w-next { border-width: 1px; }
   .w-g { padding-left: 0; }
 }
+
+/* sem internet: aviso acima da linha do ano */
+.pl-off { margin: 0 0 14px; }

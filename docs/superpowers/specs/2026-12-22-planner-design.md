@@ -249,7 +249,8 @@ importar os dados do Planner. Feriados, conta, convites e backup ficam nos Ajust
 - O login, o PIN, os convites e as contas são os do Ponto. Cada conta vê só os próprios dados do Planner.
 - Item de outra pessoa responde 404.
 - O backup que já existe leva o banco inteiro, com o Planner junto.
-- Sem internet, o Ponto segue registrando marcações como hoje; o Planner avisa que está sem conexão e não grava.
+- Sem internet, o Ponto segue registrando marcações como hoje; o Planner abre a última cópia de cada ano já aberto no aparelho,
+  avisa de quando ela é e não grava.
 - Os dados da planilha do dono entram por um arquivo de importação entregue a ele, fora do repositório.
 
 ## Publicação

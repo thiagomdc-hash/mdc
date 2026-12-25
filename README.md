@@ -370,9 +370,9 @@ Os botões ▶ ❚❚ ■ do app (e os atalhos do ícone) funcionam sem conexão
   (ex.: duas retomadas seguidas) não é descartado: vira um aviso **"Marcação feita sem internet não aplicada"** na
   tela Hoje, para corrigir no dia.
 
-Relatórios e Ajustes mostram a última cópia carregada; alterações neles exigem internet. O Planner precisa de internet
-para abrir e gravar. O app precisa
-ter sido aberto com internet pelo menos uma vez no aparelho. Os atalhos do HTTP Shortcuts falam direto
+Relatórios e Ajustes mostram a última cópia carregada; alterações neles exigem internet. O Planner também
+abre sem internet, com a última cópia de cada ano já aberto no aparelho e um aviso de quando ela é; para alterar,
+precisa de conexão. O app precisa ter sido aberto com internet pelo menos uma vez no aparelho. Os atalhos do HTTP Shortcuts falam direto
 com o servidor e continuam precisando de conexão.
 
 ### 4.2 Botões na tela inicial com **HTTP Shortcuts** (gratuito, recomendado)

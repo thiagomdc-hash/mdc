@@ -1,6 +1,7 @@
 /* Entrada do Planner: guarda o estado, desenha a tela pedida e trata os cliques. Carregado por app.js só quando aberto. */
-import { ApiError, request } from "./api.js";
+import { ApiError, bestCopy, copyOf, request, saveCopy } from "./api.js";
 import { closeDialog, findItem, findSubitem, openDay, openEvent, openItem, openPlan, openSubitem, openType, openWorkPeriod, toggleItem, toggleSubitem } from "./dialogs.js";
+import { iso } from "./calendar.js";
 import { $, $$, esc } from "./dom.js";
 import { planGestures, plansHTML } from "./plans.js";
 import { openSettings } from "./settings.js";
@@ -10,11 +11,17 @@ const HIDDEN_KEY = "planner:hidden";
 const readHidden = () => { try { return new Set(JSON.parse(localStorage.getItem(HIDDEN_KEY)) || []); } catch { return new Set(); } };
 const toggle = (set, v) => { if (!set.delete(v)) set.add(v); };
 const fresh = (owner) => ({
-  owner, year: null, data: null, screen: "ano", month: null, zoom: false, hidden: readHidden(), // tela Ano
+  owner, year: null, data: null, offline: null, // offline: quando a cópia em uso foi guardada
+  screen: "ano", month: null, zoom: false, hidden: readHidden(), // tela Ano
   filter: 0, view: 0, open: new Set(), previous: new Map(), // tela Planos: categoria, forma de ver, itens abertos, situação antes de "Feito"
   toggleType(id) { toggle(this.hidden, id); localStorage.setItem(HIDDEN_KEY, JSON.stringify([...this.hidden])); },
   unhide(id) { if (this.hidden.has(id)) this.toggleType(id); },
 });
+const deviceToday = () => { const d = new Date(); return iso(d.getFullYear(), d.getMonth() + 1, d.getDate()); };
+const offlineNotice = (saved) => {
+  const d = new Date(saved), day = iso(d.getFullYear(), d.getMonth() + 1, d.getDate()), time = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  return `<div class="pt-al a-wait pl-off" role="status"><span><b>Sem internet.</b> Esta é a cópia de ${day === deviceToday() ? "hoje" : day.split("-").reverse().join("/")}, ${time}. Dá para consultar, mas não para alterar.</span><button class="lk" data-a="refresh">Tentar de novo</button></div>`;
+};
 let state = fresh(null);
 let reload = null; // recarrega a tela que estiver aberta: "Desfazer" vale mesmo depois de trocar de aba
 
@@ -32,8 +39,8 @@ export async function mount(root, { screen, me, app }) {
     // o foco volta para o mesmo botão depois de redesenhar
     const { a, v } = root.contains(document.activeElement) ? document.activeElement.dataset : {};
     title.textContent = state.year;
-    line.innerHTML = yearLine(state);
-    line.firstElementChild.classList.toggle("solo", screen !== "ano");
+    line.innerHTML = (state.offline ? offlineNotice(state.offline) : "") + yearLine(state);
+    line.lastElementChild.classList.toggle("solo", screen !== "ano");
     const ruler = $(".sr", root)?.scrollLeft;
     root.innerHTML = screen === "ano" ? yearHTML(state) : plansHTML(state);
     if (a) $$(`[data-a="${a}"]`, root).find((b) => b.dataset.v === v)?.focus({ preventScroll: true });
@@ -42,10 +49,23 @@ export async function mount(root, { screen, me, app }) {
     drawnMonth = state.month;
     paintBackdrop(root);
   };
-  const load = async (year = state.year) => {
-    const data = await request("GET", `/year/${year}`);
-    Object.assign(state, { year, data });
-    draw();
+  let turn = 0;
+  const useCopy = ({ year, saved, data }, offline) => { Object.assign(state, { year, data: { ...data, today: deviceToday() }, offline: offline ? saved : null }); draw(); };
+  /** Abre um ano. Sem conexão usa a cópia; a resposta que chega depois de outro pedido é ignorada. */
+  const load = async (year = state.year, { copy = true } = {}) => {
+    const mine = ++turn, saved = copyOf(owner, year);
+    try {
+      const data = await request("GET", `/year/${year}`, undefined, saved ? 5000 : 12000);
+      saveCopy(owner, year, data);
+      if (mine !== turn) return;
+      Object.assign(state, { year, data, offline: null });
+      draw();
+    } catch (e) {
+      if (mine !== turn) return;
+      if (e.status !== 0 || !copy) throw e;
+      if (saved) return useCopy(saved, true);
+      throw new ApiError(0, `Sem conexão, e ${year} não está guardado neste aparelho.`);
+    }
   };
   const fail = (e) => {
     if (!(e instanceof ApiError)) throw e;
@@ -61,15 +81,37 @@ export async function mount(root, { screen, me, app }) {
       if (e.status === 401) app.expired(); else app.toast(e.message, { error: true });
     }
   };
+  /** Atualização sem ninguém pedir: com uma janela aberta, um erro não pode apagar o que está sendo digitado. */
+  const refresh = () => attempt(() => load().catch((e) => { if (!$("dialog[open]")) throw e; }));
   /** Depois de gravar: recarrega o ano e avisa, com "Desfazer" quando houver como. */
   const commit = async ({ message, undo } = {}) => {
     await attempt(async () => {
-      await load();
+      // já gravou: uma cópia de antes da gravação confundiria
+      try { await load(undefined, { copy: false }); } catch (e) {
+        if (e.status !== 0) throw e;
+        if (alive) app.toast(`${message || "Gravado."} A tela se atualiza quando a internet voltar.`);
+        return;
+      }
       if (message && alive) app.toast(message, { undo: undo && revert(undo) });
     });
   };
   const ctx = { get state() { return state; }, commit, fail };
-  const open = () => { if (state.data) draw(); return attempt(async () => load(state.year ?? +(await request("GET", "/today")).today.slice(0, 4))); };
+  const open = () => {
+    const now = +deviceToday().slice(0, 4), copy = !state.data && bestCopy(owner, now), before = turn;
+    let year = state.year;
+    // com cópia, abre na hora com ela e atualiza em seguida
+    if (state.data) draw(); else if (copy) useCopy(copy, false);
+    return attempt(async () => {
+      if (!year) {
+        try { year = +(await request("GET", "/today", undefined, copy ? 5000 : 12000)).today.slice(0, 4); } catch (e) {
+          if (e.status !== 0 || !copy) throw e;
+          if (alive && before === turn) useCopy(copy, true);
+          return;
+        }
+      }
+      if (alive && before === turn) await load(year);
+    });
+  };
 
   const gestures = yearGestures(root, state, { redraw: draw, onDay: (d) => openDay(ctx, d), onRange: (start, end) => openEvent(ctx, { start, end }) });
   const dragging = planGestures(root, { state, commit, fail, redraw: draw });
@@ -78,6 +120,7 @@ export async function mount(root, { screen, me, app }) {
   const showPlans = (filter) => { state.filter = filter; location.hash = "#/planos"; };
   const actions = {
     retry: open,
+    refresh: () => attempt(() => load()),
     year: (v) => { const year = Math.min(2100, Math.max(1970, state.year + +v)); if (year !== state.year) attempt(() => load(year)); },
     settings: () => openSettings(ctx),
     // ano
@@ -113,6 +156,8 @@ export async function mount(root, { screen, me, app }) {
     const button = e.target.closest?.("[data-a]"), action = button && actions[button.dataset.a];
     if (action && (state.data || action === open)) action(button.dataset.v);
   }, { signal: ctrl.signal });
+  addEventListener("online", () => { if (state.data) refresh(); }, { signal: ctrl.signal });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && state.offline) refresh(); }, { signal: ctrl.signal });
   // a faixa do período só some quando a janela fecha
   document.addEventListener("close", () => paintRange(root), { capture: true, signal: ctrl.signal });
 

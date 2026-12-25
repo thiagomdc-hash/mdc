@@ -1,10 +1,28 @@
-/* Chamadas à API do Planner. O Planner não grava sem internet: avisa e mantém o que foi digitado. */
+/* Chamadas à API do Planner e a cópia de cada ano neste aparelho.
+   Sem internet dá para consultar a cópia; para gravar, não: a tela avisa e mantém o que foi digitado. */
 export class ApiError extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
 
-export async function request(method, path, body) {
-  const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), 12000);
+// mesmo prefixo das cópias do Ponto: "Sair" apaga todas
+const PREFIX = "ponto-cache:planner:";
+const read = (key) => { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } };
+export function saveCopy(owner, year, data) {
+  try { localStorage.setItem(PREFIX + year, JSON.stringify({ owner, saved: Date.now(), data })); } catch { /* sem espaço: segue sem cópia */ }
+}
+/** Cópia de um ano, só para a conta que a guardou: {year, saved, data} ou null. */
+export function copyOf(owner, year) {
+  const copy = read(PREFIX + year);
+  return copy?.data && copy.owner === owner ? { year, ...copy } : null;
+}
+/** Cópia do ano pedido ou, se não houver, a do ano mais recente. */
+export function bestCopy(owner, year) {
+  const years = Object.keys(localStorage).filter((k) => k.startsWith(PREFIX)).map((k) => +k.slice(PREFIX.length)).sort((a, b) => b - a);
+  return [year, ...years].reduce((found, y) => found || copyOf(owner, y), null);
+}
+
+export async function request(method, path, body, limit = 12000) {
+  const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), limit);
   let res, data = null;
   try {
     res = await fetch(`/api/planner${path}`, {
@@ -14,7 +32,7 @@ export async function request(method, path, body) {
     });
     if (res.headers.get("content-type")?.includes("json")) data = await res.json();
   } catch {
-    throw new ApiError(0, method === "GET" ? "Sem conexão. O Planner precisa de internet para abrir." : "Sem conexão. Nada foi gravado: tente de novo quando a internet voltar.");
+    throw new ApiError(0, method === "GET" ? "Sem conexão. Tente de novo quando a internet voltar." : "Sem conexão. Nada foi gravado: tente de novo quando a internet voltar.");
   } finally { clearTimeout(timer); }
   if (res.ok) return data;
   if (res.status === 401) throw new ApiError(401, "Sua sessão expirou. Entre de novo para continuar.");
