@@ -45,7 +45,16 @@ services:
     image: caddy:2-alpine
     restart: unless-stopped
     depends_on: [ponto]
-    command: caddy reverse-proxy --from ${DOMAIN:?defina DOMAIN} --to ponto:8000
+    command:
+      - sh
+      - -c
+      - |
+        cat > /etc/caddy/Caddyfile <<'EOF'
+        168-75-109-68.sslip.io, orbitabr.duckdns.org {
+          reverse_proxy ponto:8000
+        }
+        EOF
+        exec caddy run --config /etc/caddy/Caddyfile
     ports:
       - "80:80"
       - "443:443"
