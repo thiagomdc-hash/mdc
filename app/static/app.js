@@ -49,7 +49,7 @@ const S = {
   rep: { mode: "week", anchor: new Date(), tag: "" },
   pendingAction: new URLSearchParams(location.search).get("action") || sessionStorage.getItem("ponto-action"),
   authError: new URLSearchParams(location.search).get("auth_error"),
-  authCfg: null, sug: [],  // sugestões dos agentes esperando aprovação
+  authCfg: null, options: [], sug: [],  // sugestões dos agentes esperando aprovação
 };
 
 // ---------------------------------------------------------------- api
@@ -366,15 +366,18 @@ function emptyDay(dateStr) {
 function viewDay() {
   const today = isoDate(new Date());
   let p = S.day ? { ...S.day, events: [...(S.day.events || [])] } : null;
-  const known = new Set((p?.events || []).map((e) => e.client_id).filter(Boolean));
+  const known = new Set([...(p?.events || []), ...(S.day?.tasks || [])].map((e) => e.client_id).filter(Boolean));
+  const tasks = [...(S.day?.tasks || [])];  // valem de um dia para o outro
   for (const it of S.pending) {
     if (known.has(it.client_id)) continue;
+    if (it.task) { tasks.push({ id: `p-${it.client_id}`, client_id: it.client_id, ts: it.ts, kind: it.action, ...it.task, pending: true }); continue; }
     const st = p ? replay(p.events) : "idle";
     if (!p || (it.event_type === "start" && (st === "idle" || st === "closed") && p.work_date !== it.ts.slice(0, 10))) p = emptyDay(it.ts.slice(0, 10));
     p.events.push({ id: `p-${it.client_id}`, client_id: it.client_id, event_type: it.event_type, ts: it.ts, note: it.note, source: "pending", pending: true });
   }
   if (!p || (p.work_date !== today && ["idle", "closed"].includes(replay(p.events)))) p = emptyDay(today);
   const c = computeLocal(p.events);
+  p.tasks = tasks.sort((a, b) => (a.ts < b.ts ? -1 : a.ts > b.ts ? 1 : 0));
   return Object.assign(p, { state: c.state, first_start: c.first, pauses_count: c.pauses,
     last_event: p.events.length ? { type: p.events.at(-1).event_type, ts: p.events.at(-1).ts } : null });
 }
@@ -466,15 +469,28 @@ async function loadToday() {
   S.day = await api("/api/status?full=1");
   return S.day;
 }
+/** Planos que dá para escolher; sem internet, os da última vez. */
+async function loadOptions() {
+  try { S.options = await api("/api/tasks/options"); } catch { /* mantém os anteriores */ }
+}
+
+/** Conta de planos e projetos pessoais; se o arquivo não chegou, o Ponto segue como antes. */
+const tasksOf = (p, now) => (typeof taskView === "function" ? taskView(p, now) : { company: null, personal: null, spans: [], personalSeconds: 0, inPause: 0, entries: null });
+const EV_STATE = { start: "working", resume: "working", pause: "paused", stop: "closed" };
+const spanText = (e) => (e.state === "personal" ? "no projeto pessoal" : e.state === "paused" ? "em pausa" : e.plan ? `em ${esc(e.plan.title)}` : "trabalhando");
 
 function timelineHTML(p) {
-  const evs = p.events || [], now = Date.now();
-  if (!evs.length) return '<p class="mut">Nenhuma marcação ainda.</p>';
-  return `<ol class="pt-o">${evs.map((e, i) => {
-    const next = evs[i + 1], kind = e.event_type === "pause" ? "em pausa" : e.event_type === "stop" ? "fora" : "trabalhando";
-    const mark = e.pending ? "esperando internet" : e.original_ts ? "editado" : e.source === "manual" ? "manual" : e.source === "offline" ? "sem internet" : "";
-    const gap = next || kind !== "fora" ? `<small ${next ? "" : 'id="tl-live"'}>${hm(((next ? tsMs(next.ts) : now) - tsMs(e.ts)) / 1000)} ${kind}</small>` : "";
-    return `<li class="${{ pause: "o-pa", stop: "o-fi" }[e.event_type] || ""}"><i></i><span><button data-ev="${e.id}"><b>${EV_LABEL[e.event_type]}</b></button>${mark ? `<em ${e.original_ts ? `title="Era ${esc(e.original_ts.slice(11))}"` : ""}>${mark}</em>` : ""}</span><time title="${e.ts.slice(11, 19)}">${e.ts.slice(11, 16)}</time>${gap}${e.note ? `<small class="nt">${esc(e.note)}</small>` : ""}</li>`;
+  const now = Date.now(), evs = p.events || [];
+  const list = tasksOf(p, now).entries || evs.map((e, i) => ({ event: e, state: EV_STATE[e.event_type], seconds: ((evs[i + 1] ? tsMs(evs[i + 1].ts) : now) - tsMs(e.ts)) / 1000, live: !evs[i + 1] }));
+  if (!list.length) return '<p class="mut">Nenhuma marcação ainda.</p>';
+  return `<ol class="pt-o">${list.map((x) => {
+    const e = x.event || x.task, own = x.task && x.task.kind !== "company";
+    const mark = e.pending ? "esperando internet" : own && e.kind === "personal" ? "pessoal" : e.original_ts ? "editado" : e.source === "manual" ? "manual" : e.source === "offline" ? "sem internet" : "";
+    const name = x.event ? EV_LABEL[e.event_type] : { personal_pause: "Pausa do projeto pessoal", personal_stop: "Fim do projeto pessoal" }[e.kind] || esc(e.title || "Sem plano");
+    const quiet = x.state === "closed" && x.live || x.state === "out" || x.state === "paused" && !x.live && x.seconds < 60;  // pausa que já abriu o projeto pessoal
+    const gap = quiet ? "" : `<small ${x.live ? 'id="tl-live"' : ""}>${hm(x.seconds)} ${x.state === "closed" ? "fora" : spanText(x)}</small>`;
+    const cls = x.task ? (e.kind === "personal" ? "o-pe" : own ? "o-pp" : "o-tr") : { pause: "o-pa", stop: "o-fi" }[e.event_type] || "";
+    return `<li class="${cls}" ${x.task && e.color ? `style="--c:${e.color}"` : ""}><i></i><span><button ${x.event ? `data-ev="${e.id}"` : `data-task="${e.id}"`}><b>${name}</b></button>${mark ? `<em ${e.original_ts ? `title="Era ${esc(e.original_ts.slice(11))}"` : ""}>${mark}</em>` : ""}</span><time title="${e.ts.slice(11, 19)}">${e.ts.slice(11, 16)}</time>${gap}${e.note ? `<small class="nt">${esc(e.note)}</small>` : ""}</li>`;
   }).join("")}</ol>`;
 }
 
@@ -503,25 +519,28 @@ async function loadBank(date) {
 }
 
 function renderHome() {
-  const p = viewDay();
-  const st = p.state, today = p.work_date === isoDate(new Date());
+  const p = viewDay(), w = tasksOf(p), own = w.personal;
+  const st = p.state, today = p.work_date === isoDate(new Date()), on = own?.paused ? "paused" : own ? "working" : st;  // o que está na tela: o projeto pessoal ou a jornada
   const button = (id, ic, label, on, cls = "") => `<button class="pt-b ${cls}" id="${id}" ${on ? "" : "disabled"}><span>${I[ic]}</span>${label}</button>`;
   shell(area(`<h2>${today ? "" : "Aberta desde "}${today ? longDate(parseDate(p.work_date)) : longDate(parseDate(p.work_date)).toLowerCase()}</h2>${dayOff(p)}${tagsHTML(p)}`, `
     <div class="pt-as"><p id="sync-pill" class="pt-al a-wait" role="status" hidden></p><div id="conflicts"></div><div id="alerts" role="status"></div></div>
     <div class="ck pt-c">
-      <section class="pt-h" id="hero" data-state="${st}" data-date="${p.work_date}">
-        <p class="pt-s s-${st}"><i></i><span id="st-label">${ST_LABEL[st]}</span></p>
+      <section class="pt-h" id="hero" data-state="${heroKey(p, w)}" data-date="${p.work_date}">
+        <p class="pt-s ${own ? "s-own" : `s-${st}`}" ${own ? `style="--c:${own.task.color || OWN_COLOR}"` : ""}><i></i><span id="st-label">${own ? `Projeto pessoal${own.paused ? " em pausa" : ""}` : ST_LABEL[st]}</span></p>
         <p class="pt-t" id="timer">00:00<small>:00</small></p>
         <p class="pt-u" id="timer-sub"></p>
-        <div class="pt-p">${button("b-pause", "pause", "Pausa", st === "working")}${button("b-play", "play", st === "idle" ? "Iniciar" : st === "closed" ? "Reabrir" : "Retomar", st !== "working", "go")}${button("b-stop", "stop", "Encerrar", st === "working" || st === "paused")}</div>
+        <div class="pt-p">${button("b-pause", "pause", "Pausa", on === "working")}${button("b-play", "play", on === "idle" ? "Iniciar" : on === "closed" ? "Reabrir" : "Retomar", on !== "working", "go")}${button("b-stop", "stop", "Encerrar", on === "working" || on === "paused")}</div>
+        ${workingOn(p, w)}
       </section>
       <section><header><h3>Linha do tempo</h3><a class="pt-l" href="#/day/${p.work_date}">Ver o dia</a><button class="pt-l" data-add>+ Marcação</button></header>${timelineHTML(p)}</section>
       <section><header><h3>Resumo</h3><a class="pt-l" href="#/reports">Ver a semana</a></header>
-        <dl class="pt-d">${row("Trabalhado", "", 'id="s-worked"')}${row("Pausas", "", 'id="s-pause"')}${row("Saldo do dia", "", 'id="s-bal"')}<div id="exit-card" hidden></div><div id="s-bank" hidden></div></dl></section>
+        <dl class="pt-d">${row("Trabalhado", "", 'id="s-worked"')}${row("Pausas", "", 'id="s-pause"')}<div id="s-own" hidden></div>${row("Saldo do dia", "", 'id="s-bal"')}<div id="exit-card" hidden></div><div id="s-bank" hidden></div></dl></section>
     </div>`), "home", { title: "Hoje", add: ADD });
 
-  $("#b-play").onclick = () => doAction("play");
+  $("#b-play").onclick = () => (own ? doTask("personal", own.task) : doAction("play"));
   $("#b-pause").onclick = () => doAction("pause");
+  $("#swap").onclick = () => taskSheet();
+  const back = $("#back"); if (back) back.onclick = () => doAction("play");
   $("#b-stop").onclick = () => askStop();
   $$("#add-ev, [data-add]").forEach((b) => b.onclick = () => eventSheet(viewDay(), null, () => refreshHome()));
   bindTags(p, () => refreshHome());
@@ -530,25 +549,31 @@ function renderHome() {
   renderConflicts();
   tick();
   startTimers();
+  if (!S.options.length) loadOptions();
   if (S.bank?.date !== p.work_date) loadBank(p.work_date);
 }
 
 function tick() {
   if (!$("#timer")) return;
   const p = viewDay();
-  if (p.state !== $("#hero")?.dataset.state || p.work_date !== $("#hero")?.dataset.date) return renderHome();
+  const w = tasksOf(p), own = w.personal;
+  if (heroKey(p, w) !== $("#hero")?.dataset.state || p.work_date !== $("#hero")?.dataset.date) return renderHome();
   const L = live(p);
-  const t = hms(L.worked);
+  const t = hms(own ? own.seconds : L.worked);
   $("#timer").innerHTML = `${t.slice(0, -3)}<small>${t.slice(-3)}</small>`;
-  $("#st-label").textContent = p.state === "paused" ? `Em pausa há ${hm(L.curPause)}` : p.state === "closed" ? `Jornada encerrada às ${p.last_event.ts.slice(11, 16)}` : ST_LABEL[p.state];
-  $("#timer-sub").textContent = L.target ? `Meta de ${hm(L.target)}, ${Math.floor((L.worked / L.target) * 100)}%` : "Sem meta hoje";
+  if (!own) $("#st-label").textContent = p.state === "paused" ? `Em pausa há ${hm(L.curPause)}` : p.state === "closed" ? `Jornada encerrada às ${p.last_event.ts.slice(11, 16)}` : ST_LABEL[p.state];
+  if ($("#co-time")) $("#co-time").textContent = hm(L.worked);
+  $("#timer-sub").textContent = own ? "Não conta para a empresa" : L.target ? `Meta de ${hm(L.target)}, ${Math.floor((L.worked / L.target) * 100)}%` : "Sem meta hoje";
   $("#s-worked").textContent = hm(L.worked);
-  $("#s-pause").textContent = hm(L.pause);
+  $("#s-pause").textContent = hm(L.pause - w.inPause);
+  $("#s-own").hidden = !w.personalSeconds;
+  if (w.personalSeconds) $("#s-own").innerHTML = `<dt>Projeto pessoal</dt><dd>${hm(w.personalSeconds)}</dd>`;
   const bal = $("#s-bal"), counted = L.target || L.worked;
   bal.textContent = counted ? hm(L.balance, true) : "—";
   bal.className = L.balance >= 0 ? "ps" : p.state === "closed" ? "ng" : "";
   const live1 = $("#tl-live");
-  if (live1) live1.textContent = `${hm((Date.now() - tsMs(p.last_event.ts)) / 1000)} ${p.state === "paused" ? "em pausa" : "trabalhando"}`;
+  const lastEntry = w.entries?.at(-1);
+  if (live1 && lastEntry) live1.innerHTML = `${hm(lastEntry.seconds)} ${spanText(lastEntry)}`;
   const exit = $("#exit-card"), bank = $("#s-bank");
   exit.hidden = !(L.exit && L.remaining > 0);
   if (!exit.hidden) {
@@ -563,7 +588,7 @@ function tick() {
   const alerts = [];
   const sset = S.settings;
   if (sset) {
-    if (p.state === "paused" && L.curPause > sset.pause_alert_minutes * 60) alerts.push({ k: "pause", m: `Pausa passou de ${hm(sset.pause_alert_minutes * 60)} (agora ${hm(L.curPause)}).` });
+    if (p.state === "paused" && !own && L.curPause > sset.pause_alert_minutes * 60) alerts.push({ k: "pause", m: `Pausa passou de ${hm(sset.pause_alert_minutes * 60)} (agora ${hm(L.curPause)}).` });
     if (p.first_start && (p.state === "working" || p.state === "paused")) {
       const span = (Date.now() - new Date(p.first_start).getTime()) / 1000;
       if (span > sset.max_continuous_minutes * 60) alerts.push({ k: "long", m: `Jornada aberta há ${hm(span)}. Esqueceu de encerrar?` });
@@ -576,7 +601,7 @@ function tick() {
     $("#alerts").innerHTML = alerts.map((a) => `<p class="pt-al ${a.ok ? "a-ok" : "a-late"}">${esc(a.m)}</p>`).join("");
     alerts.forEach((a) => notify(a.k, a.m, p));
   }
-  document.title = p.state === "working" ? `${t.slice(0, 5)} · Orbita` : "Orbita";
+  document.title = (own ? !own.paused : p.state === "working") ? `${t.slice(0, 5)} · Orbita` : "Orbita";
 }
 
 function notify(kind, msg, p) {
@@ -595,7 +620,7 @@ function startTimers() {
 }
 function stopTimers() { clearInterval(S.ticker); clearInterval(S.poller); }
 
-const dayKey = () => { const p = viewDay(); return `${p.work_date}:${p.state}:${p.events.length}:${p.tag}`; };
+const dayKey = () => { const p = viewDay(); return `${p.work_date}:${p.state}:${p.events.length}:${p.tag}:${JSON.stringify(p.tasks.map((x) => [x.ts, x.kind, x.title, x.color]))}`; };
 async function refreshHome(silent = false) {
   try {
     const prev = dayKey();
@@ -605,9 +630,14 @@ async function refreshHome(silent = false) {
   } catch (e) { if (!silent) fail(e); }
 }
 
+/** Horário do último toque, seja marcação ou troca de plano. */
+const lastStamp = (p) => [p.events.at(-1)?.ts, p.tasks.at(-1)?.ts].filter(Boolean).sort().at(-1);
+
 /** Toque nos botões: grava na fila do aparelho (funciona offline) e tenta enviar na hora. */
 async function doAction(action) {
   if (S.busy) return;
+  const own = tasksOf(viewDay()).personal;
+  if (own && !own.paused && action === "pause") return doTask("personal_pause");
   S.busy = true; vibrate();
   try {
     const p = viewDay();
@@ -617,7 +647,7 @@ async function doAction(action) {
     if (!evType) { toast("Ação indisponível agora", true); return; }
     const now = new Date();
     let ts = nowIso(now);
-    const lastTs = p.events.at(-1)?.ts;
+    const lastTs = lastStamp(p);
     if (lastTs && ts <= lastTs) ts = nowIso(new Date(tsMs(lastTs) + 1000));  // ordem estritamente crescente
     await OUTBOX.add({ client_id: crypto.randomUUID(), action, ts, event_type: evType, note: null });
     await loadPending();
@@ -632,7 +662,75 @@ async function doAction(action) {
   finally { S.busy = false; }
 }
 
+const OWN_COLOR = "#2f7480";
+const heroKey = (p, w) => [p.state, w.personal ? w.personal.paused ? "own-paused" : "own" : "", (w.personal?.task || w.company)?.title || ""].join("|");
+const planDot = (t) => `<i class="${t?.title ? "" : "no"}" ${t?.color ? `style="--c:${t.color}"` : ""}></i>`;
+
+/** Embaixo dos botões: o plano de agora e, no projeto pessoal, como ficou a jornada da empresa. */
+function workingOn(p, w) {
+  const at = w.personal?.task || w.company, [text, back] = { paused: ["Empresa em pausa", "Voltar"], closed: ["Jornada encerrada", ""], idle: ["Jornada não iniciada", ""], working: ["", ""] }[p.state];
+  return `<div class="wk"><small>Trabalhando em</small><p>${planDot(at)}<b>${esc(at?.title || "Sem plano")}</b><button class="pt-l" id="swap">Trocar</button></p>${
+    w.personal && text ? `<p class="co"><span>${text}${p.state === "idle" ? "" : ', <b id="co-time"></b>'}</span>${back ? `<button class="pt-l" id="back">${back}</button>` : ""}</p>` : ""}</div>`;
+}
+
+/** Guarda na fila do aparelho uma troca de plano; `kind` como em tasks.js. */
+async function doTask(kind, pick = null, quiet = false) {
+  if (S.busy) return;
+  S.busy = true; vibrate();
+  try {
+    const p = viewDay();
+    let ts = nowIso(new Date());
+    const last = lastStamp(p);
+    if (last && ts <= last) ts = nowIso(new Date(tsMs(last) + 1000));
+    if (kind === "personal" && p.state === "working") await OUTBOX.add({ client_id: crypto.randomUUID(), action: "pause", ts, event_type: "pause", note: null });
+    const id = pick?.item_id ?? pick?.id ?? null;
+    await OUTBOX.add({ client_id: crypto.randomUUID(), action: kind, ts, item_id: id, task: { item_id: id, title: pick?.title || null, category: pick?.category || null, color: pick?.color || null } });
+    await loadPending();
+    renderHome();
+    if (!quiet) toast({ company: pick ? `Trabalhando em ${pick.title}` : "Trabalhando sem plano", personal: "Projeto pessoal em andamento", personal_pause: "Projeto pessoal em pausa", personal_stop: "Projeto pessoal encerrado" }[kind] + (S.offline ? ", sem internet" : ""));
+    registerBackgroundSync();
+    syncNow();
+  } catch (e) { toast("Não foi possível registrar: " + (e.message || e), true); } finally { S.busy = false; }
+}
+
+/** Escolha do plano: da empresa ou pessoal. */
+async function taskSheet() {
+  await loadOptions();
+  const p = viewDay(), w = tasksOf(p), own = w.personal, cur = own?.task || w.company, at = own ? "personal" : "company";
+  const line = (o, kind) => { const now = kind === at && (o?.id ?? null) === (cur?.item_id ?? null) && !(kind === "company" && !o && cur); return `<button type="button" class="${now ? "on" : ""}" data-kind="${kind}" data-id="${o?.id ?? ""}">${planDot(o)}<span>${esc(o?.title || "Sem plano")}</span>${now ? "<em>agora</em>" : ""}</button>`; };
+  const of = (own0) => S.options.filter((o) => o.personal === own0), mine = of(true);
+  sheet("Trabalhando em", `<div class="wl"><h3>Empresa</h3>${of(false).map((o) => line(o, "company")).join("")}${line(null, "company")}
+    <h3>Pessoal, não conta para a empresa</h3>${mine.map((o) => line(o, "personal")).join("") || '<p class="mut">Nenhum projeto pessoal. No Planner, em Planos, crie ou edite uma categoria e marque “Pessoal”.</p>'}</div>
+    <div class="row" style="margin-top:14px"><span class="grow"></span><button class="btn" data-close>Fechar</button></div>`, (el, close) => {
+    $$("[data-kind]", el).forEach((b) => b.onclick = async () => {
+      const pick = S.options.find((o) => String(o.id) === b.dataset.id) || null, kind = b.dataset.kind;
+      close();
+      if (b.classList.contains("on") && !own?.paused) return;
+      await doTask(kind, pick);
+      if (kind !== "company" || !own) return;
+      if (p.state === "paused") doAction("play"); else doTask("personal_stop", null, true);  // voltou para a empresa
+    });
+  });
+}
+
+/** Corrige ou inclui um trecho de trabalho num plano. `edit` = { task, end } */
+async function planSheet(p, task, after) {
+  await loadOptions();
+  const personal = task.kind === "personal", end = tasksOf(p).spans.find((s) => s.task.id === task.id)?.end;
+  const known = S.options.filter((o) => o.personal === personal), list = task.item_id && !known.some((o) => o.id === task.item_id) ? [{ id: task.item_id, title: task.title }, ...known] : known;
+  sheet(personal ? "Projeto pessoal" : "Troca de plano", `<p class="mut">${longDate(parseDate(task.ts.slice(0, 10)))}</p>
+    <form id="tk-form" novalidate><label>Plano<select name="item">${personal && task.item_id ? "" : `<option value="">${personal ? esc(task.title) : "Sem plano"}</option>`}${list.map((o) => `<option value="${o.id}" ${o.id === task.item_id ? "selected" : ""}>${esc(o.title)}</option>`).join("")}</select></label>
+      <div class="two2"><label>${personal ? "Início" : "A partir de"}<input type="time" step="1" name="time" value="${task.ts.slice(11, 19)}"></label>${personal ? `<label>Fim<input type="time" step="1" name="end" value="${end ? end.ts.slice(11, 19) : ""}"></label>` : ""}</div>
+      <p class="err" role="alert"></p><div class="row" style="margin-top:14px"><button type="button" class="btn" id="tk-del" data-a="del">Excluir</button><span class="grow"></span><button type="button" class="btn" data-close>Cancelar</button><button class="btn go">Salvar</button></div></form>`, (el, close) => {
+    const f = $("#tk-form", el), del = $("#tk-del", el);
+    const run = async (opts, done) => { try { await api(`/api/tasks/${task.id}`, opts); close(); toast(done); after(); } catch (e) { $(".err", el).textContent = e.message; } };
+    f.onsubmit = (e) => { e.preventDefault(); if (!f.time.value) return ($(".err", el).textContent = "Informe o horário."); run({ method: "PUT", body: { item_id: +f.item.value || null, time: f.time.value, end: f.end?.value || null } }, "Registro salvo"); };
+    del.onclick = () => { if (del.dataset.armed) return run({ method: "DELETE" }, "Registro excluído"); del.dataset.armed = "1"; del.textContent = "Clique de novo para excluir"; };
+  });
+}
+
 function askStop() {
+  if (tasksOf(viewDay()).personal) return doTask("personal_stop");
   vibrate();
   sheet("Encerrar o expediente?", `<p class="mut">Encerre o dia ou registre só uma pausa.</p>
     <div class="row" style="margin-top:18px"><button class="btn" data-close>Cancelar</button><span class="grow"></span>
@@ -648,6 +746,11 @@ function bindTimeline(p, after) {
     if (ev?.pending) return toast("Esta marcação ainda não foi enviada. Poderá ser corrigida depois do envio.");
     eventSheet(p, ev, after);
   }));
+  $$("[data-task]").forEach((b) => b.onclick = () => {
+    const task = p.tasks.find((t) => String(t.id) === b.dataset.task);
+    if (task.pending) return toast("Este registro ainda não foi enviado. Poderá ser corrigido depois do envio.");
+    planSheet(p, ["personal_pause", "personal_stop"].includes(task.kind) ? tasksOf(p).spans.find((s) => s.end?.id === task.id).task : task, after);
+  });
 }
 
 function nextValidType(p) {
@@ -661,11 +764,13 @@ function eventSheet(p, ev, after) {
   const n = new Date();
   const defTime = ev ? ev.ts.slice(11, 19) : isToday ? `${pad(n.getHours())}:${pad(n.getMinutes())}:00` : "09:00:00";
   const type = ev ? ev.event_type : nextValidType(p);
-  const opts = Object.entries(EV_LABEL).map(([k, v]) => `<option value="${k}" ${k === type ? "selected" : ""}>${v}</option>`).join("");
+  const opts = Object.entries(EV_LABEL).map(([k, v]) => `<option value="${k}" ${k === type ? "selected" : ""}>${v}</option>`).join("") + (isNew && S.options.length ? '<option value="task">Trabalho em um plano</option>' : "");
+  const group = (own, label) => { const list = S.options.filter((o) => o.personal === own); return list.length ? `<optgroup label="${label}">${list.map((o) => `<option value="${o.id}">${esc(o.title)}</option>`).join("")}</optgroup>` : ""; };
   sheet(isNew ? "Marcação manual" : "Editar marcação", `<p class="mut">${longDate(parseDate(p.work_date))}</p>
     <form id="ev-form" novalidate>
       <div class="two2"><label>Marcação<select name="type">${opts}</select></label><label>Horário<input type="time" step="1" name="time" value="${defTime}" autofocus></label></div>
-      <label>Observação<textarea name="note" rows="2" placeholder="Ex.: esqueci de marcar a volta do almoço">${esc(ev?.note || "")}</textarea></label>
+      ${isNew ? `<div id="ev-plan" hidden><div class="two2"><label>Plano<select name="item">${group(false, "Empresa")}${group(true, "Pessoal")}</select></label><label id="ev-end">Até<input type="time" step="1" name="end"></label></div></div>` : ""}
+      <label id="ev-note">Observação<textarea name="note" rows="2" placeholder="Ex.: esqueci de marcar a volta do almoço">${esc(ev?.note || "")}</textarea></label>
       ${ev?.original_ts ? `<p class="mut" style="margin-top:10px">Horário registrado primeiro: ${ev.original_ts.slice(11)}</p>` : ""}
       <p class="err" id="ev-err" role="alert"></p>
       <div class="row" style="margin-top:14px">${isNew ? "" : '<button type="button" class="btn" id="ev-del" data-a="del">Excluir</button>'}<span class="grow"></span><button type="button" class="btn" data-close>Cancelar</button><button class="btn go" id="ev-save">Salvar</button></div>
@@ -677,9 +782,12 @@ function eventSheet(p, ev, after) {
       busy = true; error("");
       try { await call(); close(); toast(done); after(); } catch (err) { error(err.message || "Algo deu errado"); } finally { busy = false; }
     };
+    const isTask = () => f.type.value === "task", isOwn = () => isTask() && S.options.find((o) => o.id === +f.item.value)?.personal;
+    f.onchange = () => { if (!isNew) return; $("#ev-plan").hidden = !isTask(); $("#ev-note").hidden = isTask(); $("#ev-end").hidden = !isOwn(); };
     f.onsubmit = (e) => {
       e.preventDefault();
       if (!f.time.value) return error("Informe o horário.");
+      if (isTask()) return run(() => api(`/api/day/${p.work_date}/tasks`, { method: "POST", body: { item_id: +f.item.value, time: f.time.value, end: (isOwn() && f.end.value) || null } }), "Registro salvo");
       const body = { event_type: f.type.value, time: f.time.value, note: f.note.value.trim() };
       run(() => (isNew ? api(`/api/day/${p.work_date}/events`, { method: "POST", body: { ...body, note: body.note || null } }) : api(`/api/events/${ev.id}`, { method: "PATCH", body })), "Marcação salva");
     };
@@ -693,10 +801,11 @@ function eventSheet(p, ev, after) {
 async function renderDay(dateStr) {
   stopTimers();
   try {
-    const p = await api(`/api/day/${dateStr}`), d = parseDate(dateStr);
+    const p = await api(`/api/day/${dateStr}`), d = parseDate(dateStr), w = tasksOf(p);
+    loadOptions();
     shell(area(`<button class="pt-ar" id="day-back" aria-label="Voltar">${I.left}</button><h2>${longDate(d)}${d.getFullYear() === new Date().getFullYear() ? "" : ` de ${d.getFullYear()}`}</h2>${dayOff(p)}${tagsHTML(p)}`, `
       <div class="ck pt-c">
-        <section><header><h3>Resumo</h3></header><dl class="pt-d gde">${row("Trabalhado", hm(p.worked_seconds))}${row("Pausas", hm(p.pause_seconds))}${row("Meta", hm(p.target_minutes * 60))}${row("Saldo do dia", hm(p.balance_seconds, true), `class="${sign(p.balance_seconds)}"`)}</dl></section>
+        <section><header><h3>Resumo</h3></header><dl class="pt-d gde">${row("Trabalhado", hm(p.worked_seconds))}${row("Pausas", hm(p.pause_seconds - w.inPause))}${w.personalSeconds ? row("Projeto pessoal", hm(w.personalSeconds)) : ""}${row("Meta", hm(p.target_minutes * 60))}${row("Saldo do dia", hm(p.balance_seconds, true), `class="${sign(p.balance_seconds)}"`)}</dl></section>
         <section><header><h3>Linha do tempo</h3>${p.events?.length ? '<button class="pt-l" id="clear-day">Limpar o dia</button>' : ""}<button class="pt-l" data-add>+ Marcação</button></header>${timelineHTML(p)}</section>
         <section class="pt-f"><header><h3>Observação do dia</h3></header><textarea id="day-note" rows="4" aria-label="Observação do dia" placeholder="Ex.: reunião externa, compensação de horas">${esc(p.note || "")}</textarea></section>
       </div>`), "day", { title: "Dia", add: ADD, line: lineHTML(p) });
@@ -759,8 +868,8 @@ async function renderReports() {
     const csv = `<a class="pt-l" href="/api/export/csv?month=${isoDate(s).slice(0, 7)}${tag}">${week ? `CSV de ${MONTHS[s.getMonth()]}` : "Baixar CSV"}</a>`;
     const more = list.length > 10;
     $("#rep-body").innerHTML = `<div class="ck pt-c rp">
-      <section><header><h3>Resumo</h3></header><dl class="pt-d gde">${row("Média por dia", sm.average)}${row("Total", sm.total_worked)}${row("Banco de horas", hm(sm.bank_seconds, true), `class="${sign(sm.bank_seconds)}"`)}${row("Dias na meta", `${met} de ${worked.length}`)}${sm.days_on_off_days ? row("Dias em folga ou feriado", sm.days_on_off_days) : ""}</dl></section>
-      <section class="pt-g"><header><h3>Horas por dia</h3><p><i class="a"></i>Na meta<i class="b"></i>Abaixo<i class="h"></i>Hoje</p></header>${chartHTML(rep.days, week)}</section>
+      <section><header><h3>Resumo</h3></header><dl class="pt-d gde">${row("Média por dia", sm.average)}${row("Total", sm.total_worked)}${row("Banco de horas", hm(sm.bank_seconds, true), `class="${sign(sm.bank_seconds)}"`)}${row("Dias na meta", `${met} de ${worked.length}`)}${sm.days_on_off_days ? row("Dias em folga ou feriado", sm.days_on_off_days) : ""}</dl>${plansHTML(rep.plans)}</section>
+      <section class="pt-g"><header><h3>Horas por dia</h3><p><i class="a"></i>Na meta<i class="b"></i>Abaixo<i class="h"></i>Hoje${rep.days.some((d) => d.included && d.personal_seconds) ? '<i class="p"></i>Pessoal' : ""}</p></header>${chartHTML(rep.days, week)}</section>
       <section id="hist"><header><h3>Histórico</h3>${csv}</header>${list.length ? list.map(rowHTML).join("") : '<p>Nenhum registro neste período.</p>'}${more ? `<button class="pt-l" id="hist-all">Mostrar os outros ${list.length - 10} dias</button>` : ""}</section></div>`;
     $("#hist").classList.toggle("cut", more);
     if (more) $("#hist-all").onclick = (ev) => { $("#hist").classList.remove("cut"); ev.target.remove(); };
@@ -768,10 +877,20 @@ async function renderReports() {
   } catch (err) { fail(err); if (turn === renderReports.turn && $("#rep-body p")) $("#rep-body p").textContent = err.message; }
 }
 
+/** Horas por plano, com a empresa e o pessoal separados. */
+function plansHTML(plans) {
+  if (!plans?.length) return "";
+  const part = (own, label) => {
+    const list = plans.filter((p) => p.personal === own);
+    return list.length ? `<h4><span>${label}</span><span>${hm(list.reduce((a, p) => a + p.seconds, 0))}</span></h4>${list.map((p) => `<p>${planDot(p)}<span>${esc(p.title || "Sem plano")}</span><em>${hm(p.seconds)}</em></p>`).join("")}` : "";
+  };
+  return `<div class="hp"><h3>Horas por plano</h3>${part(false, "Empresa")}${part(true, "Pessoal")}</div>`;
+}
+
 function rowHTML(d) {
   const dt = parseDate(d.date), open = d.state === "working" || d.state === "paused";
   const span = d.first_in ? `${d.first_in} a ${open ? "agora" : d.last_out || "…"}` : d.is_weekend || offName(d) ? "Folga" : "Sem registro";
-  const notes = [WD3[dt.getDay()], offName(d), d.pause_seconds ? `pausa de ${hm(d.pause_seconds)}` : "", d.tag].filter(Boolean).map(esc).join(", ");
+  const notes = [WD3[dt.getDay()], offName(d), d.pause_seconds - (d.personal_pause_seconds || 0) >= 60 ? `pausa de ${hm(d.pause_seconds - (d.personal_pause_seconds || 0))}` : "", d.personal_seconds ? `${hm(d.personal_seconds)} pessoal` : "", d.tag].filter(Boolean).map(esc).join(", ");
   const balance = d.target_minutes || d.worked_seconds ? hm(d.balance_seconds, true) : "";
   return `<button class="pt-r hs" data-date="${d.date}"><var>${dt.getDate()}</var><span><b>${span}</b><small>${notes}</small></span><em>${d.worked_seconds ? hm(d.worked_seconds) : ""}<small class="${open || !balance ? "" : sign(d.balance_seconds)}">${balance}</small></em></button>`;
 }
@@ -779,11 +898,11 @@ function rowHTML(d) {
 function chartHTML(days, week) {
   const times = {}; days.forEach((d) => { if (d.target_minutes) times[d.target_minutes] = (times[d.target_minutes] || 0) + 1; });
   const goal = +(Object.entries(times).sort((a, b) => b[1] - a[1])[0]?.[0] || 0) * 60;
-  const max = Math.max(goal * 1.25, 3600, ...days.map((d) => d.worked_seconds * 1.04)), pc = (sec) => `${((sec / max) * 100).toFixed(1)}%`, today = isoDate(new Date()), at = days.findIndex((d) => d.date === today);
+  const max = Math.max(goal * 1.25, 3600, ...days.map((d) => Math.max(d.worked_seconds, d.personal_seconds || 0) * 1.04)), pc = (sec) => `${((sec / max) * 100).toFixed(1)}%`, today = isoDate(new Date()), at = days.findIndex((d) => d.date === today);
   return `<div class="pt-ch ${week ? "s" : "m"}">${goal ? `<span class="mt" style="bottom:${pc(goal)}"><small>Meta ${hm(goal)}</small></span>` : ""}${days.map((d, i) => {
     const dt = parseDate(d.date), n = dt.getDate(), off = d.is_weekend || offName(d), now = d.date === today, sec = d.included ? d.worked_seconds : 0;
     const cls = [now ? "h" : off ? "of" : "", now ? "" : sec >= d.target_minutes * 60 ? "a" : "b"].join(" ");
-    return `<div class="${cls}" ${d.future ? "" : `data-date="${d.date}"`} title="${n} de ${MONTHS[dt.getMonth()]}${offName(d) ? `, ${esc(offName(d))}` : ""}${sec ? `: ${hm(sec)}, saldo ${hm(d.balance_seconds, true)}` : ""}"><i style="height:${pc(sec)}"></i><b>${week || now || (n === 1 || n % 5 === 0) && (at < 0 || Math.abs(i - at) > 1) ? n : ""}</b>${week ? `<small>${WD3[dt.getDay()]}</small>` : ""}</div>`;
+    return `<div class="${cls}" ${d.future ? "" : `data-date="${d.date}"`} title="${n} de ${MONTHS[dt.getMonth()]}${offName(d) ? `, ${esc(offName(d))}` : ""}${sec ? `: ${hm(sec)}, saldo ${hm(d.balance_seconds, true)}` : ""}${d.personal_seconds ? `. Pessoal: ${hm(d.personal_seconds)}` : ""}"><i style="height:${pc(sec)}"></i>${d.included && d.personal_seconds ? `<i class="p" style="height:${pc(d.personal_seconds)}"></i>` : ""}<b>${week || now || (n === 1 || n % 5 === 0) && (at < 0 || Math.abs(i - at) > 1) ? n : ""}</b>${week ? `<small>${WD3[dt.getDay()]}</small>` : ""}</div>`;
   }).join("")}</div>`;
 }
 

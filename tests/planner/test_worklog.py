@@ -1,0 +1,191 @@
+"""Ponto e planos: em qual plano se trabalha, e projeto pessoal fora das horas da empresa."""
+from datetime import datetime
+import sqlite3
+
+import pytest
+
+from .test_api import API, item, ok, plan, year
+
+DAY = "2026-12-22"
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    import app.main as m
+
+    def at(text, day=DAY):
+        monkeypatch.setattr(m, "now_local", lambda: datetime.fromisoformat(f"{day}T{text}:00"))
+    at("08:00")
+    return at
+
+
+@pytest.fixture
+def work(client):
+    company, own = plan(client, name="Trabalho"), plan(client, name="Projetos", color="#2f7480", personal=True)
+    return {"a": item(client, company, title="Relatório"), "b": item(client, company, title="Curso"), "me": item(client, own, title="Meu site")}
+
+
+def tap(c, action, time, item_id=None, day=DAY, n=[0]):
+    n[0] += 1
+    r = ok(c.post("/api/sync", json={"events": [{"client_id": f"tap-{n[0]:08d}", "action": action, "ts": f"{day}T{time}:00", "item_id": item_id}]}))
+    assert r["results"][0]["status"] == "applied", r
+    return r["status"]
+
+
+def plans(c, start=DAY, end=DAY):
+    r = ok(c.get(f"/api/report?start={start}&end={end}"))
+    return {(p["title"], p["personal"]): p["seconds"] // 60 for p in r["plans"]}, r
+
+
+def test_category_is_company_or_personal(client):
+    p = plan(client)
+    assert p["personal"] is False
+    save = lambda **kw: ok(client.put(f"{API}/plans/{p['id']}", json={"name": "Estudos", **kw}))
+    assert save(personal=True)["personal"] is True
+    assert save(name="Estudos II")["personal"] is True  # app antigo no aparelho não apaga
+    item(client, p)
+    data = ok(client.get(f"{API}/export"))
+    assert data["plans"][0]["personal"] is True
+    assert ok(client.post(f"{API}/plans/carry", json={"year": 2027}), 201)[0]["personal"] is True
+
+
+def test_hours_go_to_the_chosen_plan(client, other, work, clock):
+    clock("18:00")
+    tap(client, "company", "07:59", work["a"]["id"])
+    tap(client, "play", "08:00")
+    tap(client, "company", "10:00", work["b"]["id"])
+    tap(client, "pause", "12:00")
+    tap(client, "play", "13:00")
+    tap(client, "company", "14:30")
+    day = tap(client, "stop_end", "17:00")
+    assert day["worked_seconds"] == 8 * 3600
+    got, r = plans(client)
+    assert got == {("Relatório", False): 120, ("Curso", False): 210, (None, False): 150}
+    assert [p["title"] for p in r["plans"]] == ["Curso", "Relatório", None]
+    assert year(client)["ponto"]["plans"] == {str(work["a"]["id"]): [7200, 0], str(work["b"]["id"]): [12600, 0]}
+    assert plans(other)[0] == {} and year(other)["ponto"]["plans"] == {}
+
+
+def test_personal_project_stays_out_of_the_company(client, work, clock):
+    clock("16:24")
+    tap(client, "play", "08:00")
+    tap(client, "pause", "12:00")
+    tap(client, "play", "13:00")
+    tap(client, "pause", "15:00")
+    day = tap(client, "personal", "15:00", work["me"]["id"])
+    assert day["worked_seconds"] == 6 * 3600 and day["state"] == "paused"
+    assert day["alerts"] == []  # a pausa é de propósito
+    assert [(t["kind"], t["title"]) for t in day["tasks"]] == [("personal", "Meu site")]
+    got, r = plans(client)
+    assert got == {("Meu site", True): 84, (None, False): 360}
+    d = r["days"][0]
+    assert (d["worked_seconds"], d["pause_seconds"], d["personal_seconds"], d["personal_pause_seconds"]) == (21600, 8640, 5040, 5040)
+    # retomar a empresa encerra o pessoal, também pelos atalhos
+    clock("16:30")
+    assert client.post("/api/action/play").status_code == 200
+    clock("18:30")
+    assert client.post("/api/action/stop?mode=end").status_code == 200
+    got, r = plans(client)
+    assert got == {("Meu site", True): 90, (None, False): 480} and r["summary"]["bank_seconds"] == 0
+    csv = client.get("/api/export/csv?month=2026-12").content.decode("utf-8-sig")
+    assert "Meu site" not in csv and "essoal" not in csv and "02:30" in csv  # para a empresa, foi pausa
+    assert year(client)["ponto"]["plans"] == {str(work["me"]["id"]): [0, 5400]}
+
+
+def test_personal_without_a_workday_and_pausing_it(client, work, clock):
+    clock("22:00")
+    tap(client, "personal", "19:00", work["me"]["id"])
+    tap(client, "personal_pause", "20:00")
+    tap(client, "personal", "20:30", work["me"]["id"])
+    tap(client, "personal_stop", "21:00")
+    got, r = plans(client)
+    assert got == {("Meu site", True): 90}
+    assert r["days"][0]["state"] == "idle" and r["days"][0]["worked_seconds"] == 0
+    assert r["summary"]["days_worked"] == 0
+
+
+def test_personal_left_open_ends_when_the_next_day_starts(client, work, clock):
+    tap(client, "personal", "08:00", work["me"]["id"])
+    clock("08:00", "2026-12-23")
+    tap(client, "play", "08:00", day="2026-12-23")
+    clock("12:00", "2026-12-23")
+    got, _ = plans(client, DAY, "2026-12-23")
+    assert got == {("Meu site", True): 24 * 60, (None, False): 240}
+
+
+def test_offline_repeat_and_unknown_plan(client, other, work, clock):
+    clock("12:00")
+    body = {"events": [{"client_id": "same-tap-1", "action": "personal", "ts": f"{DAY}T10:00:00", "item_id": work["me"]["id"]}]}
+    assert [ok(client.post("/api/sync", json=body))["results"][0]["status"] for _ in range(2)] == ["applied", "duplicate"]
+    # plano de outra pessoa ou já excluído: o tempo fica, sem nome alheio
+    body["events"][0]["client_id"] = "same-tap-2"
+    assert ok(other.post("/api/sync", json=body))["results"][0]["status"] == "applied"
+    assert plans(other)[0] == {("Projeto pessoal", True): 120}
+
+
+def test_deleted_plan_keeps_its_hours(client, work, clock):
+    clock("12:00")
+    tap(client, "company", "08:00", work["a"]["id"])
+    tap(client, "play", "08:00")
+    ok(client.delete(f"{API}/plan-items/{work['a']['id']}"))
+    assert plans(client)[0] == {("Relatório", False): 240}
+    back = item(client, year(client)["plans"][0], title="Relatório")  # desfazer cria com outro id
+    assert year(client)["ponto"]["plans"] == {str(back["id"]): [14400, 0]}
+
+
+def test_options(client, other, work, clock):
+    names = lambda c: [(o["title"], o["personal"]) for o in ok(c.get("/api/tasks/options"))]
+    item(client, year(client)["plans"][0], title="Acabou", status="done")
+    old = plan(client, y=2027, name="Depois")
+    item(client, old, title="Só em 2027")
+    item(client, old, title="Já começou", start="2026-12-01", end="2027-02-01")
+    assert names(client) == [("Relatório", False), ("Curso", False), ("Meu site", True), ("Já começou", False)]
+    assert names(other) == []
+
+
+def test_manual_records(client, other, work, clock):
+    clock("18:00")
+    tap(client, "play", "08:00"); tap(client, "pause", "12:00"); tap(client, "play", "14:00"); tap(client, "stop_end", "17:00")
+    url, me = f"/api/day/{DAY}/tasks", work["me"]["id"]
+    ok(client.post(url, json={"item_id": work["a"]["id"], "time": "09:00"}), 201)
+    ok(client.post(url, json={"item_id": me, "time": "12:30", "end": "13:30"}), 201)
+    assert plans(client)[0] == {("Relatório", False): 360, (None, False): 60, ("Meu site", True): 60}
+    assert "08:00 às 12:00" in client.post(url, json={"item_id": me, "time": "11:00", "end": "12:30"}).json()["detail"]
+    assert client.post(url, json={"item_id": me, "time": "17:30", "end": "19:00"}).status_code == 422
+    assert client.post("/api/day/2026-12-21/tasks", json={"item_id": me, "time": "17:30"}).status_code == 422
+    assert other.post(url, json={"item_id": me, "time": "12:30"}).status_code == 404
+    rows = {t["kind"]: t for t in ok(client.get(f"/api/day/{DAY}"))["tasks"]}
+    mine, company = rows["personal"], rows["company"]
+    ok(client.put(f"/api/tasks/{mine['id']}", json={"item_id": me, "time": "12:10", "end": "13:50"}))
+    ok(client.put(f"/api/tasks/{company['id']}", json={"item_id": work["b"]["id"], "time": "10:00"}))
+    assert plans(client)[0] == {("Curso", False): 300, (None, False): 120, ("Meu site", True): 100}
+    assert client.put(f"/api/tasks/{company['id']}", json={"item_id": me, "time": "10:00"}).status_code == 422
+    assert other.put(f"/api/tasks/{company['id']}", json={"time": "10:00"}).status_code == 404 == other.delete(f"/api/tasks/{mine['id']}").status_code
+    ok(client.delete(f"/api/tasks/{mine['id']}"))
+    assert [t["kind"] for t in ok(client.get(f"/api/day/{DAY}"))["tasks"]] == ["company"]
+    ok(client.delete(f"/api/day/{DAY}/events"))
+    assert ok(client.get(f"/api/day/{DAY}"))["tasks"] == []
+
+
+def test_agents_do_not_see_it(client, work, clock):
+    import json
+    import app.main as m
+    clock("12:00")
+    tap(client, "personal", "10:00", work["me"]["id"])
+    key = ok(client.post("/api/agents", json={"name": "Agente", "planner": False, "ponto": True}), 201)["key"]
+    for name, args in (("consultar_ponto_do_dia", {}), ("consultar_horas", {"inicio": DAY, "fim": DAY})):
+        r = client.post("/mcp", headers={"Authorization": f"Bearer {key}"},
+                        json={"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": args}})
+        assert r.status_code == 200 and "Meu site" not in r.text and "essoal" not in r.text
+
+
+def test_old_database_gains_the_flag(tmp_path):
+    from app import planner
+    from app.planner.schema import SCHEMA
+    conn = sqlite3.connect(tmp_path / "old.db")
+    conn.row_factory = sqlite3.Row
+    line = next(x for x in SCHEMA.splitlines() if x.strip().startswith("personal "))
+    conn.executescript(SCHEMA.replace(line + "\n", ""))
+    conn.execute("INSERT INTO planner_plan_categories (owner, year, name, color) VALUES ('pin', 2026, 'X', '#111111')")
+    planner.init(conn); planner.init(conn)
+    assert conn.execute("SELECT personal FROM planner_plan_categories").fetchone()[0] == 0

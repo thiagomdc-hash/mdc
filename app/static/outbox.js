@@ -1,6 +1,7 @@
 /* Ponto — fila offline de marcações (IndexedDB).
    Usada pela página (app.js) e pelo service worker (sincronização em segundo plano).
-   Cada item: { client_id, action, ts, event_type, note } — ts é a hora local do toque. */
+   Cada item: { client_id, action, ts, event_type, note } ou, na troca de plano,
+   { client_id, action, ts, item_id, task: nome e cor } — ts é a hora local do toque. */
 "use strict";
 
 const OUTBOX = (() => {
@@ -43,7 +44,7 @@ const OUTBOX = (() => {
           method: "POST",
           credentials: "same-origin",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ events: items.map(({ client_id, action, ts, note }) => ({ client_id, action, ts, note: note || null })) }),
+          body: JSON.stringify({ events: items.map(({ client_id, action, ts, note, item_id }) => ({ client_id, action, ts, note: note || null, item_id: item_id ?? null })) }),
         });
         clearTimeout(timer);
         if (!res.ok) { const err = new Error(`sync ${res.status}`); err.status = res.status; throw err; }

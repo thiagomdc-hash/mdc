@@ -38,3 +38,9 @@ export function targetIn({ ponto, holidays }, start, end) {
   }
   return { days, minutes };
 }
+
+/** Horas somadas num plano desde o começo: as da empresa e, à parte, as pessoais. */
+export const itemHours = ({ ponto }, id) => {
+  const [company, personal] = ponto?.plans?.[id] || [0, 0];
+  return [company >= 60 && hm(company), personal >= 60 && `${hm(personal)} pessoal`].filter(Boolean).map((t) => `<em>${t}</em>`).join("");
+};

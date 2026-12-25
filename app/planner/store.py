@@ -200,7 +200,8 @@ class Store:
 
     def _plan(self, row: sqlite3.Row) -> dict:
         rows = self._all("planner_plan_items", "category_id = ?", (row["id"],))
-        return {"id": row["id"], "name": row["name"], "color": row["color"], "items": [self._item(r) for r in rows]}
+        return {"id": row["id"], "name": row["name"], "color": row["color"], "personal": bool(row["personal"]),
+                "items": [self._item(r) for r in rows]}
 
     def plans(self, year: int) -> list[dict]:
         return [self._plan(r) for r in self._all("planner_plan_categories", "year = ?", (year,))]
@@ -221,7 +222,7 @@ class Store:
 
     def add_plan(self, body: m.PlanIn) -> dict:
         plan_id = self._insert("planner_plan_categories", year=body.year, name=body.name,
-                               color=body.color or self._free_color(body.year))
+                               color=body.color or self._free_color(body.year), personal=int(body.personal))
         self._place("planner_plan_categories", "year", body.year, plan_id, body.position)
         for item in body.items:
             self.add_item(plan_id, item.model_copy(update={"position": None}))
@@ -229,7 +230,8 @@ class Store:
 
     def save_plan(self, plan_id: int, body: m.PlanPatch) -> dict:
         row = self._own("planner_plan_categories", plan_id)
-        self._update("planner_plan_categories", plan_id, name=body.name, color=body.color or row["color"])
+        self._update("planner_plan_categories", plan_id, name=body.name, color=body.color or row["color"],
+                     personal=row["personal"] if body.personal is None else int(body.personal))
         return self._plan(self._own("planner_plan_categories", plan_id))
 
     def add_item(self, plan_id: int, body: m.ItemIn) -> dict:
@@ -300,7 +302,7 @@ class Store:
                                         for s in i["subitems"] if not s["done"]])
                      for i in plan["items"] if i["status"] != "done"]
             if items:
-                self.add_plan(m.PlanIn(year=year, name=plan["name"], color=plan["color"], items=items))
+                self.add_plan(m.PlanIn(year=year, name=plan["name"], color=plan["color"], personal=plan["personal"], items=items))
         return self.plans(year)
 
     # ------------------------------------------------------------ o ano

@@ -16,7 +16,7 @@ def report(c, start, end):
 
 
 def test_year_brings_hours(client, other):
-    assert year(client)["ponto"] == {"targets": [480] * 5 + [0, 0], "days": {}}  # quem não usa o Ponto não recebe nada
+    assert year(client)["ponto"] == {"targets": [480] * 5 + [0, 0], "days": {}, "plans": {}}  # quem não usa o Ponto não recebe nada
     work(client, "2026-12-14")
     days = year(client)["ponto"]["days"]
     assert days["2026-12-14"] == [9 * 3600, 8 * 3600]

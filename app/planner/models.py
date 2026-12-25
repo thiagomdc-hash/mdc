@@ -125,6 +125,7 @@ class PlanIn(BaseModel):
     year: Year
     name: Name
     color: Optional[Color] = None
+    personal: bool = False
     position: Optional[Position] = None
     items: list[ItemIn] = Field(default_factory=list, max_length=500)
 
@@ -132,6 +133,7 @@ class PlanIn(BaseModel):
 class PlanPatch(BaseModel):
     name: Name
     color: Optional[Color] = None
+    personal: Optional[bool] = None
 
 
 class CarryIn(BaseModel):

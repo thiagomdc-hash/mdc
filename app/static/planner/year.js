@@ -1,7 +1,7 @@
 /* Tela Ano: linha do ano, caixa de planos, doze rodas, régua do mês e mês ampliado. */
 import { INITIALS, MONTHS, addDays, businessDays, daysBetween, daysInMonth, eventsInMonth, eventsOn, iso, monthName, weekday, between, dayMonth, period, plural, shortDate, shortPeriod, yearProgress } from "./calendar.js";
 import { $, $$, EVENT_STATUS, PLAN_STATUS, SEGMENT_ORDER, allPlans, carryButton, doneCount, esc, kindType, reducedMotion, typeOf, visibleEvents, visibleHolidays } from "./dom.js";
-import { dayHours, monthHours } from "./hours.js";
+import { dayHours, itemHours, monthHours } from "./hours.js";
 import { rulerRows } from "./ruler.js";
 import { dayColumns, timelineRows } from "./timeline.js";
 import { markPath, monthMarks, pinPath, point, ring, rod } from "./wheel.js";
@@ -143,7 +143,7 @@ function monthPlans(state, year, month) {
     const text = done ? "Feito" : late ? "Prazo passou" : left > 1 ? `Faltam ${left} dias` : left ? "Falta 1 dia" : "Termina hoje";
     const until = Math.max(from, Math.min(to - (ends ? 0.5 : 0), done ? total : now - 0.5));
     const origin = !sub && p.year && p.year !== state.year ? `<em>de ${p.year}</em>` : "";  // item de outro ano que passa por este
-    return `<button data-a="${sub ? "sub" : "item"}" data-v="${i.id}" title="${esc(i.title)}: ${shortPeriod(i, state.year)}, ${PLAN_STATUS[i.status]}" class="${sub ? `su ${from === startOf(parent) ? "" : "md"}` : ""} s-${i.status} ${done ? "dn" : ""} ${late ? "lt" : ""} ${ends ? "fi" : "go2"}" style="--f:${from};--t:${to};--p:${until}${sub ? `;--i:${n};--k:${p.color}` : ""}"><span>${sub ? "" : `<i style="background:${p.color}"></i>`}<b>${esc(i.title)}</b>${origin}</span><small>${text}${
+    return `<button data-a="${sub ? "sub" : "item"}" data-v="${i.id}" title="${esc(i.title)}: ${shortPeriod(i, state.year)}, ${PLAN_STATUS[i.status]}" class="${sub ? `su ${from === startOf(parent) ? "" : "md"}` : ""} s-${i.status} ${done ? "dn" : ""} ${late ? "lt" : ""} ${ends ? "fi" : "go2"}" style="--f:${from};--t:${to};--p:${until}${sub ? `;--i:${n};--k:${p.color}` : ""}"><span>${sub ? "" : `<i style="background:${p.color}"></i>`}<b>${esc(i.title)}</b>${sub ? "" : itemHours(state.data, i.id)}${origin}</span><small>${text}${
       ends ? "" : `<em>${late ? " em " : done ? ", prazo " : ", até "}${shortDate(i.end, state.year)}</em>`}</small><u></u><u class="pa"></u><var>${ends ? to : '<svg viewBox="0 0 8 12" width="8" height="12" aria-hidden="true"><path d="M1.5 1.5 6.5 6l-5 4.5"/></svg>'}</var></button>`;
   };
   const group = ([p, i]) => row([p, i], 0) + i.subitems.filter(crosses).sort(byEnd).map((s, at) => row([p, { ...s, status: s.done ? "done" : i.status === "done" ? "todo" : i.status }], at + 1, i)).join("");
