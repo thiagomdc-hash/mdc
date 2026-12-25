@@ -391,16 +391,23 @@ i.s-todo { box-shadow: inset 0 0 0 1px #77776f; }
 .pms h4 { line-height: 20px; margin: 0; }
 .pms header span { font-size: 12px; color: #4c4c47; }
 .pms button { display: flex; align-items: flex-start; position: relative; width: 100%; height: 44px; cursor: pointer; color: #5d5d58; text-align: left; white-space: nowrap; }
+.pms .s-todo { --b: #77776f; }
 .pms .s-done { --b: var(--s-done); }
 .pms .s-doing { --b: var(--s-doing); }
 .pms .s-partial { --b: var(--s-partial); }
 .pms .s-stopped { --b: var(--s-stopped); }
-.pms button>span { position: sticky; left: 0; z-index: 1; display: inline-flex; align-items: center; gap: 8px; margin: 4px auto 0 calc(var(--f)/var(--n)*100%); padding-right: 8px; background: #f1f0ea; }
+.pms button::before { content: ""; flex: none; width: calc(var(--f)/var(--n)*100%); }
+.pms button>span { position: sticky; left: 0; z-index: 1; display: inline-flex; align-items: center; gap: 8px; margin: 4px auto 0 0; padding-right: 8px; background: #f1f0ea; }
 .pms i { width: 7px; height: 7px; border-radius: 50%; flex: none; }
 .pms b { font-size: 12.5px; font-weight: 500; color: #111; }
 .pms button:hover b { text-decoration: underline; text-underline-offset: 3px; }
 .pms small { position: absolute; right: 0; top: 4px; font-size: 11.5px; line-height: 20px; }
 .pms em { font-style: normal; }
+.pms span em { font-size: 11.5px; color: #4c4c47; }
+.pms .su>span { padding-left: 15px; }
+.pms .su b { font-weight: 400; }
+.pms .su u { height: 1px; }
+.pms .su u.pa { height: 2px; }
 .pms u { position: absolute; bottom: 10px; height: 2px; transform: translateY(50%); left: calc(var(--f)/var(--n)*100%); right: 2px; background: color-mix(in srgb,var(--b) 48%,#f1f0ea); }
 .pms .fi u { right: calc((var(--n) - var(--t) + .5)/var(--n)*100%); }
 .pms u.pa { height: 4px; right: calc((var(--n) - var(--p))/var(--n)*100%) !important; background: var(--b); }
@@ -414,7 +421,7 @@ i.s-todo { box-shadow: inset 0 0 0 1px #77776f; }
 @media (max-width:640px) {
   .pms { width: 930px; }
   .pms button { height: 50px; }
-  .pms button>span { margin-top: 10px; margin-right: 0; max-width: 235px; }
+  .pms button>span { margin-top: 10px; margin-right: 0; max-width: 235px; right: 118px; }
   .pms b { overflow: hidden; text-overflow: ellipsis; }
   .pms small { position: sticky; z-index: 1; top: auto; margin: 10px 0 0 auto; padding-left: 8px; background: #f1f0ea; }
   .pms .go2 small em { display: none; }
