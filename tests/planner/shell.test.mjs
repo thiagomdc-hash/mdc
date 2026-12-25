@@ -111,3 +111,12 @@ test("no celular, Ano abre sempre na roda do mês de hoje; no computador, nas do
   assert.deepEqual(page.errors, []);
   const wide = await app.open("#/ano"); assert.equal(await wide.locator(".tw article").count(), 12);
 });
+
+test("o app se chama Orbita; Ponto e Planner são as áreas dele", opts, async () => {
+  const manifest = await (await fetch(`${app.base}/manifest.webmanifest`)).json();
+  assert.deepEqual([manifest.name, manifest.short_name, manifest.id], ["Orbita", "Orbita", "/"]);
+  assert.match(await (await fetch(app.base)).text(), /<title>Orbita<\/title>/);
+  for (const [hash, title] of [["#/", /Orbita$/], ["#/reports", /^Orbita$/], ["#/ano", /Orbita$/]]) { const page = await app.open(hash); await page.waitForSelector("#hd .ln0"); await page.waitForTimeout(200); assert.match(await page.title(), title); await page.close(); }
+  let page = await app.open("#/settings"); await page.waitForSelector('#app-version:has-text("Orbita v")'); await page.close();
+  page = await app.open("", { cookie: null }); assert.equal(await page.textContent(".login h1"), "Orbita");
+});

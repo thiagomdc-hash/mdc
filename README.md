@@ -1,4 +1,4 @@
-# Ponto e Planner — jornada de trabalho e planejamento do ano, self-hosted
+# Orbita — jornada de trabalho e planejamento do ano, self-hosted
 
 Um app, dois espaços:
 
@@ -293,9 +293,9 @@ o app, cada uma deve entrar com a sua própria conta Google em vez do PIN.
 > próprio Google, anterior ao seu app. Para convidar qualquer pessoa sem precisar cadastrá-la lá
 > antes, publique o app em **Produção** na tela de consentimento OAuth.
 
-1. Acesse o [Google Cloud Console](https://console.cloud.google.com/) e crie um projeto (ex.: "Ponto").
+1. Acesse o [Google Cloud Console](https://console.cloud.google.com/) e crie um projeto (ex.: "Orbita").
 2. **APIs e serviços → Tela de consentimento OAuth** (ou *Google Auth Platform*):
-   - tipo de usuário **Externo**; nome do app "Ponto"; e-mail de suporte;
+   - tipo de usuário **Externo**; nome do app "Orbita"; e-mail de suporte;
    - escopos: nenhum além dos padrão (`openid`, `email`). Como são escopos básicos, não é
      preciso passar por verificação do Google;
    - em **Público-alvo / Usuários de teste**, adicione o(s) seu(s) e-mail(s). Para uso pessoal, o app

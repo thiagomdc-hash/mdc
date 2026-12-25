@@ -1,7 +1,7 @@
 {
-  "name": "Ponto — Jornada de Trabalho",
-  "short_name": "Ponto",
-  "description": "Controle minimalista da jornada de trabalho diária",
+  "name": "Orbita",
+  "short_name": "Orbita",
+  "description": "Jornada de trabalho e planejamento do ano",
   "lang": "pt-BR",
   "id": "/",
   "start_url": "/",

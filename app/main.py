@@ -1,5 +1,5 @@
 """
-Ponto — controle de jornada de trabalho self-hosted.
+Orbita — jornada de trabalho (Ponto) e planejamento do ano (Planner), self-hosted.
 
 FastAPI + SQLite (stdlib). Um único arquivo de backend, sem ORM, pensado para
 rodar com poucos MB de RAM numa VPS Always Free (ARM64 ou AMD64).
@@ -95,7 +95,7 @@ TRANSITIONS: dict[str, dict[str, str]] = {
     "closed": {"resume": "working"},
 }
 # Versão do app. Ao mudar, atualize também APP_VERSION em static/app.js e o CACHE em static/sw.js.
-APP_VERSION = "1.4.7"
+APP_VERSION = "1.4.8"
 
 WEEKDAYS_PT = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"]
 
@@ -864,7 +864,7 @@ def send_webhook(url: str, fmt: str, title: str, message: str, kind: str) -> Non
             headers = {"Content-Type": "application/json"}
         else:  # ntfy (texto puro + cabeçalhos) — funciona com ntfy.sh ou instância própria
             data = message.encode()
-            headers = {"Title": title.encode("ascii", "ignore").decode() or "Ponto",
+            headers = {"Title": title.encode("ascii", "ignore").decode() or "Orbita",
                        "Tags": "alarm_clock", "Priority": "high"}
         req = urllib.request.Request(url, data=data, headers=headers, method="POST")
         _webhook_opener.open(req, timeout=10).read()
@@ -900,7 +900,7 @@ def check_alerts_once() -> None:
                     _sent_alerts.add(key)
                     to_send.append((url, settings.get("webhook_format", "ntfy"), a["message"], a["kind"]))
     for url, fmt, message, kind in to_send:
-        send_webhook(url, fmt, "Ponto", message, kind)
+        send_webhook(url, fmt, "Orbita", message, kind)
 
 
 async def alert_loop() -> None:
@@ -959,7 +959,7 @@ async def lifespan(_: FastAPI):
     prune_task.cancel()
 
 
-app = FastAPI(title="Ponto", version=APP_VERSION, lifespan=lifespan, docs_url="/api/docs", redoc_url=None,
+app = FastAPI(title="Orbita", version=APP_VERSION, lifespan=lifespan, docs_url="/api/docs", redoc_url=None,
               openapi_url="/api/openapi.json")
 
 
@@ -1648,7 +1648,7 @@ def backup(_: str = Depends(require_admin)):
         dst.close()
         src.close()
     stamp = now_local().strftime("%Y%m%d-%H%M")
-    return FileResponse(tmp, filename=f"ponto-backup-{stamp}.db", media_type="application/x-sqlite3",
+    return FileResponse(tmp, filename=f"orbita-backup-{stamp}.db", media_type="application/x-sqlite3",
                         background=BackgroundTask(os.unlink, tmp))
 
 
@@ -1726,7 +1726,7 @@ def test_webhook(ident: tuple[str, str] = Depends(identity)):
         s = get_settings(conn, owner)
     if not s.get("webhook_url"):
         raise HTTPException(422, "Configure a URL do webhook primeiro.")
-    send_webhook(s["webhook_url"], s["webhook_format"], "Ponto", "Notificação de teste do Ponto ✔", "test")
+    send_webhook(s["webhook_url"], s["webhook_format"], "Orbita", "Notificação de teste do Orbita ✔", "test")
     return {"ok": True}
 
 
