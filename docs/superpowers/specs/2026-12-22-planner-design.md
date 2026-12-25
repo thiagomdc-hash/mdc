@@ -1,22 +1,16 @@
-# Planner — etapa 1: o ano em doze rodas
+# Ponto + Planner — etapa 1: o ano em doze rodas
 
 **Visual aprovado em 24/12/2026: "Fios".** Referência clicável, com dados fictícios:
 `docs/superpowers/specs/2026-12-24-planner-visual.html`. Medidas, cores e proporções saem dela;
 em conflito com o texto, este documento vence.
 
-> **Decisão mais recente do dono, que vence o que estiver em contrário abaixo e no plano:** o Planner entra
-> **no app do Ponto** (um endereço, um login, um container, um backup), e não mais como app separado; e o Ponto
-> passa a usar o visual do Planner, sem mudar regras nem funções de marcação. O código do Planner fica em
-> módulo próprio, com tabelas próprias no mesmo banco. O menu ainda está em escolha. Este documento e o plano
-> precisam ser revistos por inteiro depois dela, **antes de construir**.
-
 ## Intenção
-App pessoal de planejamento, separado do Ponto, em Docker na mesma VPS Oracle. O produto final
+Área de planejamento **dentro do app Ponto**: um endereço, um login, um container e um backup. O produto final
 cobre tarefas e finanças; será feito por etapas. Esta etapa substitui a planilha anual do dono:
 datas do ano, período de trabalho e planos por categoria.
 
 O dono pediu: Docker na VPS Oracle, por etapas, calendário anual, agendas, atividades por categoria.
-Escolheu: app separado e o visual acima. As propostas nossas estão marcadas com **(decisão nossa)**.
+Escolheu primeiro um app separado e depois juntar ao Ponto; vale a junção, com o menu "Dois espaços" e o Ponto no visual do Planner. As propostas nossas estão marcadas com **(decisão nossa)**.
 
 ## Objetivos
 - Ver o ano inteiro de uma vez, com quanto passou e quanto falta.
@@ -32,21 +26,46 @@ Google Agenda, notificações, edição sem internet, compartilhar entre pessoas
 - Data aparecer no dia errado (fuso, ano bissexto, virada de ano).
 - Uma pessoa ver dados de outra.
 - Perder o que foi digitado ou importado.
-- Publicar o Planner derrubar o Ponto.
+- O Planner derrubar o Ponto, ou o Ponto perder registros ou marcações sem internet.
 - Dados pessoais do dono irem para este repositório, que é público.
 
 ## Abordagem
-App próprio na pasta `planner/` deste repositório, com a base do Ponto (FastAPI, SQLite, JavaScript
-puro), mas container, banco, login e endereço próprios. Descartadas: área dentro do Ponto (pelo dono)
-e framework com build e PostgreSQL (mais memória e manutenção sem ganho neste tamanho).
+O Planner é um módulo do Ponto (FastAPI, SQLite, JavaScript puro): servidor em `app/planner/`, telas em
+`app/static/planner/`, rotas em `/api/planner/` e tabelas próprias `planner_*` no mesmo banco. O isolamento é
+regra: as tabelas do Ponto não são alteradas; as telas do Planner só carregam quando abertas, e um erro nelas
+mostra "Não foi possível abrir o Planner" sem afetar o Ponto. Descartados: app separado (pelo dono) e framework
+com build e PostgreSQL (mais memória e manutenção sem ganho neste tamanho).
+
+**O Ponto muda só na aparência.** Regras de cálculo, API, widget, atalhos do ícone, alertas, fila sem internet,
+CSV, backup, convites e endereços (`#/`, `#/reports`, `#/day/…`, `#/settings`) continuam iguais.
 
 ## Telas
-Duas abas, **Ano** e **Planos**, mais **Ajustes**. O botão principal é "+ Data" e, em
-Planos, "+ Categoria". As áreas são separadas por fios, sem sombras;
-só a caixa de planos tem fundo.
+**Dois espaços.** No topo, **Ponto | Planner**: o escolhido em negrito com fio preto embaixo. O app abre no Ponto, e
+cada espaço volta na última tela em que estava. No Ponto: **Hoje** e **Relatórios**, botão "+ Marcação". No Planner:
+**Ano** e **Planos**, botão "+ Data" ou "+ Categoria". **Ajustes** abre os do espaço atual. No celular, os dois
+espaços viram uma barra fixa embaixo: Ponto, Relatórios, Ano e Planos. Endereços do Planner: `#/ano` e `#/planos`.
+As áreas são separadas por fios, sem sombras nem cartões arredondados.
+
+**Ponto: Hoje**
+- *Linha do dia*, no lugar da linha do ano, da entrada até a saída prevista: cinza no que passou, ocre `#a57d2f` nas
+  pausas, ponto mostarda em agora, preta no que falta, risquinho a cada hora cheia. Acima, "06:09 desde 08:04" e
+  "Faltam 01:51, saída às 17:03"; depois, "Meta cumprida, +00:12"; no fim, "Dia encerrado". Antes da primeira
+  marcação, só o fio e "Nenhuma marcação hoje". Em dia sem meta, sem saída prevista.
+- *Faixa* com a data por extenso e as etiquetas do dia. *Três colunas:* relógio de 84 px com situação, meta e os
+  botões Pausa, Iniciar/Retomar/Reabrir e Encerrar (o possível em destaque, os outros apagados); Linha do tempo,
+  em que clicar numa marcação a edita; Resumo com trabalhado, pausas, saldo do dia, saída prevista e banco do mês.
+- Avisos (pausa longa, jornada aberta, conflito, marcação esperando internet) em linha de texto com fio à esquerda
+  na cor do estado, logo abaixo da faixa. A trava do Encerrar e as demais janelas seguem o estilo das janelas do Planner.
+
+**Ponto: Relatórios.** Faixa com o período, setas e Semana | Mês, e o filtro de etiqueta. Colunas: Resumo (média,
+total, banco de horas, dias na meta), Horas por dia (barras retas; na meta `#567d68`, abaixo `#b9c7be`, hoje mostarda
+com contorno; linha tracejada da meta) e Histórico com "Baixar CSV". Clicar num dia abre o detalhe dele, na mesma linguagem.
+
+**Ponto: Ajustes.** Tudo o que existe hoje, no estilo das janelas. Cores de estado: trabalhando `#567d68`, em
+pausa `#a57d2f`, encerrado `#77776f`, negativo `#8f3a2b`.
 
 **Ano**, de cima para baixo:
-1. *Linha do ano*, na largura toda, no lugar do fio que separava o cabeçalho; aparece nas três abas.
+1. *Linha do ano*, na largura toda, no lugar do fio que separava o cabeçalho; aparece nas telas do Planner.
    Em proporção real: fina e cinza no que passou, grossa e preta no que falta, com um risquinho na
    virada de cada mês. O ponto de hoje, mostarda `#edc662`, tem 10 px e termina onde começa o trecho que falta.
    Acima dela, "N dias passaram" à esquerda e "Faltam N dias" com os dias úteis à direita.
@@ -195,8 +214,8 @@ do ano, área `#f1f0ea` e degradê de 150 px até o branco.
 - *Checklist.* Três colunas: Atrasado, Em aberto e Concluído, com quantidade. Entram os subitens e os itens que
   não têm subitens. Atrasado = fim antes de hoje e não concluído. Marcar a caixa muda de coluna, com "Desfazer".
 - *Ligação.* Na aba Ano, clicar numa categoria abre o quadro filtrado nela; "Ver tudo" abre com todas.
-**Ajustes.** Primeiro mês do ano, início da semana, períodos de trabalho, tipos de data, feriados
-locais, exportar e importar meus dados, sair; para administradores, backup do banco.
+**Ajustes do Planner.** Primeiro mês do ano, início da semana, períodos de trabalho, tipos de data, exportar e
+importar os dados do Planner. Feriados, conta, convites e backup ficam nos Ajustes do Ponto, com um atalho aqui.
 
 ## Regras
 - Datas em `YYYY-MM-DD`, sem conversão de fuso. "Hoje" vem do servidor (`TZ`).
@@ -212,7 +231,8 @@ locais, exportar e importar meus dados, sair; para administradores, backup do ba
   deixa as datas "Sem tipo", em cinza. Feriado e Facultativo não são excluídos, porque controlam a
   exibição dos feriados automáticos.
 - Feriados nacionais calculados. Carnaval (segunda e terça), Quarta-feira de Cinzas e Corpus Christi
-  são facultativos. Feriado local é cadastrado em Ajustes e vale como feriado.
+  são facultativos. Os feriados cadastrados no Ponto (uma lista só para todas as contas, como hoje) valem também no
+  Planner e vencem o calculado: um facultativo cadastrado vira feriado. No Ponto nada muda: só os cadastrados zeram a meta.
 - Dia útil = segunda a sexta que não é feriado; facultativo conta como útil.
 - Dias passados incluem hoje; dias que faltam vão de amanhã a 31/12. Ano futuro mostra "Começa em N
   dias"; ano passado, "encerrado".
@@ -226,18 +246,16 @@ locais, exportar e importar meus dados, sair; para administradores, backup do ba
 - A conta nova começa com os tipos acima e mais nada.
 
 ## Acesso e dados
-- Login com Google (mesmo cliente do Ponto, com novo endereço de retorno) e/ou PIN.
-- Entram só os e-mails de `ADMIN_EMAILS` e `ALLOWED_EMAILS`. Cada conta vê só os próprios dados.
+- O login, o PIN, os convites e as contas são os do Ponto. Cada conta vê só os próprios dados do Planner.
 - Item de outra pessoa responde 404.
-- Backup do banco completo só para administradores ou pelo `API_TOKEN`.
-- Sem internet, o app abre e avisa que está sem conexão; não grava.
+- O backup que já existe leva o banco inteiro, com o Planner junto.
+- Sem internet, o Ponto segue registrando marcações como hoje; o Planner avisa que está sem conexão e não grava.
 - Os dados da planilha do dono entram por um arquivo de importação entregue a ele, fora do repositório.
 
 ## Publicação
-As portas 80 e 443 da VPS já são do servidor HTTPS do Ponto. Ele passa a atender também
-`PLANNER_DOMAIN` e a encaminhar para o container do Planner por uma rede Docker compartilhada,
-`mdc_web`. Com `PLANNER_DOMAIN` vazio, o Ponto continua exatamente como hoje. Sem domínio próprio,
-serve `planner.<ip-com-traços>.sslip.io`. O Planner também sobe sozinho, em outra VPS, com HTTPS próprio.
+Nada novo na VPS: mesmo container, domínio, porta e volume. Atualizar é o mesmo procedimento do Ponto. Antes da
+primeira atualização com o Planner, baixar um backup. A atualização só cria tabelas; voltar à versão anterior
+funciona com o mesmo banco.
 
 ## Livre para quem construir
 Nomes internos, ícone do app, textos de apoio e animações discretas.
