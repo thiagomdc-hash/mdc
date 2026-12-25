@@ -124,6 +124,7 @@ largura da página (até 1480 px, centrado). O fundo não cria rolagem lateral.
 - régua: letras, números e marcas em três linhas fixas, centradas na coluna; círculo de hoje com pelo
   menos 4 px livres acima e abaixo; barra de cada data começa e termina nas marcas dos seus dias, e
   mostra o período só com 8 dias ou mais (nas menores, na dica);
+- faixas de título ("Planos", "Dias e datas"): textos no centro vertical da área entre a régua e o fim da faixa;
 - Planos: título e situação na mesma linha de base, situação encostada na margem direita;
 - linhas do ano e do mês com a mesma espessura, em posição de pixel inteiro.
 
