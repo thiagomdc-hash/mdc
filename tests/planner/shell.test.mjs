@@ -26,7 +26,7 @@ test("cada espaço volta na última tela", opts, async () => {
 test("no celular, a barra de baixo leva às quatro telas", opts, async () => {
   const page = await app.open("", { width: 390 });
   const boxes = await page.$$eval("#pb a", (a) => a.map((x) => [x.textContent.trim(), x.getBoundingClientRect().height, x.getBoundingClientRect().width]));
-  assert.deepEqual(boxes.map((b) => b[0]), ["Ponto", "Relatórios", "Ano", "Planos"]);
+  assert.deepEqual(boxes.map((b) => b[0]), ["Ponto", "Relatórios", "Ano", "Planos", "Agenda"]);
   assert.ok(boxes.every((b) => b[1] >= 44 && b[2] >= 44), JSON.stringify(boxes));
   await page.click('#pb a:has-text("Ano")'); await page.waitForSelector(".tw");
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);

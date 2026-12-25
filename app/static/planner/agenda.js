@@ -1,0 +1,134 @@
+/* Tela Agenda: o relógio do dia ao lado da semana com horários; no celular, a faixa de dias, o relógio e a lista. */
+import { INITIALS, MONTHS, WEEKDAYS, addDays, shortDate, weekday } from "./calendar.js";
+import { $, esc } from "./dom.js";
+import { field, show, showError } from "./dialogs.js";
+import { request } from "./api.js";
+
+const { clock, count, plural, rows, span, stale } = globalThis.MEETINGS;
+const HOUR = 50, SHORTEST = 24; // altura de uma hora; em minutos, o bloco mais baixo que cabe um nome
+
+export const mondayOf = (date) => addDays(date, -((weekday(date) + 6) % 7));
+const longDay = (date) => `${WEEKDAYS[weekday(date)]}, ${+date.slice(8)} de ${MONTHS[+date.slice(5, 7) - 1]}`;
+
+/** Segunda a sexta; sábado e domingo entram quando têm reunião, são hoje ou estão escolhidos. */
+export function weekDays(week, selected, now) {
+  const days = Array.from({ length: 7 }, (_, i) => globalThis.MEETINGS.day(week.meetings, addDays(week.start, i), now));
+  return days.filter((d, i) => i < 5 || d.timed.length || d.allDay.length || d.isToday || d.date === selected);
+}
+
+/** Reuniões ao mesmo tempo ficam lado a lado: cada uma recebe a faixa e em quantas a largura se divide. */
+export function lanes(timed) {
+  const out = [];
+  let group = [], end = -1;
+  const close = () => { const n = Math.max(0, ...group.map((g) => g.lane + 1)); group.forEach((g) => { g.of = n; }); group = []; };
+  for (const m of timed) {
+    const bottom = Math.max(m.to, m.from + SHORTEST);
+    if (m.from >= end) close();
+    let lane = 0;
+    while (group.some((g) => g.lane === lane && g.bottom > m.from)) lane++;
+    const spot = { m, lane, bottom };
+    group.push(spot); out.push(spot); end = Math.max(end, bottom);
+  }
+  close();
+  return out;
+}
+
+/** Primeira hora do relógio, que mostra doze: das 8 às 20, a não ser que o dia comece antes ou termine depois. */
+export function dialStart(timed) {
+  if (!timed.length) return 8;
+  const first = Math.floor(timed[0].from / 60), last = Math.ceil(Math.max(...timed.map((m) => m.to)) / 60);
+  return first < 8 ? first : last > 20 ? Math.min(first, last - 12) : 8;
+}
+
+// ------------------------------------------------------------ relógio
+const at = (hour, r) => { const g = (hour % 12) / 12 * 2 * Math.PI - Math.PI / 2; return `${(200 + r * Math.cos(g)).toFixed(1)} ${(200 + r * Math.sin(g)).toFixed(1)}`; };
+const arc = (from, to, r) => `M${at(from, r)}A${r} ${r} 0 ${to - from > 6 ? 1 : 0} 1 ${at(to, r)}`;
+
+/** O que o centro diz: [grande, embaixo, detalhe]. */
+export function center(d) {
+  if (!d.isToday) return d.timed.length ? [String(d.timed.length), d.timed.length === 1 ? "reunião" : "reuniões", d.total ? span(d.total) : ""] : ["Livre", "sem reuniões", ""];
+  if (!d.timed.length) return ["Livre", "sem reuniões hoje", ""];
+  const free = `livre depois das ${clock(d.last)}`, tail = d.last >= 1440 ? "" : free;
+  if (d.current.length) {
+    const end = Math.min(...d.current.map((m) => m.to));
+    return [span(end - d.now), "até terminar", d.upcoming ? `próxima às ${clock(d.upcoming.from)}` : tail];
+  }
+  return d.upcoming ? [span(d.upcoming.from - d.now), "até a próxima", tail] : ["Livre", "pelo resto do dia", ""];
+}
+
+function dial(d) {
+  const first = dialStart(d.timed), last = first + 12, [big, text, detail] = center(d), now = d.now / 60;
+  const ticks = Array.from({ length: 48 }, (_, i) => `<path class="${i % 4 ? "" : "h"}" d="M${at(i / 4, i % 4 ? 138 : 134)}L${at(i / 4, 144)}"/>`).join("");
+  const hours = Array.from({ length: 12 }, (_, i) => { const [x, y] = at(first + i, 171).split(" "); return `<text class="hr" x="${x}" y="${+y + 5}">${first + i}</text>`; }).join("");
+  // uma volta completa seria um arco vazio; reunião de poucos minutos ainda precisa aparecer
+  const arcs = d.timed.map((m) => [Math.max(first, m.from / 60), Math.min(last - 0.02, Math.max(m.to, m.from + 5) / 60), m]).filter(([a, b]) => b > a)
+    .map(([a, b, m]) => `<path class="ac ${m.state === "past" ? "past" : ""}" d="${arc(a, b, 119)}"><title>${esc(m.title)}</title></path>`).join("");
+  const hand = d.isToday && now >= first && now < last ? `<path class="hn" d="M${at(now, 108)}L${at(now, 150)}"/><circle class="pt" cx="${at(now, 150).split(" ")[0]}" cy="${at(now, 150).split(" ")[1]}" r="6.5"/>` : "";
+  return `<svg class="re-c" viewBox="10 10 380 380" role="img" aria-label="${big} ${text}${detail ? `, ${detail}` : ""}"><circle class="rm" cx="200" cy="200" r="150"/><g class="tk">${ticks}</g>${arcs}${hours}${hand}<circle class="ce" cx="200" cy="200" r="94"/><text class="b1" x="200" y="${detail ? 190 : 200}">${big}</text><text class="b2" x="200" y="${detail ? 214 : 224}">${text}</text>${detail ? `<text class="b3" x="200" y="234">${detail}</text>` : ""}</svg>`;
+}
+
+// ------------------------------------------------------------ semana
+function grid(days, selected, notes) {
+  const all = days.flatMap((d) => d.timed);
+  const first = Math.min(8, ...all.map((m) => Math.floor(m.from / 60))), last = Math.max(18, ...all.map((m) => Math.min(24, Math.ceil(Math.max(m.to, m.from + SHORTEST) / 60))));
+  const y = (min) => (min / 60 - first) * HOUR, today = days.find((d) => d.isToday), n = days.length;
+  const block = ({ m, lane, of }) => {
+    const height = Math.max(m.to - m.from, SHORTEST) / 60 * HOUR - 3, low = height < 40;
+    return `<button class="re-b ${m.state === "past" ? "past" : ""} ${low ? "lo" : ""}" data-a="meeting" data-v="${m.index}" title="${esc(m.title)}" style="top:${(y(m.from) + 1).toFixed(1)}px;height:${height.toFixed(1)}px;left:${(lane / of * 100).toFixed(2)}%;width:calc(${(100 / of).toFixed(2)}% - ${lane + 1 === of ? 8 : 3}px)"><b>${esc(m.title)}</b>${low ? `<span class="vh">${clock(m.from)}</span>` : `<small>${clock(m.from)} a&nbsp;${clock(m.to % 1440)}</small>`}</button>`;
+  };
+  return `<div class="re-w" style="--n:${n}"><div class="re-h"><span></span>${days.map((d) => `<button data-a="day" data-v="${d.date}" aria-pressed="${d.date === selected}" class="${d.isToday ? "td" : ""}"><b>${+d.date.slice(8)}</b><span>${WEEKDAYS[weekday(d.date)]}</span></button>`).join("")}</div>${
+    notes.some((x) => x) ? `<div class="re-n"><span></span>${notes.map((x) => `<div>${x}</div>`).join("")}</div>` : ""}<div class="re-g" style="height:${(last - first) * HOUR + 1}px"><div>${Array.from({ length: last - first + 1 }, (_, i) => `<span style="top:${i * HOUR - 8}px">${first + i}:00</span>`).join("")}</div>${days.map((d) => `<div class="${d.date === selected ? "on" : ""}">${lanes(d.timed).map(block).join("")}${d === today && d.now >= first * 60 && d.now <= last * 60 ? `<i class="re-now" style="top:${y(d.now).toFixed(1)}px"></i>` : ""}</div>`).join("")}</div></div>`;
+}
+
+const strip = (days, selected, holidays) => `<div class="re-s" style="--n:${days.length}">${days.map((d) => `<button data-a="day" data-v="${d.date}" aria-pressed="${d.date === selected}" aria-label="${longDay(d.date)}, ${d.timed.length ? plural(d.timed.length) : "sem reuniões"}" class="${holidays.has(d.date) ? "h" : ""} ${d.isToday ? "td" : ""}"><small>${INITIALS[weekday(d.date)]}</small><b>${+d.date.slice(8)}</b><span>${"<i></i>".repeat(Math.min(d.timed.length, 6))}</span></button>`).join("")}</div>`;
+
+export const weekTitle = (state, now) => { const days = weekDays(state.week || { start: mondayOf(state.date), meetings: [] }, state.date, now); return `${+days[0].date.slice(8)} a ${+days.at(-1).date.slice(8)}`; };
+
+const STEPS = "<ol class=\"re-p\"><li>No Outlook da web, abra <b>Configurações</b>, <b>Calendário</b>, <b>Calendários compartilhados</b>.</li><li>Em <b>Publicar um calendário</b>, escolha o calendário e <b>Pode exibir todos os detalhes</b>.</li><li>Toque em <b>Publicar</b> e copie o link <b>ICS</b>.</li></ol>";
+
+export function agendaHTML(state, now) {
+  const { week, date } = state;
+  if (!week) return '<div class="be"><p class="mut">Abrindo…</p></div>';
+  const { calendar } = week, start = week.start;
+  const back = date === now.date ? "" : '<button class="lk" data-a="today">Voltar a hoje</button>';
+  if (!calendar) return `<section class="bx kx"><header class="bh"><h2>Reuniões</h2></header><div class="re-0"><h3>Traga suas reuniões do Outlook</h3><p>O Orbita lê o link do seu calendário e se atualiza sozinho. Ele só lê: nada muda no Outlook.</p>${STEPS}<button class="btn go" data-a="calendar">Colar o link</button></div></section><div class="kz"></div>`;
+  const days = weekDays(week, date, now), holidays = new Map(week.holidays.map((h) => [h.date, h]));
+  const day = days.find((d) => d.date === date), total = days.reduce((a, d) => a + d.total, 0), n = days.reduce((a, d) => a + d.timed.length, 0);
+  const note = (d) => [holidays.has(d.date) ? `<b>${esc(holidays.get(d.date).name)}</b>` : "", ...d.allDay.map((m) => `<button data-a="meeting" data-v="${m.index}" title="${esc(m.title)}">${esc(m.title)}</button>`)].join("");
+  const out = calendar.until && (start > calendar.until || addDays(start, 6) < calendar.from);
+  const weekText = out ? `Reuniões guardadas de ${shortDate(calendar.from, 0)} a ${shortDate(calendar.until, 0)}` : n ? `${plural(n)}, ${span(total)}` : "Nenhuma reunião";
+  const alert = stale(calendar, now.date);
+  return `<section class="bx kx"><header class="bh"><h2 class="re-d">Semana de ${+start.slice(8)} de ${MONTHS[+start.slice(5, 7) - 1]}</h2><span class="re-d">${weekText}</span><h2 class="re-m">${longDay(date)}</h2><span class="re-m r">${back ? "" : count(day)}</span>${back}</header>
+    ${alert ? `<div class="pt-al a-wait"><span>${esc(alert)}</span><button class="pt-l" data-a="calendar">Trocar o link</button></div>` : ""}
+    ${strip(days, date, holidays)}
+    <div class="re-x"><div class="re-1 ${day.isToday ? "td" : ""}"><header class="re-d"><h3>${WEEKDAYS[weekday(date)]}, ${+date.slice(8)}</h3><span>${count(day)}</span></header>${note(day) ? `<div class="re-m re-t">${note(day)}</div>` : ""}${dial(day)}${day.timed.length ? rows(day) : ""}${out ? `<p class="re-m pt-n">${weekText}.</p>` : ""}</div>${grid(days, date, days.map(note))}</div></section><div class="kz"></div>`;
+}
+
+// ------------------------------------------------------------ janelas
+export function openMeeting(ctx, m) {
+  const last = m.all_day && m.end > m.start ? addDays(m.end.slice(0, 10), -1) : m.end.slice(0, 10), day = m.start.slice(0, 10), same = day === last;
+  const when = m.all_day ? (same ? "Dia inteiro" : `Até ${longDay(last).toLowerCase()}`) : `${m.start.slice(11)} a ${m.end.slice(11)}${same ? "" : ` de ${longDay(last).toLowerCase()}`}`;
+  show(ctx, esc(m.title), `<p class="re-i">${longDay(day)}<br>${when}${m.place ? `<br>${esc(m.place)}` : ""}</p>`);
+}
+
+export function openCalendar(ctx) {
+  const calendar = ctx.state.week?.calendar || ctx.state.data.calendar;
+  let confirmed = false;
+  show(ctx, calendar ? "Agenda de reuniões" : "Ligar agenda de reuniões", `${calendar ? `<p class="mut">${esc(calendar.host)}, lida ${calendar.synced_at.slice(0, 10) === ctx.state.data.today ? "hoje" : `em ${calendar.synced_at.slice(0, 10).split("-").reverse().join("/")}`} às ${calendar.synced_at.slice(11, 16)}. Atualiza sozinha a cada 15 minutos.</p>` : ""}${field("fu", calendar ? "Novo link ICS" : "Link ICS do calendário", "", 2000)}<details class="re-q" ${calendar ? "" : "open"}><summary>Onde achar o link</summary>${STEPS}</details><p class="mut" style="margin-top:10px">Quem tem o link vê a sua agenda: não o mande a ninguém. Ele fica guardado no seu servidor, com o título, o horário e o local das reuniões.</p>`, {
+    save: async () => {
+      const url = $("#fu").value.trim();
+      if (!url) { showError("Cole o link do calendário."); return null; }
+      const go = $("#f .go"); go.textContent = "Lendo a agenda…"; // calendários grandes levam alguns segundos
+      try { await request("PUT", "/calendar", { url }, 60000); } finally { go.textContent = "Salvar"; }
+      ctx.state.week = null;
+      return { message: calendar ? "Link trocado." : "Agenda ligada." };
+    },
+    remove: calendar && (async () => {
+      if (!confirmed) { confirmed = true; showError("As reuniões somem do Orbita; no Outlook nada muda. Toque de novo para confirmar."); $("#f [data-a=del]").textContent = "Desligar agenda"; return null; }
+      await request("DELETE", "/calendar");
+      ctx.state.week = null;
+      return { message: "Agenda desligada." };
+    }),
+  });
+  if (calendar) $("#f [data-a=del]").textContent = "Desligar";
+}

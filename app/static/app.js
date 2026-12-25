@@ -38,7 +38,7 @@ const I = {
   plus: icon('<path d="M12 6v12M6 12h12"/>'),
 };
 const EV_LABEL = { start: "Início", pause: "Pausa", resume: "Retorno", stop: "Fim" };
-const APP_VERSION = "1.7.11";  // igual a APP_VERSION em main.py
+const APP_VERSION = "1.7.12";  // igual a APP_VERSION em main.py
 
 const ST_LABEL = { idle: "Fora da jornada", working: "Trabalhando", paused: "Em pausa", closed: "Jornada encerrada" };
 
@@ -49,7 +49,7 @@ const S = {
   rep: { mode: "week", anchor: new Date(), tag: "" },
   pendingAction: new URLSearchParams(location.search).get("action") || sessionStorage.getItem("ponto-action"),
   authError: new URLSearchParams(location.search).get("auth_error"),
-  authCfg: null, options: [], sug: [],  // sugestões dos agentes esperando aprovação
+  authCfg: null, options: [], sug: [], agenda: null, agendaAt: 0,  // sugestões dos agentes esperando aprovação
 };
 
 // ---------------------------------------------------------------- api
@@ -111,9 +111,9 @@ const fail = (e) => { if (e.status !== 401) toast(e.message || "Algo deu errado"
 /* Dois espaços: Ponto e Planner. Cada um volta na última tela em que estava. */
 const SPACES = {
   ponto: { label: "Ponto", home: "#/", tabs: [["home", "#/", "Hoje", "Ponto"], ["reports", "#/reports", "Relatórios", "Relatórios"]] },
-  planner: { label: "Planner", home: "#/ano", tabs: [["ano", "#/ano", "Ano", "Ano"], ["planos", "#/planos", "Planos", "Planos"]] },
+  planner: { label: "Planner", home: "#/ano", tabs: [["ano", "#/ano", "Ano", "Ano"], ["planos", "#/planos", "Planos", "Planos"], ["agenda", "#/agenda", "Agenda", "Agenda"]] },
 };
-const spaceOf = (route) => (route === "ano" || route === "planos" ? "planner" : "ponto");
+const spaceOf = (route) => (["ano", "planos", "agenda"].includes(route) ? "planner" : "ponto");
 const lastScreen = (space) => {
   const saved = localStorage.getItem(`space:${space}`);
   return SPACES[space].tabs.some((t) => t[1] === saved) ? saved : SPACES[space].home;
@@ -123,12 +123,13 @@ const MENU_ICONS = {
   reports: '<path d="M5.5 19v-7M12 19V5M18.5 19V9.5"/>',
   ano: '<circle cx="12" cy="12" r="4.5"/><path d="M12 2.5V5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3 7 7M17 17l1.7 1.7M18.7 5.3 17 7M7 17l-1.7 1.7"/>',
   planos: '<path d="M4 6h9M4 12h16M4 18h6"/>',
+  agenda: '<path d="M4 6h16v14H4zM4 10.5h16M8.5 3.5V8M15.5 3.5V8"/>',
 };
 
 /** Moldura das telas. `route` é a aba acesa; `line`, a linha do dia; `add`, o botão da direita. */
 function shell(content, route, { title = "", line = "", add = "", settings = "#/settings" } = {}) {
   const space = spaceOf(route), { tabs } = SPACES[space], planner = space === "planner";
-  const current = tabs.find((t) => t[0] === route);
+  const current = tabs.find((t) => t[0] === route), step = route === "agenda" ? ["Semana anterior", "Próxima semana"] : ["Ano anterior", "Próximo ano"];
   if (current) localStorage.setItem(`space:${space}`, current[1]);
   document.documentElement.classList.toggle("ispt", !planner);
   const spaces = Object.keys(SPACES).map((k) => `<a href="${k === space ? current?.[1] || lastScreen(k) : lastScreen(k)}" ${k === space ? 'aria-current="true"' : ""}>${SPACES[k].label}</a>`).join("");
@@ -138,7 +139,7 @@ function shell(content, route, { title = "", line = "", add = "", settings = "#/
   $("#root").innerHTML = `
     <div class="wrap"><div class="fld">
       <nav id="esp" aria-label="Espaço"><img class="mk-l" src="/icons/logo-small.svg" alt="" width="28" height="28">${spaces}</nav>
-      <header class="row"><img class="mk-s" src="/icons/logo-small.svg" alt="" width="26" height="26">${planner ? '<button class="btn sq" data-a="year" data-v="-1" aria-label="Ano anterior">‹</button>' : ""}<h1 id="yl">${title}</h1>${planner ? '<button class="btn sq" data-a="year" data-v="1" aria-label="Próximo ano">›</button>' : ""}<span class="grow"></span>
+      <header class="row"><img class="mk-s" src="/icons/logo-small.svg" alt="" width="26" height="26">${planner ? `<button class="btn sq" data-a="year" data-v="-1" aria-label="${step[0]}">‹</button>` : ""}<h1 id="yl">${title}</h1>${planner ? `<button class="btn sq" data-a="year" data-v="1" aria-label="${step[1]}">›</button>` : ""}<span class="grow"></span>
         <nav class="tabs" id="tabs" aria-label="Telas">${tabs.map((t) => `${link(t)}${t[2]}</a>`).join("")}</nav><span class="grow"></span>
         ${sugHTML()}<button class="gr" id="upd" aria-label="Atualizar" title="Atualizar">${I.refresh}</button>${planner ? `<button class="gr" data-a="settings" aria-label="Ajustes" title="Ajustes">${I.gear}</button>` : `<a class="gr" href="${settings}" ${route === "settings" ? 'aria-current="page"' : ""} aria-label="Ajustes" title="Ajustes">${I.gear}</a>`}${add}</header>
       <div id="hd">${line}</div>
@@ -530,6 +531,26 @@ async function loadBank(date) {
   } catch { /* sem internet e sem cópia: a linha some */ }
 }
 
+/** Reuniões de hoje: aparecem se a agenda estiver ligada (tela Agenda do Planner). */
+const agendaOn = () => !!S.agenda?.calendar && S.agenda.today === isoDate(new Date()) && typeof MEETINGS === "object";
+async function loadAgenda() {
+  const path = "/api/planner/agenda/today", copy = localStorage.getItem(CACHE_KEY(path)), redraw = () => { if ($("#timer") && !!$("#rn") !== agendaOn()) renderHome(); };
+  if (Date.now() - S.agendaAt < 300000) return;
+  S.agendaAt = Date.now();
+  if (!S.agenda && copy) { S.agenda = JSON.parse(copy); redraw(); }
+  try { S.agenda = await api(path); } catch { return; }  // a jornada segue sem as reuniões
+  redraw(); paintAgenda();
+}
+function paintAgenda() {
+  const el = $("#rn"); if (!el) return;
+  if (!agendaOn()) { S.agendaAt = 0; return renderHome(); }  // virou o dia: busca as de hoje
+  const now = new Date(), d = MEETINGS.day(S.agenda.meetings, isoDate(now), { date: isoDate(now), min: now.getHours() * 60 + now.getMinutes() });
+  const late = MEETINGS.stale(S.agenda.calendar, S.agenda.today);
+  const html = `<header><h3>Reuniões</h3>${d.timed.length ? `<small>${MEETINGS.count(d, `${d.timed.length} hoje`)}</small>` : ""}<a class="pt-l" href="#/agenda">Ver a semana</a></header>${d.allDay.map((m) => `<p class="rn-d">${esc(m.title)}, dia inteiro</p>`).join("")}${d.timed.length ? MEETINGS.rows(d) : d.allDay.length ? "" : '<p class="mut">Nenhuma reunião hoje.</p>'}${late ? `<p class="pt-n">${esc(late)}</p>` : ""}`;
+  if (paintAgenda.el !== el || paintAgenda.html !== html) el.innerHTML = html;
+  paintAgenda.el = el; paintAgenda.html = html;
+}
+
 function renderHome() {
   if (!atHome()) return;
   const p = viewDay(), w = tasksOf(p), own = w.personal;
@@ -537,7 +558,7 @@ function renderHome() {
   const button = (id, ic, label, on, cls = "") => `<button class="pt-b ${cls}" id="${id}" ${on ? "" : "disabled"}><span>${I[ic]}</span>${label}</button>`;
   shell(area(`<h2>${today ? "" : "Aberta desde "}${today ? longDate(parseDate(p.work_date)) : longDate(parseDate(p.work_date)).toLowerCase()}</h2>${dayOff(p)}${tagsHTML(p)}`, `
     <div class="pt-as"><p id="sync-pill" class="pt-al a-wait" role="status" hidden></p><div id="conflicts"></div><div id="alerts" role="status"></div></div>
-    <div class="ck pt-c">
+    <div class="ck pt-c ${agendaOn() ? "wrn" : ""}">
       <section class="pt-h" id="hero" data-state="${heroKey(p, w)}" data-date="${p.work_date}">
         <p class="pt-s ${own ? "s-own" : `s-${st}`}" ${own ? `style="--c:${own.task.color || OWN_COLOR}"` : ""}><i></i><span id="st-label">${own ? `Projeto pessoal${own.paused ? " em pausa" : ""}` : ST_LABEL[st]}</span></p>
         <p class="pt-t" id="timer">00:00<small>:00</small></p>
@@ -545,6 +566,7 @@ function renderHome() {
         <div class="pt-p">${button("b-pause", "pause", "Pausa", on === "working")}${button("b-play", "play", on === "idle" ? "Iniciar" : on === "closed" ? "Reabrir" : "Retomar", on !== "working", "go")}${button("b-stop", "stop", "Encerrar", on === "working" || on === "paused")}</div>
         ${workingOn(p, w)}
       </section>
+      ${agendaOn() ? '<section class="rn" id="rn"></section>' : ""}
       <section><header><h3>Linha do tempo</h3><a class="pt-l" href="#/day/${p.work_date}">Ver o dia</a><button class="pt-l" data-add>+ Marcação</button></header>${timelineHTML(p)}</section>
       <section><header><h3>Resumo</h3><a class="pt-l" href="#/reports">Ver a semana</a></header>
         <dl class="pt-d">${row("Trabalhado", "", 'id="s-worked"')}${row("Pausas", "", 'id="s-pause"')}<div id="s-own" hidden></div>${row("Saldo do dia", "", 'id="s-bal"')}<div id="exit-card" hidden></div><div id="s-bank" hidden></div></dl></section>
@@ -564,6 +586,7 @@ function renderHome() {
   startTimers();
   if (!S.options.length) loadOptions();
   if (S.bank?.date !== p.work_date) loadBank(p.work_date);
+  loadAgenda();
 }
 
 function tick() {
@@ -578,6 +601,7 @@ function tick() {
   if ($("#co-time")) $("#co-time").textContent = hm(L.worked);
   $("#timer-sub").textContent = own ? "Não conta para a empresa" : L.target ? `Meta de ${hm(L.target)}, ${Math.floor((L.worked / L.target) * 100)}%` : "Sem meta hoje";
   $("#s-worked").textContent = hm(L.worked);
+  paintAgenda();
   $("#s-pause").textContent = hm(L.pause - w.inPause);
   $("#s-own").hidden = !w.personalSeconds;
   if (w.personalSeconds) $("#s-own").innerHTML = `<dt>Projeto pessoal</dt><dd>${hm(w.personalSeconds)}</dd>`;
@@ -639,7 +663,7 @@ async function refreshHome(silent = false) {
     const prev = dayKey();
     if (S.pending.length) await syncNow();
     await loadToday();
-    if (!silent || prev !== dayKey() || !$("#timer")) renderHome(); else tick();
+    if (!silent || prev !== dayKey() || !$("#timer")) renderHome(); else { tick(); loadAgenda(); }
   } catch (e) { if (!silent) fail(e); }
 }
 
@@ -1123,7 +1147,7 @@ async function refreshApp() {
     await syncNow();
     if (health.version && health.version !== APP_VERSION) { toast("Carregando a versão nova"); await newCopy(); return location.reload(); }
     if ($(".login")) return;  // o acesso venceu: a tela de entrada já está aberta
-    if (closePlanner) { await (await import("/planner/planner.js")).refreshOpen(); loadSug(); } else await route();
+    if (closePlanner) { await (await import("/planner/planner.js")).refreshOpen({ sync: true }); loadSug(); } else await route();
     if (!$(".login")) toast("Atualizado");
   } finally { refreshApp.busy = false; busy(false); }
 }
@@ -1131,7 +1155,7 @@ async function refreshApp() {
 // ---------------------------------------------------------------- router
 /** Uma resposta pode chegar depois de a pessoa mudar de tela: cada tela só se desenha se o endereço ainda for o dela. */
 const at = () => location.hash.replace(/^#/, "") || "/";
-const atHome = () => !/^\/(day\/|reports|settings$|ano$|planos$)/.test(at());
+const atHome = () => !/^\/(day\/|reports|settings$|ano$|planos$|agenda$)/.test(at());
 
 async function route() {
   leavePlanner();
@@ -1157,7 +1181,7 @@ async function route() {
   if (month) { Object.assign(S.rep, { mode: "month", anchor: new Date(+month[1], +month[2] - 1, 1) }); history.replaceState(null, "", "#/reports"); }
   if (month || h === "/reports") return renderReports();
   if (h === "/settings") return renderSettings();
-  if (h === "/ano" || h === "/planos") return renderPlanner(h.slice(1));
+  if (h === "/ano" || h === "/planos" || h === "/agenda") return renderPlanner(h.slice(1));
   try {
     const cd = localStorage.getItem(CACHE_KEY("/api/status?full=1"));
     if (cd) {

@@ -5,17 +5,19 @@ Sem `from __future__ import annotations`: o FastAPI não resolveria os tipos def
 import sqlite3
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from datetime import date, timedelta
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Path
+from fastapi import APIRouter, Depends, HTTPException, Path, Query
 
 from .. import worklog
+from . import meetings
 from . import models as m
 from .store import Conflict, NotFound, Store
 from .transfer import export_data, import_data
 
 
-def create_router(db: Callable, identity: Callable, now_local: Callable, hours: Callable) -> APIRouter:
+def create_router(db: Callable, identity: Callable, now_local: Callable, hours: Callable, calendars: meetings.Calendars) -> APIRouter:
     """`hours(conn, dono, início, fim)` traz do Ponto as horas e as metas de cada dia."""
     router = APIRouter(tags=["planner"])
 
@@ -54,12 +56,47 @@ def create_router(db: Callable, identity: Callable, now_local: Callable, hours: 
     def get_year(year: m.Year, who: Owner):
         with store(who) as s:
             data = s.year(year, today())
-            return {**data, "ponto": hours(s.conn, who, data["start"], data["end"])}
+            return {**data, "ponto": hours(s.conn, who, data["start"], data["end"]), "calendar": calendars.info(s.conn, who)}
 
     @router.put("/settings")
     def put_settings(body: m.SettingsIn, who: Owner):
         with store(who) as s:
             return s.save_settings(body)
+
+    # ---------------------------------------------------------------- agenda de reuniões
+    def agenda(who: str, start: str, end: str) -> dict:
+        with store(who) as s:
+            return {"today": today(), "start": start, "end": end, "calendar": calendars.info(s.conn, who),
+                    "meetings": meetings.between(s.conn, who, start, end), "holidays": [h for h in s.holidays(int(start[:4])) if start <= h["date"] <= end]}
+
+    @router.get("/agenda")
+    def get_agenda(start: m.IsoDate, who: Owner, days: Annotated[int, Query(ge=1, le=31)] = 7):
+        return agenda(who, start, (date.fromisoformat(start) + timedelta(days=days - 1)).isoformat())
+
+    @router.get("/agenda/today")
+    def get_agenda_today(who: Owner):
+        return agenda(who, today(), today())
+
+    @router.put("/calendar")
+    def put_calendar(body: m.CalendarIn, who: Owner):
+        try:
+            calendars.connect(who, body.url)
+        except (meetings.Unavailable, ValueError) as exc:
+            raise HTTPException(422, str(exc)) from None
+        with store(who) as s:
+            return calendars.info(s.conn, who)
+
+    @router.post("/calendar/sync")
+    def sync_calendar(who: Owner):
+        calendars.sync(who)
+        with store(who) as s:
+            return calendars.info(s.conn, who)
+
+    @router.delete("/calendar")
+    def delete_calendar(who: Owner):
+        with store(who) as s:
+            meetings.forget(s.conn, who)
+        return {"ok": True}
 
     # ---------------------------------------------------------------- tipos
     @router.post("/types", status_code=201)

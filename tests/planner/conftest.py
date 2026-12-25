@@ -10,7 +10,7 @@ def main(tmp_path, monkeypatch):
     for key, value in {
         "DB_PATH": str(tmp_path / "ponto.db"), "APP_PIN": "1234", "API_TOKEN": "tok", "SECRET_KEY": "segredo",
         "GOOGLE_CLIENT_ID": "cid", "GOOGLE_CLIENT_SECRET": "secret", "ALLOWED_EMAILS": "b@example.com",
-        "ADMIN_EMAILS": "", "ALERT_CHECK_SECONDS": "0",
+        "ADMIN_EMAILS": "", "ALERT_CHECK_SECONDS": "0", "CALENDAR_SYNC_MINUTES": "0",
     }.items():
         monkeypatch.setenv(key, value)
     import app.main as m
