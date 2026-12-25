@@ -38,7 +38,7 @@ const I = {
   plus: icon('<path d="M12 6v12M6 12h12"/>'),
 };
 const EV_LABEL = { start: "Início", pause: "Pausa", resume: "Retorno", stop: "Fim" };
-const APP_VERSION = "1.7.2";  // igual a APP_VERSION em main.py
+const APP_VERSION = "1.7.3";  // igual a APP_VERSION em main.py
 
 const ST_LABEL = { idle: "Fora da jornada", working: "Trabalhando", paused: "Em pausa", closed: "Jornada encerrada" };
 
@@ -868,7 +868,6 @@ async function renderSettings() {
   const agents = await api("/api/agents").catch(() => null);  // nulo: não deu para carregar
   const y = new Date().getFullYear();
   const notifyOn = localStorage.getItem("ponto-notify") === "1";
-  const origin = location.origin;
   const block = (title, body, action = "") => `<header><h3>${title}</h3>${action}</header><div class="pt-bk">${body}</div>`;
   shell(area("<h2>Ajustes do Ponto</h2>", `<div class="ck pt-c pt-f">
     <section>
@@ -887,7 +886,6 @@ async function renderSettings() {
       ${block("Exportação e backup", `<div class="two2 pt-en"><label>Espelho de ponto do mês<input type="month" id="exp-month" value="${isoDate(new Date()).slice(0, 7)}"></label><button class="btn" id="exp-csv">Baixar CSV</button></div>${listRow("Backup do banco", "Ponto e Planner, em um arquivo SQLite", '<a class="pt-l" href="/api/backup">Baixar</a>')}`)}
       ${isAdmin ? block("Acesso ao app", `<div class="two2 pt-en iv"><label>Convidar uma conta Google<input id="inv-email" type="email" placeholder="nome@gmail.com"></label><button class="btn go" id="inv-add">Convidar</button></div><p class="pt-n">Cada pessoa vê só os próprios registros.</p><div id="user-list">${users.map(userRowHTML).join("") || '<p class="pt-n">Ninguém convidado ainda.</p>'}</div>`) : ""}
       ${block("Agentes de IA", `<div id="agents"><p class="pt-n">Ligue o Muse ou outro agente à sua conta. Ele consulta e, se você permitir, propõe mudanças. Nunca apaga nada.</p>${agents ? agents.map(agentRowHTML).join("") || '<p class="pt-n">Nenhum agente ligado.</p>' : '<p class="pt-n">Não foi possível carregar os agentes.</p>'}</div><div class="row pt-ac"><span class="grow"></span><button class="btn go" id="agent-add">Ligar um agente</button></div>`)}
-      ${block("Widget e atalhos", `<p class="pt-n">Use o <b>API_TOKEN</b> do servidor no cabeçalho <code>Authorization: Bearer …</code> (veja o README).</p>${["POST /api/action/play", "POST /api/action/pause", "POST /api/action/stop?mode=end", "POST /api/action/stop?mode=pause", "GET /api/status"].map((a) => `<code>${a.replace(" ", ` ${origin}`)}</code>`).join("")}`)}
       ${block("Sessão", listRow("Sair deste aparelho", '<span id="me"></span>', '<button class="pt-l" id="logout">Sair</button>') + `<p class="pt-n">Fuso: ${esc(st.timezone)}</p><p class="pt-n" id="app-version">Ponto v${APP_VERSION}</p>`)}
     </section></div>`), "settings", { title: "Ajustes", add: ADD });
   watchLine();
