@@ -590,7 +590,7 @@ dialog.sbd { background: #efeee8; -webkit-backdrop-filter: none; backdrop-filter
 .hb h4 { margin: 0; line-height: 20px; color: #111; }
 .hb .ps { color: #2f5d4b; font-weight: 600; }
 .hb .ng { color: #8f3a2b; font-weight: 600; }
-:root .hb a.lk { margin: 0 0 0 auto; padding-right: 0; }
+:root .hb a.lk { margin: 0 0 0 auto !important; padding-right: 0 !important; }
 .hb header { min-height: 0; padding: 0; }
 .hl { position: relative; height: 4px; margin: 15px 0 10px; background: #d3d1c7; }
 .hl i { position: absolute; inset: 0 auto 0 0; background: #567d68; }
