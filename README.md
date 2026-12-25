@@ -1,18 +1,28 @@
-# Ponto — controle de jornada self-hosted
+# Ponto e Planner — jornada de trabalho e planejamento do ano, self-hosted
 
-App minimalista para registrar a jornada de trabalho com controles estilo *player* (▶ ❚❚ ■),
-previsão de "hora de ir embora", relatórios com linha de meta, banco de horas, exportação CSV,
-PWA instalável e endpoints prontos para widgets no Android.
+Um app, dois espaços:
 
-**Stack:** FastAPI + SQLite (stdlib, sem ORM) · PWA em HTML/CSS/JS puro (sem build, sem CDN; o
-gráfico é SVG próprio) · Docker multi-arch (`linux/arm64` e `linux/amd64`). O container usa
-cerca de 35 MB de RAM.
+- **Ponto:** registra a jornada com Iniciar, Pausa e Encerrar, prevê a hora de ir embora e gera relatórios com linha de
+  meta, banco de horas e CSV. Funciona sem internet e tem endpoints prontos para widgets no Android.
+- **Planner:** o ano em doze rodas, com datas por tipo, períodos de trabalho e feriados. Os planos do ano ficam por
+  categoria, em quadro, cronograma ou checklist, com subitens e prazos.
 
-| Hoje | Trava do Stop |
+Os dois usam o mesmo login, o mesmo banco e o mesmo backup. Cada conta vê só os próprios dados.
+
+**Stack:** FastAPI + SQLite (stdlib, sem ORM) · PWA em HTML/CSS/JS puro (sem build, sem CDN) · Docker multi-arch
+(`linux/arm64` e `linux/amd64`). O container usa cerca de 35 MB de RAM.
+
+![Ponto, tela Hoje](docs/home-light.png)
+
+![Planner, tela Ano](docs/planner-ano.png)
+
+| Relatórios | Planos |
 |---|---|
-| ![](docs/home-light.png) | ![](docs/stop-modal.png) |
+| ![](docs/reports.png) | ![](docs/planner-planos.png) |
 
-![Relatórios](docs/reports.png)
+| Trava do Encerrar | Ano no celular |
+|---|---|
+| ![](docs/stop-modal.png) | ![](docs/planner-celular.png) |
 
 ---
 
@@ -21,16 +31,20 @@ cerca de 35 MB de RAM.
 ```
 .
 ├── app/
-│   ├── main.py                  # backend completo (API, regras, alertas, CSV, backup)
+│   ├── main.py                  # backend do Ponto (API, regras, alertas, CSV, backup)
+│   ├── planner/                 # backend do Planner: tabelas planner_*, rotas em /api/planner
 │   └── static/                  # PWA servido pelo próprio FastAPI
 │       ├── index.html
-│       ├── app.js               # telas Hoje / Dia / Relatórios / Ajustes
-│       ├── styles.css           # design tokens (tema claro)
+│       ├── app.js               # moldura dos dois espaços e telas Hoje / Dia / Relatórios / Ajustes
+│       ├── dayline.js           # linha do dia: da entrada até a saída prevista
+│       ├── planner/             # telas Ano e Planos, carregadas só quando abertas
+│       ├── fonts/               # Hanken Grotesk (licença OFL)
+│       ├── styles.css           # estilos comuns e do Ponto
 │       ├── outbox.js            # fila offline de marcações (IndexedDB), usada pela página e pelo SW
 │       ├── sw.js                # service worker (shell offline + envio em segundo plano)
 │       ├── manifest.webmanifest # PWA + atalhos de ícone (Play/Pausa/Stop)
 │       └── icons/
-├── tests/test_app.py            # testes das regras de cálculo e da API
+├── tests/                       # test_app.py: Ponto; planner/: Planner e testes de tela (run.sh roda tudo)
 ├── Dockerfile                   # multi-stage, usuário não-root, healthcheck
 ├── docker-compose.yml           # app + Caddy (HTTPS) opcional
 ├── .env.example
@@ -52,6 +66,8 @@ sync_conflicts (id, owner, client_id UNIQUE, action, ts, reason, dismissed, crea
 settings       (key PRIMARY KEY, value JSON)
 holidays       (id, date UNIQUE, name)
 ```
+
+O Planner usa tabelas próprias, com prefixo `planner_`, no mesmo arquivo; as do Ponto não mudam.
 
 Os horários são gravados na hora local (`TZ`), com precisão de segundos. `status` é um cache
 derivado dos eventos e é recalculado a cada alteração.
@@ -97,6 +113,7 @@ Autenticação (qualquer uma serve):
 | GET | `/api/report?start=&end=&tag=` | Dias + resumo (média, banco de horas, dias acima da meta) |
 | GET | `/api/export/csv?month=YYYY-MM` | Espelho de ponto (`;` + BOM UTF-8, abre direto no Excel) |
 | GET | `/api/backup` | Cópia consistente do SQLite |
+| — | `/api/planner/*` | Planner: `year/{ano}`, `events`, `types`, `work-periods`, `plans`, `plan-items`, `plan-subitems`, `settings`, `export`, `import` |
 | POST | `/api/sync` | Recebe marcações feitas offline (`client_id`, `action`, `ts`); idempotente |
 | GET · POST | `/api/conflicts` · `/api/conflicts/{id}/dismiss` | Marcações offline que não couberam no dia · dispensar |
 | GET/PUT | `/api/settings` | Metas por dia da semana, almoço, alertas, etiquetas, webhook |
@@ -198,8 +215,15 @@ Se o servidor já tem Docker e Portainer:
 4. **Deploy the stack.** O primeiro deploy constrói a imagem no próprio servidor (1–3 min).
    Depois, abra `https://SEU_DOMINIO`.
 
-Para atualizar: abra a stack → **Pull and redeploy**, com *Re-pull image and redeploy* **desmarcado** (a imagem é montada no próprio servidor; marcado, dá erro).
-O backup fica em **Ajustes → Exportação e backup** dentro do app.
+**Para atualizar:**
+
+1. No app, **Ajustes → Exportação e backup → Backup do banco → Baixar**. Guarde o arquivo.
+2. No Portainer, abra a stack → **Pull and redeploy**, com *Re-pull image and redeploy* **desmarcado** (a imagem é montada no próprio servidor; marcado, dá erro).
+3. Abra o app, feche e abra de novo: o aparelho troca a cópia antiga na segunda abertura. A versão aparece em **Ajustes → Sessão**.
+
+**Para voltar à versão anterior:** na stack, troque *Repository reference* para uma branch ou tag que tenha a versão anterior e use
+**Pull and redeploy** de novo. O mesmo banco serve nas duas versões: a 1.4.0 só criou tabelas `planner_*`, que a 1.3.1 ignora. Os
+dados do Planner continuam lá e reaparecem quando a versão nova voltar.
 
 ### 3.1 Preparar a VM (Ubuntu 22.04/24.04)
 
@@ -338,15 +362,16 @@ Os botões ▶ ❚❚ ■ do app (e os atalhos do ícone) funcionam sem conexão
 
 - cada toque vai para uma fila no próprio aparelho (IndexedDB), com o horário exato e um código único;
 - o cronômetro, a previsão de saída e a linha do tempo são calculados no aparelho, e as marcações
-  pendentes aparecem como **aguardando envio**;
+  pendentes aparecem como **esperando internet**;
 - quando a internet volta, a fila é enviada sozinha (`POST /api/sync`). Com o app aberto, o envio é imediato.
   Com ele fechado, o Chrome do Android usa *Background Sync*;
 - o servidor grava cada marcação no horário em que foi feita, ignora repetidas (pelo código único) e
   encaixa tudo em ordem com o que veio de outros lugares (widgets, outro aparelho). O que não couber
-  (ex.: duas retomadas seguidas) não é descartado: vira um aviso **"Marcação offline não aplicada"** na
+  (ex.: duas retomadas seguidas) não é descartado: vira um aviso **"Marcação feita sem internet não aplicada"** na
   tela Hoje, para corrigir no dia.
 
-Relatórios e Ajustes mostram a última cópia carregada; alterações neles exigem internet. O app precisa
+Relatórios e Ajustes mostram a última cópia carregada; alterações neles exigem internet. O Planner precisa de internet
+para abrir e gravar. O app precisa
 ter sido aberto com internet pelo menos uma vez no aparelho. Os atalhos do HTTP Shortcuts falam direto
 com o servidor e continuam precisando de conexão.
 
@@ -398,7 +423,7 @@ O servidor verifica a cada minuto e envia um webhook uma única vez por ocorrên
 
 1. No app ntfy, assine um tópico difícil de adivinhar, ex.: `ponto-7f3a9c2e1b`.
 2. Em **Ajustes → Notificações** do Ponto, cole `https://ntfy.sh/ponto-7f3a9c2e1b`, formato
-   *ntfy*, e toque em **Testar**.
+   *ntfy*, e toque em **Enviar um teste**.
 
 O formato *JSON genérico* (`{"title","message","kind"}`) serve para Home Assistant, n8n, Gotify
 via bridge e afins. Com o app aberto, também existem alertas visuais e notificações do navegador
@@ -411,7 +436,8 @@ via bridge e afins. Com o app aberto, também existem alertas visuais e notifica
 ```bash
 python -m venv .venv && . .venv/bin/activate
 pip install -r requirements-dev.txt
-pytest -q
+pytest -q                        # servidor: Ponto e Planner
+sh tests/planner/run.sh          # tudo; as telas usam Node 22 e Playwright, e são puladas se ele faltar
 DB_PATH=./data/ponto.db APP_PIN=1234 API_TOKEN=dev uvicorn app.main:app --reload
 # http://localhost:8000  (localhost conta como contexto seguro: o service worker funciona)
 ```

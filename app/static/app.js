@@ -21,37 +21,28 @@ const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); r
 const fmtClock = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 const MONTHS = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
 const WD = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
+const WD3 = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
 const WD_SHORT = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
 const vibrate = (ms = 12) => navigator.vibrate && navigator.vibrate(ms);
 const longDate = (d) => `${WD[d.getDay()]}, ${d.getDate()} de ${MONTHS[d.getMonth()]}`;
 
+const icon = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
 const I = {
-  play: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.14v13.72a1 1 0 0 0 1.52.85l10.6-6.86a1 1 0 0 0 0-1.7L9.52 4.29A1 1 0 0 0 8 5.14Z"/></svg>',
-  pause: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4.2" height="14" rx="1.4"/><rect x="13.8" y="5" width="4.2" height="14" rx="1.4"/></svg>',
-  stop: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2.6"/></svg>',
-  home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
-  chart: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 20V11M12 20V5M19 20v-6"/></svg>',
-  gear: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>',
-  left: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>',
-  right: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>',
-  plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
-  tag: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8Z"/><circle cx="7.5" cy="7.5" r="1.2" fill="currentColor"/></svg>',
-  alert: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v4.5M12 16h.01"/></svg>',
-  check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m8.5 12 2.5 2.5 4.5-5"/></svg>',
-  download: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 20h14"/></svg>',
-  cal: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>',
-  cloud: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18h10a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.1 9.1 4.5 4.5 0 0 0 7 18Z"/></svg>',
-  star: '<svg viewBox="0 0 24 24" fill="currentColor" width="10" height="10"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z"/></svg>',
+  play: icon('<path d="M8.5 5.5v13l10-6.5z" fill="currentColor"/>'),
+  pause: icon('<path d="M9 6v12M15 6v12"/>'),
+  stop: icon('<rect x="7" y="7" width="10" height="10" fill="currentColor"/>'),
+  left: icon('<path d="m14.5 18-6-6 6-6"/>'),
+  right: icon('<path d="m9.5 18 6-6-6-6"/>'),
 };
-const EV_LABEL = { start: "Início da jornada", pause: "Pausa", resume: "Retorno", stop: "Fim do expediente" };
-const APP_VERSION = "1.3.1";  // igual a APP_VERSION em main.py
+const EV_LABEL = { start: "Início", pause: "Pausa", resume: "Retorno", stop: "Fim" };
+const APP_VERSION = "1.4.0";  // igual a APP_VERSION em main.py
 
-const ST_LABEL = { idle: "Não iniciado", working: "Trabalhando", paused: "Em pausa", closed: "Encerrado" };
+const ST_LABEL = { idle: "Fora da jornada", working: "Trabalhando", paused: "Em pausa", closed: "Jornada encerrada" };
 
 // ---------------------------------------------------------------- state
 const S = {
   day: null, settings: null, holidays: [], pending: [], conflicts: [], offline: !navigator.onLine,
-  syncing: false, ticker: null, poller: null, busy: false,
+  syncing: false, ticker: null, poller: null, busy: false, bank: null,
   rep: { mode: "week", anchor: new Date(), tag: "" },
   pendingAction: new URLSearchParams(location.search).get("action") || sessionStorage.getItem("ponto-action"),
   authError: new URLSearchParams(location.search).get("auth_error"),
@@ -100,36 +91,133 @@ function setOffline(v) {
   updateSyncPill();
 }
 
-function toast(msg, err = false) {
+/** Aviso curto; com `undo`, ganha o botão "Desfazer" e fica mais tempo. */
+function toast(msg, err = false, undo = null) {
   const t = $("#toast");
-  t.textContent = msg; t.className = "toast show" + (err ? " err" : "");
-  clearTimeout(toast._t); toast._t = setTimeout(() => (t.className = "toast" + (err ? " err" : "")), 2600);
+  t.textContent = msg; t.className = err ? "err" : ""; t.hidden = false;
+  if (undo) {
+    const b = Object.assign(document.createElement("button"), { type: "button", textContent: "Desfazer" });
+    b.onclick = () => { t.hidden = true; undo(); };
+    t.append(b);
+  }
+  clearTimeout(toast._t); toast._t = setTimeout(() => (t.hidden = true), undo ? 6000 : 2600);
 }
 const fail = (e) => { if (e.status !== 401) toast(e.message || "Algo deu errado", true); };
 
 // ---------------------------------------------------------------- shell
-function shell(content, route, wide = false) {
-  const tab = (href, icon, label, key) => `<a href="${href}" class="${route === key ? "on" : ""}">${icon}<span>${label}</span></a>`;
+/* Dois espaços: Ponto e Planner. Cada um volta na última tela em que estava. */
+const SPACES = {
+  ponto: { label: "Ponto", home: "#/", tabs: [["home", "#/", "Hoje", "Ponto"], ["reports", "#/reports", "Relatórios", "Relatórios"]] },
+  planner: { label: "Planner", home: "#/ano", tabs: [["ano", "#/ano", "Ano", "Ano"], ["planos", "#/planos", "Planos", "Planos"]] },
+};
+const spaceOf = (route) => (route === "ano" || route === "planos" ? "planner" : "ponto");
+const lastScreen = (space) => {
+  const saved = localStorage.getItem(`space:${space}`);
+  return SPACES[space].tabs.some((t) => t[1] === saved) ? saved : SPACES[space].home;
+};
+const MENU_ICONS = {
+  home: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.2 2"/>',
+  reports: '<path d="M5.5 19v-7M12 19V5M18.5 19V9.5"/>',
+  ano: '<circle cx="12" cy="12" r="4.5"/><path d="M12 2.5V5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3 7 7M17 17l1.7 1.7M18.7 5.3 17 7M7 17l-1.7 1.7"/>',
+  planos: '<path d="M4 6h9M4 12h16M4 18h6"/>',
+};
+
+/** Moldura das telas. `route` é a aba acesa; `line`, a linha do dia; `add`, o botão da direita. */
+function shell(content, route, { title = "", line = "", add = "", settings = "#/settings" } = {}) {
+  const space = spaceOf(route), { tabs } = SPACES[space], planner = space === "planner";
+  const current = tabs.find((t) => t[0] === route);
+  if (current) localStorage.setItem(`space:${space}`, current[1]);
+  document.documentElement.classList.toggle("ispt", !planner);
+  const spaces = Object.keys(SPACES).map((k) => `<a href="${k === space ? current?.[1] || lastScreen(k) : lastScreen(k)}" ${k === space ? 'aria-current="true"' : ""}>${SPACES[k].label}</a>`).join("");
+  const link = (t) => `<a href="${t[1]}" ${t[0] === route ? 'aria-current="page"' : ""}>`;
+  if (!planner) document.title = "Ponto";
+  const focused = document.activeElement?.id;
   $("#root").innerHTML = `
-    <main class="app${wide ? " wide" : ""}"><div class="view">${content}</div></main>
-    <nav class="tabbar" aria-label="Navegação">
-      ${tab("#/", I.home, "Hoje", "home")}${tab("#/reports", I.chart, "Relatórios", "reports")}${tab("#/settings", I.gear, "Ajustes", "settings")}
-    </nav>`;
+    <div class="wrap"><div class="fld">
+      <nav id="esp" aria-label="Espaço">${spaces}</nav>
+      <header class="row">${planner ? '<button class="btn sq" data-a="year" data-v="-1" aria-label="Ano anterior">‹</button>' : ""}<h1 id="yl">${title}</h1>${planner ? '<button class="btn sq" data-a="year" data-v="1" aria-label="Próximo ano">›</button>' : ""}<span class="grow"></span>
+        <nav class="tabs" id="tabs" aria-label="Telas">${tabs.map((t) => `${link(t)}${t[2]}</a>`).join("")}</nav><span class="grow"></span>
+        ${planner ? '<button class="lk" data-a="settings" style="padding:0 10px">Ajustes</button>' : `<a class="lk" href="${settings}" ${route === "settings" ? 'aria-current="page"' : ""} style="padding:0 10px">Ajustes</a>`}${add}</header>
+      <div id="hd">${line}</div>
+    </div><main id="v">${content}</main></div>
+    <nav id="pb" aria-label="Menu"><div>${Object.values(SPACES).flatMap((s) => s.tabs).map((t) => `${link(t)}<svg viewBox="0 0 24 24" aria-hidden="true">${MENU_ICONS[t[0]]}</svg><span>${t[3]}</span></a>`).join("")}</div></nav>`;
+  if (focused) document.getElementById(focused)?.focus({ preventScroll: true });
+}
+/** Faixa de título e conteúdo das telas do Ponto. */
+const area = (head, body, attrs = "") => `<section class="bx kx" ${attrs}><header class="bh">${head}</header>${body}</section><div class="kz"></div>`;
+const ADD = '<button class="btn go" id="add-ev">+ Marcação</button>';
+
+// ---------------------------------------------------------------- linha do dia
+const clock = (ms) => fmtClock(new Date(ms + 59000));  // para cima, como o que falta
+function lineHTML(p, now = new Date()) {
+  if (typeof dayLine !== "function") return "";  // arquivo não chegou: a linha some, as marcações continuam
+  const l = dayLine(p, now), today = p.work_date === isoDate(now);
+  if (l.state === "empty") return `<div class="tl solo"><div class="te"><span>Nenhuma marcação ${today ? "hoje" : "neste dia"}</span></div><div class="ln0 dl0"></div></div>`;
+  const worked = computeLocal(p.events, now.getTime()).worked, extra = hm(worked - p.target_minutes * 60, true);
+  const [strong, side] = {
+    closed: ["Dia encerrado", fmtClock(new Date(l.end))], free: ["Dia sem meta", "tudo conta como extra"], done: [`Meta cumprida, ${extra}`, "pode ir embora"],
+  }[l.state] || [`Faltam ${hm(l.left * 60)}`, `saída às ${clock(l.end)}`];
+  const pc = (n) => `${n.toFixed(1)}%`;
+  return `<div class="tl solo"><div class="te"><span>${hm(worked)} desde ${fmtClock(new Date(l.start))}</span><p><strong>${strong}</strong><span>${side}</span></p></div>
+    <div class="ln0 dl0"><i style="left:${pc(l.now)}"></i>${l.hours.map((h) => `<u class="${h.past ? "z" : ""}" style="left:${pc(h.at)}"></u>`).join("")}${l.pauses.map((g) => `<em class="${g.away ? "aw" : ""}" style="left:${pc(g.from)};width:${pc(g.to - g.from)}"></em>`).join("")}<b style="left:max(10px,${pc(l.now)})"></b></div></div>`;
+}
+function paintLine() {
+  const el = $("#hd"); if (!el || !S.day && !S.pending.length) return;
+  const html = lineHTML(viewDay());
+  if (paintLine.el !== el || paintLine.html !== html) el.innerHTML = html;
+  paintLine.el = el; paintLine.html = html;
+}
+/** Fora de Hoje, a linha continua andando. */
+function watchLine() {
+  const copy = localStorage.getItem(CACHE_KEY("/api/status?full=1"));
+  if (!S.day && copy) S.day = JSON.parse(copy);
+  if (!S.day) loadToday().then(paintLine).catch(() => {});
+  paintLine();
+  S.ticker = setInterval(paintLine, 1000);
 }
 
-function sheet(html, onMount) {
+// ---------------------------------------------------------------- planner (carregado só quando aberto)
+let closePlanner = null, plannerTurn = 0;
+function leavePlanner() { plannerTurn++; closePlanner?.(); closePlanner = null; }
+
+async function renderPlanner(screen) {
+  stopTimers();
+  const turn = ++plannerTurn;
+  document.title = "Planner";
+  shell('<div class="be"><p class="mut">Abrindo…</p></div>', screen, {
+    add: `<button class="btn go" data-a="${screen === "planos" ? "new-plan" : "new"}">${screen === "planos" ? "+ Categoria" : "+ Data"}</button>` });
+  try {
+    if (!$("#planner-css")) await new Promise((ok, no) => {
+      const css = Object.assign(document.createElement("link"), { id: "planner-css", rel: "stylesheet", href: "/planner/planner.css", onload: ok });
+      css.onerror = () => { css.remove(); no(new Error("estilo do Planner")); };
+      document.head.append(css);
+    });
+    const [{ mount }, me] = await Promise.all([import("/planner/planner.js"), api("/api/me")]);
+    if (turn !== plannerTurn) return;
+    const close = await mount($("#v"), { screen, me, app: { toast: plannerToast, expired: renderLogin } });
+    if (turn === plannerTurn) closePlanner = close; else close();
+  } catch (e) {
+    if (turn !== plannerTurn || e.status === 401) return;
+    console.error(e);
+    $("#v").innerHTML = `<div class="be" role="alert"><p>Não foi possível abrir o Planner.</p><p class="mut">O Ponto continua funcionando. ${S.offline ? "Verifique a internet e tente de novo." : ""}</p><button class="btn go" id="planner-retry" style="margin-top:12px">Tentar de novo</button></div>`;
+    // o navegador guarda a falha do import(): só uma página nova tenta de verdade
+    $("#planner-retry").onclick = () => location.reload();
+  }
+}
+const plannerToast = (msg, { error = false, undo } = {}) => toast(msg, error, undo);
+
+/** Janela do Ponto, no mesmo desenho das do Planner. `onMount` recebe a janela e a função que fecha. */
+function sheet(title, html, onMount) {
   const root = $("#modal-root");
-  root.innerHTML = `<div class="scrim"><div class="sheet" role="dialog" aria-modal="true"><div class="grab"></div>${html}</div></div>`;
-  const scrim = $(".scrim", root);
-  const close = () => { root.innerHTML = ""; document.removeEventListener("keydown", onKey); };
-  const onKey = (e) => e.key === "Escape" && close();
-  document.addEventListener("keydown", onKey);
-  scrim.addEventListener("click", (e) => e.target === scrim && close());
-  $$("[data-close]", root).forEach((b) => b.addEventListener("click", close));
-  onMount?.($(".sheet", root), close);
-  setTimeout(() => $(".sheet [autofocus]", root)?.focus(), 60);
+  root.innerHTML = `<dialog aria-labelledby="sh-t"><h2 id="sh-t">${title}</h2>${html}</dialog>`;
+  const d = $("dialog", root), close = () => d.close();
+  d.onclose = () => d.remove();
+  d.onclick = (e) => { if (e.target.closest("[data-close]")) close(); };
+  onMount?.(d, close);
+  d.showModal();
   return close;
 }
+const closeSheet = () => $("#modal-root dialog")?.close();
 
 // ---------------------------------------------------------------- login
 const AUTH_ERRORS = {
@@ -142,26 +230,25 @@ const AUTH_ERRORS = {
 const GOOGLE_G = '<svg viewBox="0 0 48 48" width="18" height="18" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>';
 
 async function renderLogin() {
-  stopTimers();
+  stopTimers(); leavePlanner(); closeSheet();
   if (!S.authCfg) S.authCfg = await fetch("/api/auth/config").then((r) => r.json()).catch(() => ({ pin: true, google: false }));
   const { pin, google } = S.authCfg;
   const sub = google && pin ? "Entre com sua conta Google ou com o PIN" : google ? "Entre com sua conta Google" : pin ? "Digite seu PIN para continuar" : "Nenhum método de login configurado no servidor.";
   $("#root").innerHTML = `
-    <div class="login"><div class="box view">
+    <div class="login"><div class="box">
       <img class="logo" src="/icons/icon.svg" alt="">
       <h1>Ponto</h1><p>${sub}</p>
-      ${S.authError ? `<div class="alert" role="alert" style="text-align:left;margin:0 0 16px">${I.alert}<span>${esc(AUTH_ERRORS[S.authError] || "Falha no login.")}</span></div>` : ""}
-      ${google ? `<a class="btn block google" id="google-btn" href="/api/auth/google/login">${GOOGLE_G}<span>Fazer login com o Google</span></a>` : ""}
+      ${S.authError ? `<p class="err" role="alert">${esc(AUTH_ERRORS[S.authError] || "Falha no login.")}</p>` : ""}
+      ${google ? `<a class="btn google" id="google-btn" href="/api/auth/google/login">${GOOGLE_G}<span>Fazer login com o Google</span></a>` : ""}
       ${google && pin ? `<div class="divider"><span>ou</span></div>` : ""}
       ${pin ? `<form id="login-form">
-        <input class="input pin" id="pin" type="password" inputmode="numeric" autocomplete="current-password" aria-label="PIN" ${google ? 'placeholder="PIN"' : "autofocus"}>
-        <button class="btn ${google ? "" : "primary"} block" type="submit">Entrar com PIN</button>
+        <input id="pin" type="password" inputmode="numeric" autocomplete="current-password" aria-label="PIN" ${google ? 'placeholder="PIN"' : "autofocus"}>
+        <button class="btn ${google ? "" : "go"}" type="submit">Entrar com PIN</button>
       </form>` : ""}
     </div></div>`;
   S.authError = null;
   $("#google-btn")?.addEventListener("click", (e) => {
     if (S.pendingAction) sessionStorage.setItem("ponto-action", S.pendingAction);
-    e.currentTarget.classList.add("busy");
   });
   const f = $("#login-form");
   if (!f) return;
@@ -281,10 +368,8 @@ async function loadConflicts() {
 
 function renderConflicts() {
   const el = $("#conflicts"); if (!el) return;
-  el.innerHTML = S.conflicts.map((c) => `<div class="alert"><span style="flex:1">${I.alert}</span>
-    <span style="flex:100"><b>Marcação offline não aplicada.</b> ${esc(c.reason)}
-      <span class="inline" style="margin-top:8px"><a class="chip" href="#/day/${c.ts.slice(0, 10)}">Abrir dia</a>
-      <button class="chip ghost" data-dismiss="${c.id}">Dispensar</button></span></span></div>`).join("");
+  el.innerHTML = S.conflicts.map((c) => `<div class="pt-al a-late"><span><b>Marcação feita sem internet não aplicada.</b> ${esc(c.reason)}</span>
+    <a class="pt-l" href="#/day/${c.ts.slice(0, 10)}">Abrir dia</a><button class="pt-l" data-dismiss="${c.id}">Dispensar</button></div>`).join("");
   $$("[data-dismiss]", el).forEach((b) => b.onclick = async () => {
     try { await api(`/api/conflicts/${b.dataset.dismiss}/dismiss`, { method: "POST" }); S.conflicts = S.conflicts.filter((c) => String(c.id) !== b.dataset.dismiss); renderConflicts(); } catch (e) { fail(e); }
   });
@@ -293,11 +378,9 @@ function renderConflicts() {
 function updateSyncPill() {
   const el = $("#sync-pill"); if (!el) return;
   const n = S.pending.length;
-  let txt = "", cls = "";
-  if (S.offline) { txt = n ? `Sem internet · ${n} marcaç${n === 1 ? "ão aguardando" : "ões aguardando"} envio` : "Sem internet · as marcações serão enviadas depois"; cls = "off"; }
-  else if (n) { txt = S.syncing ? "Enviando marcações…" : `${n} marcaç${n === 1 ? "ão aguardando" : "ões aguardando"} envio`; cls = "wait"; }
-  el.className = `sync-pill ${cls}`; el.hidden = !txt;
-  el.innerHTML = txt ? `${I.cloud}<span>${txt}</span>` : "";
+  const waiting = `${n} marcaç${n === 1 ? "ão" : "ões"} esperando internet`;
+  const txt = S.offline ? (n ? `${waiting}. O envio é automático quando a conexão voltar.` : "Sem internet. As marcações serão enviadas depois.") : n ? (S.syncing ? "Enviando marcações…" : `${n} marcaç${n === 1 ? "ão" : "ões"} esperando envio.`) : "";
+  el.hidden = !txt; el.textContent = txt;
 }
 
 // ---------------------------------------------------------------- home / day
@@ -306,79 +389,69 @@ async function loadToday() {
   return S.day;
 }
 
-function timelineHTML(p, editable = true) {
-  const evs = p.events || [];
-  if (!evs.length) return `<div class="empty"><div class="big">◷</div>Nenhuma marcação ainda.<br>Toque em ▶ para iniciar o dia.</div>`;
-  let out = "";
-  evs.forEach((e, i) => {
-    if (i > 0) {
-      const prev = evs[i - 1];
-      const gap = (new Date(e.ts) - new Date(prev.ts)) / 1000;
-      const kind = prev.event_type === "pause" ? "em pausa" : prev.event_type === "stop" ? "fora" : "trabalhando";
-      out += `<div class="tl-gap num">${hm(gap)} ${kind}</div>`;
-    }
-    const edited = e.pending ? `<span class="badge wait">aguardando envio</span>` :
-      e.original_ts ? `<span class="badge edit" title="Original: ${esc(e.original_ts.slice(11))}">editado</span>` :
-      e.source === "manual" ? `<span class="badge edit">manual</span>` : e.source === "offline" ? `<span class="badge tag">offline</span>` : "";
-    out += `<button class="tl-item ev-${e.event_type}" data-ev="${e.id}" ${editable ? "" : "disabled"}>
-      <span class="tl-dot"></span>
-      <span><div class="tl-label">${EV_LABEL[e.event_type]} ${edited}</div>${e.note ? `<div class="tl-note">${esc(e.note)}</div>` : ""}</span>
-      <span class="tl-time">${e.ts.slice(11, 19)}</span>
-    </button>`;
+function timelineHTML(p) {
+  const evs = p.events || [], now = Date.now();
+  if (!evs.length) return '<p class="mut">Nenhuma marcação ainda.</p>';
+  return `<ol class="pt-o">${evs.map((e, i) => {
+    const next = evs[i + 1], kind = e.event_type === "pause" ? "em pausa" : e.event_type === "stop" ? "fora" : "trabalhando";
+    const mark = e.pending ? "esperando internet" : e.original_ts ? "editado" : e.source === "manual" ? "manual" : e.source === "offline" ? "sem internet" : "";
+    const gap = next || kind !== "fora" ? `<small ${next ? "" : 'id="tl-live"'}>${hm(((next ? tsMs(next.ts) : now) - tsMs(e.ts)) / 1000)} ${kind}</small>` : "";
+    return `<li class="${{ pause: "o-pa", stop: "o-fi" }[e.event_type] || ""}"><i></i><span><button data-ev="${e.id}"><b>${EV_LABEL[e.event_type]}</b></button>${mark ? `<em ${e.original_ts ? `title="Era ${esc(e.original_ts.slice(11))}"` : ""}>${mark}</em>` : ""}</span><time title="${e.ts.slice(11, 19)}">${e.ts.slice(11, 16)}</time>${gap}${e.note ? `<small class="nt">${esc(e.note)}</small>` : ""}</li>`;
+  }).join("")}</ol>`;
+}
+
+/** Etiquetas do dia na faixa: tocar na escolhida tira a etiqueta. */
+function tagsHTML(p) {
+  const tags = [...new Set([...(S.settings?.tags || []), ...(p.tag ? [p.tag] : [])])];
+  return `<nav class="kf" aria-label="Etiqueta do dia">${tags.map((t) => `<button data-tag="${esc(t)}" aria-pressed="${t === p.tag}"><span>${esc(t)}</span></button>`).join("")}</nav>`;
+}
+function bindTags(p, after) {
+  $$("[data-tag]").forEach((b) => b.onclick = async () => {
+    try { await api(`/api/day/${p.work_date}`, { method: "PATCH", body: { tag: b.dataset.tag === p.tag ? "" : b.dataset.tag } }); vibrate(); after(); } catch (e) { fail(e); }
   });
-  return `<div class="timeline">${out}</div>`;
+}
+const dayOff = (p) => (p.holiday ? `<span>${esc(p.holiday)}</span>` : p.is_weekend ? "<span>Fim de semana</span>" : "");
+const row = (label, value, attrs = "") => `<div><dt>${label}</dt><dd ${attrs}>${value}</dd></div>`;
+const sign = (sec) => (sec < 0 ? "ng" : "ps");
+
+/** Banco do mês = dias já fechados pelo servidor + o saldo ao vivo do dia aberto. */
+async function loadBank(date) {
+  try {
+    const rep = await api(`/api/report?start=${date.slice(0, 8)}01&end=${date}`);
+    S.bank = { date, seconds: rep.days.filter((d) => d.date < date).reduce((a, d) => a + d.balance_seconds, 0) };
+    if ($("#timer")) tick();
+  } catch { /* sem internet e sem cópia: a linha some */ }
 }
 
 function renderHome() {
   const p = viewDay();
-  const d = parseDate(p.work_date);
-  const isToday = p.work_date === isoDate(new Date());
-  const st = p.state;
-  const off = p.holiday ? `<span class="badge off">${I.star} ${esc(p.holiday)}</span>` : p.is_weekend ? `<span class="badge off">Fim de semana</span>` : "";
-  const ctrlPlayLabel = st === "idle" ? "Iniciar" : st === "working" ? "Trabalhando" : "Retomar";
-  shell(`
-    <header class="topbar">
-      <div><div class="eyebrow">${isToday ? "Hoje" : "Jornada aberta desde"}</div><h1 class="title">${longDate(d)}</h1></div>
-      <button class="chip ${p.tag ? "" : "ghost"}" id="tag-btn">${I.tag}${esc(p.tag || "Etiqueta")}</button>
-    </header>
-    <div id="sync-pill" class="sync-pill" hidden></div>
-    <div id="conflicts"></div>
-    <section class="hero state-${st}" id="hero" data-state="${st}" data-date="${p.work_date}">
-      <div class="state-pill"><span class="dot"></span><span id="st-label">${ST_LABEL[st]}</span></div> ${off}
-      <div class="timer" id="timer" aria-live="off">00:00<span class="sec">:00</span></div>
-      <div class="timer-sub" id="timer-sub"></div>
-      <div class="progress"><i id="prog"></i></div>
-      <div class="progress-meta num"><span id="prog-l"></span><span id="prog-r"></span></div>
-      <div class="player">
-        <button class="ctrl pause" id="b-pause" aria-label="Pausar" ${st === "working" ? "" : "disabled"}>${I.pause}<span class="lbl">Pausa</span></button>
-        <button class="ctrl primary" id="b-play" aria-label="${ctrlPlayLabel}" ${st === "working" ? "disabled" : ""}>${I.play}<span class="lbl">${ctrlPlayLabel}</span></button>
-        <button class="ctrl stop" id="b-stop" aria-label="Encerrar" ${st === "working" || st === "paused" ? "" : "disabled"}>${I.stop}<span class="lbl">Encerrar</span></button>
-      </div>
-      <div class="player-spacer"></div>
-    </section>
-    <div id="alerts"></div>
-    <section class="card exit-card state-${st}" id="exit-card"></section>
-    <section class="stats">
-      <div class="card stat"><div class="k">Trabalhado</div><div class="v num" id="s-worked">—</div></div>
-      <div class="card stat"><div class="k">Pausas</div><div class="v num" id="s-pause">—</div></div>
-      <div class="card stat"><div class="k">Saldo</div><div class="v num" id="s-bal">—</div></div>
-    </section>
-    <div class="section-head"><span class="section-title">Linha do tempo</span><a class="link" href="#/day/${p.work_date}">Detalhes</a></div>
-    <section class="card">${timelineHTML(p)}
-      <div class="add-row"><button class="chip ghost" id="add-ev">${I.plus} Marcação manual</button></div>
-    </section>
-  `, "home");
+  const st = p.state, today = p.work_date === isoDate(new Date());
+  const button = (id, ic, label, on, cls = "") => `<button class="pt-b ${cls}" id="${id}" ${on ? "" : "disabled"}><span>${I[ic]}</span>${label}</button>`;
+  shell(area(`<h2>${today ? "" : "Aberta desde "}${today ? longDate(parseDate(p.work_date)) : longDate(parseDate(p.work_date)).toLowerCase()}</h2>${dayOff(p)}${tagsHTML(p)}`, `
+    <div class="pt-as"><p id="sync-pill" class="pt-al a-wait" role="status" hidden></p><div id="conflicts"></div><div id="alerts" role="status"></div></div>
+    <div class="ck pt-c">
+      <section class="pt-h" id="hero" data-state="${st}" data-date="${p.work_date}">
+        <p class="pt-s s-${st}"><i></i><span id="st-label">${ST_LABEL[st]}</span></p>
+        <p class="pt-t" id="timer">00:00<small>:00</small></p>
+        <p class="pt-u" id="timer-sub"></p>
+        <div class="pt-p">${button("b-pause", "pause", "Pausa", st === "working")}${button("b-play", "play", st === "idle" ? "Iniciar" : st === "closed" ? "Reabrir" : "Retomar", st !== "working", "go")}${button("b-stop", "stop", "Encerrar", st === "working" || st === "paused")}</div>
+      </section>
+      <section><header><h3>Linha do tempo</h3><a class="pt-l" href="#/day/${p.work_date}">Ver o dia</a><button class="pt-l" data-add>+ Marcação</button></header>${timelineHTML(p)}</section>
+      <section><header><h3>Resumo</h3><a class="pt-l" href="#/reports">Ver a semana</a></header>
+        <dl class="pt-d">${row("Trabalhado", "", 'id="s-worked"')}${row("Pausas", "", 'id="s-pause"')}${row("Saldo do dia", "", 'id="s-bal"')}<div id="exit-card" hidden></div><div id="s-bank" hidden></div></dl></section>
+    </div>`), "home", { title: "Hoje", add: ADD });
 
-  $("#b-play").onclick = (e) => doAction("play", e.currentTarget);
-  $("#b-pause").onclick = (e) => doAction("pause", e.currentTarget);
+  $("#b-play").onclick = () => doAction("play");
+  $("#b-pause").onclick = () => doAction("pause");
   $("#b-stop").onclick = () => askStop();
-  $("#tag-btn").onclick = () => tagSheet(p.work_date, p.tag, () => refreshHome());
-  $("#add-ev").onclick = () => eventSheet(p, null, () => refreshHome());
+  $$("#add-ev, [data-add]").forEach((b) => b.onclick = () => eventSheet(viewDay(), null, () => refreshHome()));
+  bindTags(p, () => refreshHome());
   bindTimeline(p, () => refreshHome());
   updateSyncPill();
   renderConflicts();
   tick();
   startTimers();
+  if (S.bank?.date !== p.work_date) loadBank(p.work_date);
 }
 
 function tick() {
@@ -387,37 +460,25 @@ function tick() {
   if (p.state !== $("#hero")?.dataset.state || p.work_date !== $("#hero")?.dataset.date) return renderHome();
   const L = live(p);
   const t = hms(L.worked);
-  $("#timer").innerHTML = `${t.slice(0, 5)}<span class="sec">${t.slice(5)}</span>`;
-  const sub = p.state === "paused" ? `Em pausa há ${hm(L.curPause)}` :
-    p.state === "idle" ? "Pronto para começar" :
-    p.state === "closed" ? `Encerrado às ${p.last_event.ts.slice(11, 16)}` :
-    `Desde ${p.first_start ? p.first_start.slice(11, 16) : "--:--"}`;
-  $("#timer-sub").textContent = sub;
-  const pct = L.target ? Math.min(100, (L.worked / L.target) * 100) : 0;
-  $("#prog").style.width = pct + "%";
-  $("#prog-l").textContent = L.target ? `${Math.floor(pct)}% da meta` : "Sem meta hoje";
-  $("#prog-r").textContent = L.target ? `Meta ${hm(L.target)}` : "";
+  $("#timer").innerHTML = `${t.slice(0, -3)}<small>${t.slice(-3)}</small>`;
+  $("#st-label").textContent = p.state === "paused" ? `Em pausa há ${hm(L.curPause)}` : p.state === "closed" ? `Jornada encerrada às ${p.last_event.ts.slice(11, 16)}` : ST_LABEL[p.state];
+  $("#timer-sub").textContent = L.target ? `Meta de ${hm(L.target)}, ${Math.floor((L.worked / L.target) * 100)}%` : "Sem meta hoje";
   $("#s-worked").textContent = hm(L.worked);
   $("#s-pause").textContent = hm(L.pause);
-  const bal = $("#s-bal");
-  bal.textContent = L.target || L.worked ? hm(L.balance, true) : "—";
-  bal.className = "v num " + (L.balance >= 0 ? "pos" : p.state === "closed" ? "neg" : "");
-
-  // card "Hora de ir embora"
-  const ex = $("#exit-card");
-  const R = 23.5, C = 2 * Math.PI * R;
-  const ring = `<svg class="exit-ring" viewBox="0 0 54 54"><circle class="bg" cx="27" cy="27" r="${R}"/><circle class="fg" cx="27" cy="27" r="${R}" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - pct / 100)}"/></svg>`;
-  let k = "Hora de ir embora", v = "—", s = "";
-  if (p.state === "idle") { s = L.target ? `Meta de hoje: ${hm(L.target)}` : "Dia sem meta configurada"; v = "--:--"; }
-  else if (p.state === "closed") { k = "Expediente encerrado"; v = p.last_event.ts.slice(11, 16); s = `Saldo do dia ${hm(L.balance, true)}`; }
-  else if (!L.target) { k = "Dia sem meta"; v = hm(L.worked); s = "Tudo conta como extra"; }
-  else if (L.remaining <= 0) { k = "Meta atingida"; v = "Agora"; s = `Extra de ${hm(L.balance)}`; }
-  else {
-    v = fmtClock(L.exit);
-    s = L.exitLunch ? `Com ${p.pauses_count === 0 ? "almoço" : "restante do almoço"}: ${fmtClock(L.exitLunch)}` : `Faltam ${hm(L.remaining)}`;
-    if (p.state === "paused") s = `Se retomar agora · ${s}`;
+  const bal = $("#s-bal"), counted = L.target || L.worked;
+  bal.textContent = counted ? hm(L.balance, true) : "—";
+  bal.className = L.balance >= 0 ? "ps" : p.state === "closed" ? "ng" : "";
+  const live1 = $("#tl-live");
+  if (live1) live1.textContent = `${hm((Date.now() - tsMs(p.last_event.ts)) / 1000)} ${p.state === "paused" ? "em pausa" : "trabalhando"}`;
+  const exit = $("#exit-card"), bank = $("#s-bank");
+  exit.hidden = !(L.exit && L.remaining > 0);
+  if (!exit.hidden) {
+    const note = L.exitLunch ? `${p.pauses_count === 0 ? "com almoço" : "com o resto do almoço"}, ${clock(L.exitLunch.getTime())}` : p.state === "paused" ? "se retomar agora" : "";
+    exit.innerHTML = `<dt>Saída prevista${note ? `<small>${note}</small>` : ""}</dt><dd>${clock(L.exit.getTime())}</dd>`;
   }
-  ex.innerHTML = `<div><div class="k">${k}</div><div class="v num">${v}</div><div class="s">${s}</div></div>${ring}`;
+  bank.hidden = S.bank?.date !== p.work_date;
+  if (!bank.hidden) { const total = S.bank.seconds + L.balance; bank.innerHTML = `<dt>Banco de horas do mês</dt><dd class="${sign(total)}">${hm(total, true)}</dd>`; }
+  paintLine();
 
   // alertas (pausa longa / jornada longa / meta)
   const alerts = [];
@@ -429,11 +490,11 @@ function tick() {
       if (span > sset.max_continuous_minutes * 60) alerts.push({ k: "long", m: `Jornada aberta há ${hm(span)}. Esqueceu de encerrar?` });
     }
   }
-  if (p.state === "working" && L.target && L.remaining <= 0) alerts.push({ k: "goal", ok: true, m: "Meta do dia atingida. Bom trabalho — hora de ir embora!" });
+  if (p.state === "working" && L.target && L.remaining <= 0) alerts.push({ k: "goal", ok: true, m: "Meta do dia cumprida. Pode ir embora." });
   const key = alerts.map((a) => a.k).join(",");
   if ($("#alerts").dataset.k !== key) {
     $("#alerts").dataset.k = key;
-    $("#alerts").innerHTML = alerts.map((a) => `<div class="alert ${a.ok ? "ok" : ""}">${a.ok ? I.check : I.alert}<span>${esc(a.m)}</span></div>`).join("");
+    $("#alerts").innerHTML = alerts.map((a) => `<p class="pt-al ${a.ok ? "a-ok" : "a-late"}">${esc(a.m)}</p>`).join("");
     alerts.forEach((a) => notify(a.k, a.m, p));
   }
   document.title = p.state === "working" ? `${t.slice(0, 5)} · Ponto` : "Ponto";
@@ -466,7 +527,7 @@ async function refreshHome(silent = false) {
 }
 
 /** Toque nos botões: grava na fila do aparelho (funciona offline) e tenta enviar na hora. */
-async function doAction(action, btn) {
+async function doAction(action) {
   if (S.busy) return;
   S.busy = true; vibrate();
   try {
@@ -484,33 +545,26 @@ async function doAction(action, btn) {
     if (location.hash && location.hash !== "#/") location.hash = "#/";
     renderHome();
     const st = viewDay().state;
-    const b = action === "pause" ? $("#b-pause") : $("#b-play");
-    (st === "closed" ? $("#hero") : b)?.classList.add("pop");
-    toast({ working: "▶ Jornada em andamento", paused: "❚❚ Pausa registrada", closed: "■ Expediente encerrado" }[st] + (S.offline ? " (offline)" : ""));
+    toast({ working: "Jornada em andamento", paused: "Pausa registrada", closed: "Jornada encerrada" }[st] + (S.offline ? ", sem internet" : ""));
     vibrate(st === "closed" ? [10, 60, 10] : 18);
     registerBackgroundSync();
     syncNow();
   } catch (e) { toast("Não foi possível registrar: " + (e.message || e), true); }
-  finally { S.busy = false; btn?.classList.remove("busy"); }
+  finally { S.busy = false; }
 }
 
 function askStop() {
   vibrate();
-  sheet(`
-    <h3>Encerrar o expediente?</h3>
-    <p>Você está encerrando o expediente de hoje ou fazendo apenas uma pausa?</p>
-    <div class="actions">
-      <button class="btn primary block" id="st-end">${I.stop} Encerrar Dia</button>
-      <button class="btn block" id="st-pause" ${viewDay().state === "working" ? "" : "disabled"}>${I.pause} Apenas Pausa</button>
-      <button class="btn block" data-close style="background:transparent;border-color:transparent;color:var(--muted)">Cancelar</button>
-    </div>`, (el, close) => {
-    $("#st-end", el).onclick = () => { close(); doAction("stop_end", $("#b-stop")); };
-    $("#st-pause", el).onclick = () => { close(); doAction("stop_pause", $("#b-pause")); };
+  sheet("Encerrar o expediente?", `<p class="mut">Encerre o dia ou registre só uma pausa.</p>
+    <div class="row" style="margin-top:18px"><button class="btn" data-close>Cancelar</button><span class="grow"></span>
+      <button class="btn" id="st-pause" ${viewDay().state === "working" ? "" : "disabled"}>Só pausar</button><button class="btn go" id="st-end">Encerrar o dia</button></div>`, (el, close) => {
+    $("#st-end", el).onclick = () => { close(); doAction("stop_end"); };
+    $("#st-pause", el).onclick = () => { close(); doAction("stop_pause"); };
   });
 }
 
 function bindTimeline(p, after) {
-  $$(".tl-item[data-ev]").forEach((b) => b.addEventListener("click", () => {
+  $$("[data-ev]").forEach((b) => b.addEventListener("click", () => {
     const ev = p.events.find((e) => String(e.id) === b.dataset.ev);
     if (ev?.pending) return toast("Esta marcação ainda não foi enviada. Poderá ser corrigida depois do envio.");
     eventSheet(p, ev, after);
@@ -529,95 +583,53 @@ function eventSheet(p, ev, after) {
   const defTime = ev ? ev.ts.slice(11, 19) : isToday ? `${pad(n.getHours())}:${pad(n.getMinutes())}:00` : "09:00:00";
   const type = ev ? ev.event_type : nextValidType(p);
   const opts = Object.entries(EV_LABEL).map(([k, v]) => `<option value="${k}" ${k === type ? "selected" : ""}>${v}</option>`).join("");
-  sheet(`
-    <h3>${isNew ? "Nova marcação" : "Editar marcação"}</h3>
-    <p>${longDate(parseDate(p.work_date))}</p>
-    <form class="form" id="ev-form">
-      <div class="row2">
-        <label>Tipo<select class="input select" name="type">${opts}</select></label>
-        <label>Horário<input class="input" type="time" step="1" name="time" value="${defTime}" required autofocus></label>
-      </div>
-      <label>Justificativa / observação<textarea class="input" name="note" placeholder="Ex.: esqueci de bater o ponto na volta do almoço">${esc(ev?.note || "")}</textarea></label>
-      ${ev?.original_ts ? `<div class="orig">Horário original registrado: <b class="num">${ev.original_ts.slice(11)}</b></div>` : ""}
-    </form>
-    <div class="actions">
-      <button class="btn primary block" id="ev-save">Salvar</button>
-      ${isNew ? "" : `<button class="btn danger block" id="ev-del">Excluir marcação</button>`}
-      <button class="btn block" data-close style="background:transparent;border-color:transparent;color:var(--muted)">Cancelar</button>
-    </div>`, (el, close) => {
-    const f = $("#ev-form", el);
-    const save = async (e) => {
-      e?.preventDefault();
-      const body = { event_type: f.type.value, time: f.time.value, note: f.note.value.trim() || null };
-      try {
-        if (isNew) await api(`/api/day/${p.work_date}/events`, { method: "POST", body });
-        else await api(`/api/events/${ev.id}`, { method: "PATCH", body: { ...body, note: f.note.value.trim() } });
-        close(); toast("Marcação salva"); after();
-      } catch (err) { fail(err); }
+  sheet(isNew ? "Marcação manual" : "Editar marcação", `<p class="mut">${longDate(parseDate(p.work_date))}</p>
+    <form id="ev-form" novalidate>
+      <div class="two2"><label>Marcação<select name="type">${opts}</select></label><label>Horário<input type="time" step="1" name="time" value="${defTime}" autofocus></label></div>
+      <label>Observação<textarea name="note" rows="2" placeholder="Ex.: esqueci de marcar a volta do almoço">${esc(ev?.note || "")}</textarea></label>
+      ${ev?.original_ts ? `<p class="mut" style="margin-top:10px">Horário registrado primeiro: ${ev.original_ts.slice(11)}</p>` : ""}
+      <p class="err" id="ev-err" role="alert"></p>
+      <div class="row" style="margin-top:14px">${isNew ? "" : '<button type="button" class="btn" id="ev-del" data-a="del">Excluir</button>'}<span class="grow"></span><button type="button" class="btn" data-close>Cancelar</button><button class="btn go" id="ev-save">Salvar</button></div>
+    </form>`, (el, close) => {
+    const f = $("#ev-form", el), del = $("#ev-del", el), error = (text) => { const e = $("#ev-err"); if (e) e.textContent = text; };
+    let busy = false;
+    const run = async (call, done) => {
+      if (busy) return;
+      busy = true; error("");
+      try { await call(); close(); toast(done); after(); } catch (err) { error(err.message || "Algo deu errado"); } finally { busy = false; }
     };
-    f.onsubmit = save;
-    $("#ev-save", el).onclick = save;
-    const del = $("#ev-del", el);
-    if (del) del.onclick = async () => {
-      if (del.dataset.armed !== "1") { del.dataset.armed = "1"; del.textContent = "Toque de novo para excluir"; return; }
-      try { await api(`/api/events/${ev.id}`, { method: "DELETE" }); close(); toast("Marcação excluída"); after(); } catch (err) { fail(err); }
+    f.onsubmit = (e) => {
+      e.preventDefault();
+      if (!f.time.value) return error("Informe o horário.");
+      const body = { event_type: f.type.value, time: f.time.value, note: f.note.value.trim() };
+      run(() => (isNew ? api(`/api/day/${p.work_date}/events`, { method: "POST", body: { ...body, note: body.note || null } }) : api(`/api/events/${ev.id}`, { method: "PATCH", body })), "Marcação salva");
     };
-  });
-}
-
-function tagSheet(workDate, current, after) {
-  const tags = S.settings?.tags || [];
-  const chip = (t, label) => `<button class="chip ${t === (current || "") ? "selected" : ""}" data-t="${esc(t)}">${esc(label)}</button>`;
-  sheet(`
-    <h3>Etiqueta do dia</h3><p>Marque como foi a jornada para filtrar nos relatórios.</p>
-    <div class="inline" style="margin-bottom:18px">${tags.map((t) => chip(t, t)).join("")}${chip("", "Sem etiqueta")}</div>
-    <button class="btn block" data-close>Fechar</button>`, (el, close) => {
-    $$("[data-t]", el).forEach((b) => b.onclick = async () => {
-      try { await api(`/api/day/${workDate}`, { method: "PATCH", body: { tag: b.dataset.t } }); vibrate(); close(); after(); } catch (e) { fail(e); }
-    });
+    if (del) del.onclick = () => {
+      if (del.dataset.armed !== "1") { del.dataset.armed = "1"; del.textContent = "Clique de novo para excluir"; return; }
+      run(() => api(`/api/events/${ev.id}`, { method: "DELETE" }), "Marcação excluída");
+    };
   });
 }
 
 async function renderDay(dateStr) {
   stopTimers();
   try {
-    const p = await api(`/api/day/${dateStr}`);
-    const d = parseDate(dateStr);
-    const tagBtn = `<button class="chip ${p.tag ? "" : "ghost"}" id="tag-btn">${I.tag}${esc(p.tag || "Etiqueta")}</button>`;
-    const off = p.holiday ? `<span class="badge off">${I.star} ${esc(p.holiday)}</span>` : p.is_weekend ? `<span class="badge off">Fim de semana</span>` : "";
-    shell(`
-      <header class="topbar">
-        <div style="display:flex;gap:12px;align-items:center">
-          <button class="icon-btn" onclick="history.length > 1 ? history.back() : (location.hash = '#/reports')" aria-label="Voltar">${I.left}</button>
-          <div><div class="eyebrow">${d.getFullYear()} ${off}</div><h1 class="title">${longDate(d)}</h1></div>
-        </div>${tagBtn}
-      </header>
-      <section class="stats" style="margin-top:0">
-        <div class="card stat"><div class="k">Trabalhado</div><div class="v num">${hm(p.worked_seconds)}</div></div>
-        <div class="card stat"><div class="k">Pausas</div><div class="v num">${hm(p.pause_seconds)}</div></div>
-        <div class="card stat"><div class="k">Saldo · meta ${hm(p.target_minutes * 60)}</div><div class="v num ${p.balance_seconds >= 0 ? "pos" : "neg"}">${hm(p.balance_seconds, true)}</div></div>
-      </section>
-      <div class="section-head"><span class="section-title">Marcações</span><span class="link">Toque para corrigir</span></div>
-      <section class="card">${timelineHTML(p)}
-        <div class="add-row">
-          <button class="chip ghost" id="add-ev">${I.plus} Adicionar marcação</button>
-          ${p.events?.length ? `<button class="chip ghost danger" id="clear-day">Limpar dia</button>` : ""}
-        </div>
-      </section>
-      <div class="section-head"><span class="section-title">Observação do dia</span></div>
-      <section class="card" style="padding:12px"><textarea class="input wide" id="day-note" placeholder="Ex.: reunião externa, compensação de horas…">${esc(p.note || "")}</textarea></section>
-    `, "reports");
-    const again = () => renderDay(dateStr);
-    $("#tag-btn").onclick = () => tagSheet(dateStr, p.tag, again);
-    $("#add-ev").onclick = () => eventSheet(p, null, again);
+    const p = await api(`/api/day/${dateStr}`), d = parseDate(dateStr);
+    shell(area(`<button class="pt-ar" id="day-back" aria-label="Voltar">${I.left}</button><h2>${longDate(d)}${d.getFullYear() === new Date().getFullYear() ? "" : ` de ${d.getFullYear()}`}</h2>${dayOff(p)}${tagsHTML(p)}`, `
+      <div class="ck pt-c">
+        <section><header><h3>Resumo</h3></header><dl class="pt-d gde">${row("Trabalhado", hm(p.worked_seconds))}${row("Pausas", hm(p.pause_seconds))}${row("Meta", hm(p.target_minutes * 60))}${row("Saldo do dia", hm(p.balance_seconds, true), `class="${sign(p.balance_seconds)}"`)}</dl></section>
+        <section><header><h3>Linha do tempo</h3>${p.events?.length ? '<button class="pt-l" id="clear-day">Limpar o dia</button>' : ""}<button class="pt-l" data-add>+ Marcação</button></header>${timelineHTML(p)}</section>
+        <section class="pt-f"><header><h3>Observação do dia</h3></header><textarea id="day-note" rows="4" aria-label="Observação do dia" placeholder="Ex.: reunião externa, compensação de horas">${esc(p.note || "")}</textarea></section>
+      </div>`), "day", { title: "Dia", add: ADD, line: lineHTML(p) });
+    const again = () => { S.bank = null; renderDay(dateStr); };
+    $("#day-back").onclick = () => (history.length > 1 ? history.back() : (location.hash = "#/reports"));
+    $$("#add-ev, [data-add]").forEach((b) => b.onclick = () => eventSheet(p, null, again));
     const clearBtn = $("#clear-day");
     if (clearBtn) clearBtn.onclick = async () => {
-      if (clearBtn.dataset.armed !== "1") {
-        clearBtn.dataset.armed = "1"; clearBtn.textContent = "Toque de novo para limpar o dia";
-        return;
-      }
+      if (clearBtn.dataset.armed !== "1") { clearBtn.dataset.armed = "1"; clearBtn.textContent = "Clique de novo para limpar"; return; }
       try { await api(`/api/day/${dateStr}/events`, { method: "DELETE" }); toast("Dia limpo"); again(); } catch (err) { fail(err); }
     };
+    bindTags(p, again);
     bindTimeline(p, again);
     $("#day-note").onchange = async (e) => {
       try { await api(`/api/day/${dateStr}`, { method: "PATCH", body: { note: e.target.value } }); toast("Observação salva"); } catch (err) { fail(err); }
@@ -635,38 +647,24 @@ function periodRange() {
   return [new Date(a.getFullYear(), a.getMonth(), 1), new Date(a.getFullYear(), a.getMonth() + 1, 0)];
 }
 function periodLabel([s, e]) {
-  if (S.rep.mode === "month") return `${MONTHS[s.getMonth()][0].toUpperCase()}${MONTHS[s.getMonth()].slice(1)} ${s.getFullYear()}`;
-  const m = (d) => MONTHS[d.getMonth()].slice(0, 3);
-  return s.getMonth() === e.getMonth() ? `${s.getDate()} – ${e.getDate()} ${m(e)}` : `${s.getDate()} ${m(s)} – ${e.getDate()} ${m(e)}`;
+  const year = e.getFullYear() === new Date().getFullYear() ? "" : ` de ${e.getFullYear()}`, m = (d) => MONTHS[d.getMonth()];
+  if (S.rep.mode === "month") return `${m(s)[0].toUpperCase()}${m(s).slice(1)}${year}`;
+  return s.getMonth() === e.getMonth() ? `${s.getDate()} a ${e.getDate()} de ${m(e)}${year}` : `${s.getDate()} de ${m(s)} a ${e.getDate()} de ${m(e)}${year}`;
 }
 
 async function renderReports() {
   stopTimers();
-  const [s, e] = periodRange();
-  const tags = S.settings?.tags || [];
-  shell(`
-    <header class="topbar"><div><div class="eyebrow">Relatórios</div><h1 class="title">Sua jornada</h1></div>
-      <select class="select" id="tag-filter" aria-label="Filtrar por etiqueta">
-        <option value="">Todas as etiquetas</option>${tags.map((t) => `<option ${t === S.rep.tag ? "selected" : ""}>${esc(t)}</option>`).join("")}
-      </select>
-    </header>
-    <div class="toolbar">
-      <div class="segmented" role="tablist">
-        <button class="${S.rep.mode === "week" ? "on" : ""}" data-mode="week">Semana</button>
-        <button class="${S.rep.mode === "month" ? "on" : ""}" data-mode="month">Mês</button>
-      </div>
-      <div class="period">
-        <button class="icon-btn" id="prev" aria-label="Período anterior">${I.left}</button>
-        <span class="label">${periodLabel([s, e])}</span>
-        <button class="icon-btn" id="next" aria-label="Próximo período">${I.right}</button>
-      </div>
-    </div>
-    <div id="rep-body"><div class="skeleton" style="height:420px;margin-top:16px"></div></div>
-  `, "reports", true);
+  const [s, e] = periodRange(), week = S.rep.mode === "week", tags = S.settings?.tags || [], turn = renderReports.turn = (renderReports.turn || 0) + 1;
+  shell(area(`<button class="pt-ar" id="prev" aria-label="Período anterior">${I.left}</button><h2>${periodLabel([s, e])}</h2><button class="pt-ar" id="next" aria-label="Próximo período">${I.right}</button><span class="grow"></span>
+    <select class="pt-fl" id="tag-filter" aria-label="Filtrar por etiqueta"><option value="">Todas as etiquetas</option>${tags.map((t) => `<option ${t === S.rep.tag ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>
+    <nav class="kt" aria-label="Período"><button id="m-week" data-mode="week" aria-pressed="${week}">Semana</button><button id="m-month" data-mode="month" aria-pressed="${!week}">Mês</button></nav>`,
+    '<div id="rep-body"><div class="ck pt-c rp"><section><p>Carregando…</p></section></div></div>'), "reports", { title: "Relatórios", add: ADD });
+  watchLine();
+  $("#add-ev").onclick = () => eventSheet(viewDay(), null, () => { S.bank = null; loadToday().then(renderReports).catch(fail); });
   $$("[data-mode]").forEach((b) => b.onclick = () => { S.rep.mode = b.dataset.mode; renderReports(); });
   const shift = (n) => {
     const a = S.rep.anchor;
-    S.rep.anchor = S.rep.mode === "week" ? addDays(a, 7 * n) : new Date(a.getFullYear(), a.getMonth() + n, 1);
+    S.rep.anchor = week ? addDays(a, 7 * n) : new Date(a.getFullYear(), a.getMonth() + n, 1);
     renderReports();
   };
   $("#prev").onclick = () => shift(-1);
@@ -674,116 +672,40 @@ async function renderReports() {
   $("#tag-filter").onchange = (ev) => { S.rep.tag = ev.target.value; renderReports(); };
 
   try {
-    const rep = await api(`/api/report?start=${isoDate(s)}&end=${isoDate(e)}${S.rep.tag ? `&tag=${encodeURIComponent(S.rep.tag)}` : ""}`);
-    const sm = rep.summary;
-    const visible = rep.days.filter((d) => d.included && !d.future).reverse();
-    $("#rep-body").innerHTML = `
-      <section class="kpis">
-        <div class="card kpi"><div class="k">Média diária</div><div class="v num">${sm.average}</div><div class="s">${sm.days_worked} dia${sm.days_worked === 1 ? "" : "s"} trabalhado${sm.days_worked === 1 ? "" : "s"}</div></div>
-        <div class="card kpi"><div class="k">Banco de horas</div><div class="v num ${sm.bank_seconds >= 0 ? "pos" : "neg"}">${sm.bank}</div><div class="s">Total ${sm.total_worked}</div></div>
-        <div class="card kpi"><div class="k">Acima da meta</div><div class="v num">${sm.days_above_target}</div><div class="s">${sm.days_on_off_days ? `+${sm.days_on_off_days} em folga/feriado` : "dias no período"}</div></div>
-      </section>
-      <section class="card chart-card"><div id="chart"></div>
-        <div class="legend">
-          <span><i style="background:var(--work)"></i>Meta cumprida</span>
-          <span><i style="background:var(--work);opacity:.5"></i>Abaixo da meta</span>
-          <span><i style="background:var(--off)"></i>Fim de semana / feriado</span>
-          <span><i class="dash"></i>Meta diária</span>
-        </div>
-        <div class="tooltip" id="tt"></div>
-      </section>
-      <div class="section-head"><span class="section-title">Histórico</span>
-        <a class="link" href="/api/export/csv?month=${isoDate(s).slice(0, 7)}${S.rep.tag ? `&tag=${encodeURIComponent(S.rep.tag)}` : ""}">${S.rep.mode === "month" ? "Exportar CSV" : ""}</a></div>
-      <section class="card list">${visible.length ? visible.map(rowHTML).join("") : `<div class="empty">Sem registros neste período.</div>`}</section>`;
-    drawChart($("#chart"), rep.days.filter((d) => d.included || S.rep.tag === ""));
-    $$(".row[data-date]").forEach((r) => r.onclick = () => (location.hash = `#/day/${r.dataset.date}`));
-  } catch (err) { fail(err); }
+    const tag = S.rep.tag ? `&tag=${encodeURIComponent(S.rep.tag)}` : "";
+    const rep = await api(`/api/report?start=${isoDate(s)}&end=${isoDate(e)}${tag}`);
+    if (turn !== renderReports.turn || !$("#rep-body")) return;
+    const sm = rep.summary, list = rep.days.filter((d) => d.included && !d.future).reverse();
+    const worked = list.filter((d) => d.worked_seconds && d.target_minutes), met = worked.filter((d) => d.worked_seconds >= d.target_minutes * 60).length;
+    const csv = `<a class="pt-l" href="/api/export/csv?month=${isoDate(s).slice(0, 7)}${tag}">${week ? `CSV de ${MONTHS[s.getMonth()]}` : "Baixar CSV"}</a>`;
+    const more = list.length > 10;
+    $("#rep-body").innerHTML = `<div class="ck pt-c rp">
+      <section><header><h3>Resumo</h3></header><dl class="pt-d gde">${row("Média por dia", sm.average)}${row("Total", sm.total_worked)}${row("Banco de horas", hm(sm.bank_seconds, true), `class="${sign(sm.bank_seconds)}"`)}${row("Dias na meta", `${met} de ${worked.length}`)}${sm.days_on_off_days ? row("Dias em folga ou feriado", sm.days_on_off_days) : ""}</dl></section>
+      <section class="pt-g"><header><h3>Horas por dia</h3><p><i class="a"></i>Na meta<i class="b"></i>Abaixo<i class="h"></i>Hoje</p></header>${chartHTML(rep.days, week)}</section>
+      <section id="hist"><header><h3>Histórico</h3>${csv}</header>${list.length ? list.map(rowHTML).join("") : '<p>Nenhum registro neste período.</p>'}${more ? `<button class="pt-l" id="hist-all">Mostrar os outros ${list.length - 10} dias</button>` : ""}</section></div>`;
+    $("#hist").classList.toggle("cut", more);
+    if (more) $("#hist-all").onclick = (ev) => { $("#hist").classList.remove("cut"); ev.target.remove(); };
+    $$("#rep-body [data-date]").forEach((r) => r.onclick = () => (location.hash = `#/day/${r.dataset.date}`));
+  } catch (err) { fail(err); if (turn === renderReports.turn && $("#rep-body p")) $("#rep-body p").textContent = err.message; }
 }
 
 function rowHTML(d) {
-  const dt = parseDate(d.date);
-  const off = d.is_weekend || d.holiday;
-  const badges = [
-    d.holiday ? `<span class="badge off">${I.star} ${esc(d.holiday)}</span>` : d.is_weekend ? `<span class="badge off">Fim de semana</span>` : "",
-    d.tag ? `<span class="badge tag">${esc(d.tag)}</span>` : "",
-    d.state === "working" || d.state === "paused" ? `<span class="badge live">em andamento</span>` : "",
-  ].join("");
-  const span = d.first_in ? `${d.first_in} → ${d.last_out || "…"}` : off ? "Folga" : "Sem registro";
-  const empty = !d.worked_seconds;
-  return `<button class="row ${off ? "off" : ""} ${empty && off ? "dim" : ""}" data-date="${d.date}">
-    <div class="dt"><b>${pad(dt.getDate())}</b><span>${d.weekday}</span></div>
-    <div><div class="main num">${span}</div><div class="meta">${d.pause_seconds ? `Pausas ${hm(d.pause_seconds)}` : ""} ${badges}</div></div>
-    <div class="right num"><b>${hm(d.worked_seconds)}</b><small class="${d.balance_seconds > 0 ? "pos" : d.balance_seconds < 0 ? "neg" : ""}">${d.target_minutes || d.worked_seconds ? hm(d.balance_seconds, true) : ""}</small></div>
-  </button>`;
+  const dt = parseDate(d.date), open = d.state === "working" || d.state === "paused";
+  const span = d.first_in ? `${d.first_in} a ${open ? "agora" : d.last_out || "…"}` : d.is_weekend || d.holiday ? "Folga" : "Sem registro";
+  const notes = [WD3[dt.getDay()], d.holiday, d.pause_seconds ? `pausa de ${hm(d.pause_seconds)}` : "", d.tag].filter(Boolean).map(esc).join(", ");
+  const balance = d.target_minutes || d.worked_seconds ? hm(d.balance_seconds, true) : "";
+  return `<button class="pt-r hs" data-date="${d.date}"><var>${dt.getDate()}</var><span><b>${span}</b><small>${notes}</small></span><em>${d.worked_seconds ? hm(d.worked_seconds) : ""}<small class="${open || !balance ? "" : sign(d.balance_seconds)}">${balance}</small></em></button>`;
 }
 
-function drawChart(el, days) {
-  const W = Math.max(300, el.clientWidth || 600), H = 240;
-  const P = { l: 34, r: 12, t: 16, b: 26 };
-  const iw = W - P.l - P.r, ih = H - P.t - P.b;
-  const targets = days.map((d) => d.target_minutes).filter((t) => t > 0);
-  const freq = {}; targets.forEach((t) => (freq[t] = (freq[t] || 0) + 1));
-  const goal = targets.length ? +Object.entries(freq).sort((a, b) => b[1] - a[1])[0][0] * 60 : 0;
-  const maxH = Math.max(...days.map((d) => d.worked_seconds), goal, 3600) / 3600;
-  let yMax = Math.ceil((maxH + 0.5) / 2) * 2;
-  const step = yMax > 14 ? 4 : 2;
-  yMax = Math.ceil(yMax / step) * step;
-  const y = (sec) => P.t + ih - (sec / 3600 / yMax) * ih;
-  const slot = iw / days.length;
-  const bw = Math.min(34, slot * 0.58);
-  const r = Math.min(6, bw / 2);
-  const today = isoDate(new Date());
-  let svg = `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Horas trabalhadas por dia">
-    <defs><pattern id="today-stripes" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-      <rect width="6" height="6" style="fill:var(--work)"/><rect width="2.2" height="6" style="fill:var(--surface)" opacity=".35"/></pattern></defs><g class="grid">`;
-  for (let h = 0; h <= yMax; h += step) svg += `<line x1="${P.l}" x2="${W - P.r}" y1="${y(h * 3600)}" y2="${y(h * 3600)}" ${h ? 'opacity=".5"' : ""}/><text x="${P.l - 8}" y="${y(h * 3600) + 3.5}" text-anchor="end">${h}h</text>`;
-  svg += `</g>`;
-  const labelEvery = slot >= 22 ? 1 : slot >= 11 ? 2 : 5;
-  days.forEach((d, i) => {
-    const cx = P.l + slot * i + slot / 2;
-    const off = d.is_weekend || !!d.holiday;
-    const h = Math.max(0, y(0) - y(d.worked_seconds));
-    let cls = "bar";
-    if (off) cls += " off";
-    else if (d.date === today && d.state === "working") cls += " today";
-    else if (d.target_minutes && d.worked_seconds < d.target_minutes * 60) cls += " under";
-    svg += `<g class="col" data-i="${i}">`;
-    if (h < 3) svg += `<rect class="stub ${off ? "off" : ""}" x="${cx - bw / 2}" y="${y(0) - 3}" width="${bw}" height="3" rx="1.5"/>`;
-    else {
-      const x0 = cx - bw / 2, x1 = cx + bw / 2, yt = y(0) - h, rr = Math.min(r, h);
-      svg += `<path class="${cls}" d="M${x0},${y(0)} V${yt + rr} Q${x0},${yt} ${x0 + rr},${yt} H${x1 - rr} Q${x1},${yt} ${x1},${yt + rr} V${y(0)} Z"/>`;
-    }
-    svg += `<rect class="hit" x="${P.l + slot * i}" y="${P.t}" width="${slot}" height="${ih}"/></g>`;
-    const dt = parseDate(d.date);
-    if (i % labelEvery === 0 || days.length <= 7) {
-      const lab = days.length <= 7 ? `${d.weekday} ${dt.getDate()}` : dt.getDate();
-      svg += `<text class="xlab ${off ? "off" : ""}" x="${cx}" y="${H - 8}" text-anchor="middle">${lab}</text>`;
-    }
-    if (d.holiday) svg += `<circle cx="${cx}" cy="${H - 22}" r="2" style="fill:var(--off)"/>`;
-  });
-  if (goal) svg += `<line class="goal" x1="${P.l}" x2="${W - P.r}" y1="${y(goal)}" y2="${y(goal)}"/><text class="goal-lbl" x="${W - P.r}" y="${y(goal) - 6}" text-anchor="end">Meta ${hm(goal)}</text>`;
-  svg += `</svg>`;
-  el.innerHTML = svg;
-
-  const tt = $("#tt");
-  const show = (g) => {
-    const d = days[+g.dataset.i];
-    const dt = parseDate(d.date);
-    const kind = d.holiday ? ` · ${esc(d.holiday)}` : d.is_weekend ? " · fim de semana" : "";
-    tt.innerHTML = `${WD[dt.getDay()]}, ${pad(dt.getDate())}/${pad(dt.getMonth() + 1)}${kind}<br><b class="num">${hm(d.worked_seconds)}</b> trabalhado${d.future ? "" : ` · saldo <b class="num">${hm(d.balance_seconds, true)}</b>`}`;
-    const box = el.getBoundingClientRect(), card = el.parentElement.getBoundingClientRect();
-    const scale = box.width / W;
-    const cx = (P.l + slot * +g.dataset.i + slot / 2) * scale + box.left - card.left;
-    const top = y(d.worked_seconds) * scale + box.top - card.top - 8;
-    tt.style.left = Math.min(Math.max(cx, 80), card.width - 80) + "px";
-    tt.style.top = top + "px";
-    tt.style.opacity = 1;
-  };
-  $$("g.col", el).forEach((g) => {
-    g.addEventListener("pointerenter", () => show(g));
-    g.addEventListener("pointerleave", () => (tt.style.opacity = 0));
-    g.addEventListener("click", () => { const d = days[+g.dataset.i]; if (!d.future) location.hash = `#/day/${d.date}`; });
-  });
+function chartHTML(days, week) {
+  const times = {}; days.forEach((d) => { if (d.target_minutes) times[d.target_minutes] = (times[d.target_minutes] || 0) + 1; });
+  const goal = +(Object.entries(times).sort((a, b) => b[1] - a[1])[0]?.[0] || 0) * 60;
+  const max = Math.max(goal * 1.25, 3600, ...days.map((d) => d.worked_seconds * 1.04)), pc = (sec) => `${((sec / max) * 100).toFixed(1)}%`, today = isoDate(new Date()), at = days.findIndex((d) => d.date === today);
+  return `<div class="pt-ch ${week ? "s" : "m"}">${goal ? `<span class="mt" style="bottom:${pc(goal)}"><small>Meta ${hm(goal)}</small></span>` : ""}${days.map((d, i) => {
+    const dt = parseDate(d.date), n = dt.getDate(), off = d.is_weekend || d.holiday, now = d.date === today, sec = d.included ? d.worked_seconds : 0;
+    const cls = [now ? "h" : off ? "of" : "", now ? "" : sec >= d.target_minutes * 60 ? "a" : "b"].join(" ");
+    return `<div class="${cls}" ${d.future ? "" : `data-date="${d.date}"`} title="${n} de ${MONTHS[dt.getMonth()]}${d.holiday ? `, ${esc(d.holiday)}` : ""}${sec ? `: ${hm(sec)}, saldo ${hm(d.balance_seconds, true)}` : ""}"><i style="height:${pc(sec)}"></i><b>${week || now || (n === 1 || n % 5 === 0) && (at < 0 || Math.abs(i - at) > 1) ? n : ""}</b>${week ? `<small>${WD3[dt.getDay()]}</small>` : ""}</div>`;
+  }).join("")}</div>`;
 }
 
 // ---------------------------------------------------------------- settings
@@ -793,7 +715,7 @@ const hhmmToMin = (s) => {
   if (!m || +(m[2] || 0) > 59) return NaN;
   return +m[1] * 60 + +(m[2] || 0);
 };
-const dur = (attrs, val) => `<input class="input time" type="text" inputmode="numeric" maxlength="5" placeholder="00:00" ${attrs} value="${minToHHMM(val)}">`;
+const dur = (attrs, val) => `<input inputmode="numeric" maxlength="5" placeholder="00:00" autocomplete="off" ${attrs} value="${minToHHMM(val)}">`;
 
 function easter(y) {
   const a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25);
@@ -812,97 +734,48 @@ function brHolidays(y) {
   ];
 }
 
-function userRowHTML(u) {
-  const meta = u.invited_by ? `convidado por ${esc(u.invited_by)}` : "acesso total (ADMIN_EMAILS)";
-  return `<div class="hol">
-    <span class="n">${esc(u.email)}${u.admin ? ` <span class="badge tag">admin</span>` : ""}<br><span style="font-size:12px;color:var(--muted)">${meta}</span></span>
-    ${u.admin ? "" : `<button class="link" data-udel="${esc(u.email)}">Remover</button>`}
-  </div>`;
-}
+const listRow = (main, note, action) => `<div class="pt-r ls"><span><b>${main}</b>${note ? `<small>${note}</small>` : ""}</span>${action}</div>`;
+const userRowHTML = (u) => listRow(esc(u.email), u.admin ? "administrador" : `convidado por ${esc(u.invited_by || "ADMIN_EMAILS")}`, u.admin ? "" : `<button class="pt-l" data-udel="${esc(u.email)}">Remover</button>`);
 
 async function renderSettings() {
   stopTimers();
   let st, hols, me;
   try { [st, hols, me] = await Promise.all([api("/api/settings"), api("/api/holidays"), api("/api/me")]); } catch (e) { return fail(e); }
   S.settings = st;
+  S.bank = null;  // carga e feriados mudam aqui; Hoje calcula de novo
   const isAdmin = me.via === "google" && me.admin;
   let users = [];
   if (isAdmin) { try { users = await api("/api/users"); } catch (e) { /* lista fica vazia; seção some se der erro */ } }
   const y = new Date().getFullYear();
   const notifyOn = localStorage.getItem("ponto-notify") === "1";
   const origin = location.origin;
-  shell(`
-    <header class="topbar"><div><div class="eyebrow">Ajustes</div><h1 class="title">Preferências</h1></div></header>
-
-    <div class="section-head"><span class="section-title">Carga horária por dia</span><span class="link">HH:MM</span></div>
-    <section class="card group"><div class="field col">
-      <div class="week-grid">${WD_SHORT.map((w, i) => `<label>${w}${dur(`data-wd="${i}"`, st.weekday_targets[i])}</label>`).join("")}</div>
-      <div class="hint">Feriados cadastrados têm meta zero automaticamente.</div>
-    </div></section>
-
-    <div class="section-head"><span class="section-title">Pausas e lembretes</span></div>
-    <section class="card group">
-      <div class="field"><div><div class="fl">Meta de almoço</div><div class="hint">Usada na previsão de saída</div></div>${dur('id="lunch"', st.lunch_goal_minutes)}</div>
-      <div class="field"><div><div class="fl">Alerta de pausa longa</div><div class="hint">Avisa se a pausa passar disso</div></div>${dur('id="pause-alert"', st.pause_alert_minutes)}</div>
-      <div class="field"><div><div class="fl">Jornada máxima aberta</div><div class="hint">Lembra de encerrar o dia</div></div>${dur('id="max-cont"', st.max_continuous_minutes)}</div>
+  const block = (title, body, action = "") => `<header><h3>${title}</h3>${action}</header><div class="pt-bk">${body}</div>`;
+  shell(area("<h2>Ajustes do Ponto</h2>", `<div class="ck pt-c pt-f">
+    <section>
+      ${block("Carga por dia", `<div class="pt-w">${WD_SHORT.map((w, i) => `<label>${w}${dur(`data-wd="${i}"`, st.weekday_targets[i])}</label>`).join("")}</div><p class="pt-n">Horas e minutos, como 08:00. Feriados cadastrados têm meta zero.</p>`)}
+      ${block("Pausas e lembretes", `<label>Meta de almoço, usada na saída prevista${dur('id="lunch"', st.lunch_goal_minutes)}</label><label>Avisar se a pausa passar de${dur('id="pause-alert"', st.pause_alert_minutes)}</label><label>Lembrar de encerrar a jornada depois de${dur('id="max-cont"', st.max_continuous_minutes)}</label>`)}
+      ${block("Etiquetas", `<label>Separadas por vírgula<input id="tags" value="${esc(st.tags.join(", "))}" placeholder="Presencial, Home Office, Viagem"></label><label>Etiqueta de novos dias<select id="default-tag"><option value="">Nenhuma</option>${st.tags.map((t) => `<option ${t === st.default_tag ? "selected" : ""}>${esc(t)}</option>`).join("")}</select></label>`)}
     </section>
-
-    <div class="section-head"><span class="section-title">Etiquetas</span></div>
-    <section class="card group">
-      <div class="field col"><input class="input wide" id="tags" value="${esc(st.tags.join(", "))}" placeholder="Presencial, Home Office, Viagem"><div class="hint">Separe por vírgulas.</div></div>
-      <div class="field"><div class="fl">Etiqueta padrão de novos dias</div>
-        <select class="select" id="default-tag"><option value="">Nenhuma</option>${st.tags.map((t) => `<option ${t === st.default_tag ? "selected" : ""}>${esc(t)}</option>`).join("")}</select></div>
+    <section>
+      ${block("Feriados", `<div class="two2"><label>Data<input type="date" id="hol-date"></label><label>Nome<input id="hol-name" placeholder="Aniversário da cidade"></label></div><div class="row pt-ac"><button class="btn" id="import-br">Incluir os nacionais de ${y}</button><span class="grow"></span><button class="btn go" id="hol-add">Incluir</button></div><p class="pt-n">Valem para o Ponto e o Planner.</p>
+        <div id="hol-list">${hols.map((h) => listRow(esc(h.name), h.date.split("-").reverse().join("/"), `<button class="pt-l" data-hdel="${h.id}" aria-label="Remover ${esc(h.name)}">Remover</button>`)).join("") || '<p class="pt-n">Nenhum feriado cadastrado.</p>'}</div>`)}
     </section>
-
-    <div class="section-head"><span class="section-title">Notificações</span></div>
-    <section class="card group">
-      <div class="field"><div><div class="fl">Alertas no navegador</div><div class="hint">Enquanto o app estiver aberto</div></div>
-        <label class="switch"><input type="checkbox" id="notify" ${notifyOn ? "checked" : ""}><span></span></label></div>
-      <div class="field col"><div class="fl">Webhook / push (ntfy)</div>
-        <input class="input wide" id="webhook" type="url" value="${esc(st.webhook_url)}" placeholder="https://ntfy.sh/meu-topico-secreto">
-        <div class="inline"><select class="select" id="wh-format"><option value="ntfy" ${st.webhook_format === "ntfy" ? "selected" : ""}>ntfy (texto)</option><option value="json" ${st.webhook_format === "json" ? "selected" : ""}>JSON genérico</option></select>
-        <button class="btn" id="wh-test">Testar</button></div>
-        <div class="hint">O servidor verifica a cada minuto e avisa pausa longa, jornada esquecida e meta atingida — mesmo com o app fechado.</div></div>
-    </section>
-
-    <div class="section-head"><span class="section-title">Feriados</span><button class="link" id="import-br">+ Nacionais ${y}</button></div>
-    <section class="card group">
-      <div class="field"><div class="inline" style="width:100%"><input class="input" type="date" id="hol-date" style="flex:0 0 150px"><input class="input" id="hol-name" placeholder="Nome (ex.: Aniversário da cidade)" style="flex:1"><button class="btn primary" id="hol-add">${I.plus}</button></div></div>
-      <div id="hol-list">${hols.length ? hols.map((h) => `<div class="hol"><span class="d">${h.date.split("-").reverse().join("/")}</span><span class="n">${esc(h.name)}</span><button class="link" data-hdel="${h.id}">Remover</button></div>`).join("") : `<div class="empty" style="padding:18px">Nenhum feriado cadastrado.</div>`}</div>
-    </section>
-
-    <div class="section-head"><span class="section-title">Exportação e backup</span></div>
-    <section class="card group">
-      <div class="field"><div><div class="fl">Espelho de ponto (CSV)</div><div class="hint">Compatível com Excel</div></div>
-        <div class="inline"><input class="input" type="month" id="exp-month" value="${isoDate(new Date()).slice(0, 7)}"><button class="btn" id="exp-csv">${I.download}</button></div></div>
-      <div class="field"><div><div class="fl">Backup do banco</div><div class="hint">Arquivo SQLite completo</div></div><a class="btn" href="/api/backup">${I.download} Baixar</a></div>
-    </section>
-
-    ${isAdmin ? `
-    <div class="section-head"><span class="section-title">Acesso ao app</span></div>
-    <section class="card group"><div class="field col">
-      <div class="hint">Convide outras contas Google. Cada pessoa só enxerga os próprios registros de ponto.</div>
-      <div class="inline" style="width:100%"><input class="input wide" id="inv-email" type="email" placeholder="nome@gmail.com" style="flex:1"><button class="btn primary" id="inv-add">${I.plus}</button></div>
-      <div id="user-list">${users.length ? users.map(userRowHTML).join("") : `<div class="empty" style="padding:18px">Ninguém convidado ainda.</div>`}</div>
-    </div></section>
-    ` : ""}
-
-    <div class="section-head"><span class="section-title">Widget Android / Atalhos</span></div>
-    <section class="card group"><div class="field col">
-      <div class="hint">Use o <b>API_TOKEN</b> do seu <code>.env</code> no cabeçalho <code>Authorization: Bearer …</code> (veja o README).</div>
-      ${["play", "pause", "stop?mode=end", "stop?mode=pause"].map((a) => `<div class="code">POST ${origin}/api/action/${a}</div>`).join("")}
-      <div class="code">GET ${origin}/api/status</div>
-    </div></section>
-
-    <div class="section-head"><span class="section-title">Sessão</span><span class="link">Fuso: ${esc(st.timezone)}</span></div>
-    <section class="card group"><div class="field"><div><div class="fl">Sair deste dispositivo</div><div class="hint" id="me"></div></div><button class="btn danger" id="logout">Sair</button></div></section>
-    <footer class="app-version num" id="app-version">Ponto v${APP_VERSION}</footer>
-  `, "settings");
+    <section>
+      ${block("Notificações", `<label class="p-cc"><input type="checkbox" id="notify" ${notifyOn ? "checked" : ""}>Avisar no navegador com o app aberto</label>
+        <label>Endereço do ntfy ou webhook, para avisos com o app fechado<input id="webhook" type="url" value="${esc(st.webhook_url)}" placeholder="https://ntfy.sh/meu-topico-secreto"></label>
+        <div class="two2 pt-en"><label>Formato<select id="wh-format"><option value="ntfy" ${st.webhook_format === "ntfy" ? "selected" : ""}>ntfy (texto)</option><option value="json" ${st.webhook_format === "json" ? "selected" : ""}>JSON</option></select></label><button class="btn" id="wh-test">Enviar um teste</button></div>`)}
+      ${block("Exportação e backup", `<div class="two2 pt-en"><label>Espelho de ponto do mês<input type="month" id="exp-month" value="${isoDate(new Date()).slice(0, 7)}"></label><button class="btn" id="exp-csv">Baixar CSV</button></div>${listRow("Backup do banco", "Ponto e Planner, em um arquivo SQLite", '<a class="pt-l" href="/api/backup">Baixar</a>')}`)}
+      ${isAdmin ? block("Acesso ao app", `<div class="two2 pt-en iv"><label>Convidar uma conta Google<input id="inv-email" type="email" placeholder="nome@gmail.com"></label><button class="btn go" id="inv-add">Convidar</button></div><p class="pt-n">Cada pessoa vê só os próprios registros.</p><div id="user-list">${users.map(userRowHTML).join("") || '<p class="pt-n">Ninguém convidado ainda.</p>'}</div>`) : ""}
+      ${block("Widget e atalhos", `<p class="pt-n">Use o <b>API_TOKEN</b> do servidor no cabeçalho <code>Authorization: Bearer …</code> (veja o README).</p>${["POST /api/action/play", "POST /api/action/pause", "POST /api/action/stop?mode=end", "POST /api/action/stop?mode=pause", "GET /api/status"].map((a) => `<code>${a.replace(" ", ` ${origin}`)}</code>`).join("")}`)}
+      ${block("Sessão", listRow("Sair deste aparelho", '<span id="me"></span>', '<button class="pt-l" id="logout">Sair</button>') + `<p class="pt-n">Fuso: ${esc(st.timezone)}</p><p class="pt-n" id="app-version">Ponto v${APP_VERSION}</p>`)}
+    </section></div>`), "settings", { title: "Ajustes", add: ADD });
+  watchLine();
+  $("#add-ev").onclick = () => eventSheet(viewDay(), null, () => { S.bank = null; loadToday().then(paintLine).catch(fail); });
   // versão do servidor: se for diferente, o celular ainda está com a cópia antiga do app
   fetch("/api/health", { cache: "no-store" }).then((r) => r.json()).then((h) => {
     const el = $("#app-version"); if (!el || !h.version) return;
     el.textContent = h.version === APP_VERSION ? `Ponto v${APP_VERSION}` : `App v${APP_VERSION} · servidor v${h.version}`;
-    if (h.version !== APP_VERSION) el.insertAdjacentHTML("beforeend", `<div class="hint">Feche e abra o app para carregar a versão nova.</div>`);
+    if (h.version !== APP_VERSION) el.append(". Feche e abra o app para carregar a versão nova.");
   }).catch(() => { const el = $("#app-version"); if (el) el.textContent = `Ponto v${APP_VERSION} · offline`; });
 
   const save = async (patch, msg = "Salvo") => {
@@ -946,7 +819,7 @@ async function renderSettings() {
     await api("/api/logout", { method: "POST" }).catch(() => {});
     // a cópia offline é da conta que saiu: não pode aparecer para outra conta neste aparelho
     Object.keys(localStorage).filter((k) => k.startsWith("ponto-cache:")).forEach((k) => localStorage.removeItem(k));
-    S.day = null; S.settings = null; S.conflicts = [];
+    S.day = null; S.settings = null; S.conflicts = []; S.bank = null;
     renderLogin();
   };
 
@@ -957,7 +830,7 @@ async function renderSettings() {
       try { await api("/api/users", { method: "POST", body: { email } }); toast("Convite adicionado"); renderSettings(); } catch (e) { fail(e); }
     };
     $$("[data-udel]").forEach((b) => b.onclick = async () => {
-      if (b.dataset.armed !== "1") { b.dataset.armed = "1"; b.textContent = "Toque de novo para remover"; return; }
+      if (b.dataset.armed !== "1") { b.dataset.armed = "1"; b.textContent = "Confirmar"; return; }
       try { await api(`/api/users/${encodeURIComponent(b.dataset.udel)}`, { method: "DELETE" }); toast("Acesso removido"); renderSettings(); } catch (e) { fail(e); }
     });
   }
@@ -965,7 +838,8 @@ async function renderSettings() {
 
 // ---------------------------------------------------------------- router
 async function route() {
-  $("#modal-root").innerHTML = "";
+  leavePlanner();
+  closeSheet();
   const h = location.hash.replace(/^#/, "") || "/";
   await loadPending();
   try {
@@ -983,6 +857,7 @@ async function route() {
   if (h.startsWith("/day/")) return renderDay(h.slice(5));
   if (h === "/reports") return renderReports();
   if (h === "/settings") return renderSettings();
+  if (h === "/ano" || h === "/planos") return renderPlanner(h.slice(1));
   try {
     const cd = localStorage.getItem(CACHE_KEY("/api/status?full=1"));
     if (cd) {
@@ -1000,15 +875,15 @@ async function route() {
       const a = S.pendingAction; S.pendingAction = null; sessionStorage.removeItem("ponto-action");
       history.replaceState(null, "", "/" + location.hash);
       if (a === "stop") askStop();
-      else if (a === "play" || a === "pause") doAction(a, a === "pause" ? $("#b-pause") : $("#b-play"));
+      else if (a === "play" || a === "pause") doAction(a);
     }
   } catch (e) { fail(e); }
 }
 
 function renderOfflineFirstRun() {
-  $("#root").innerHTML = `<div class="login"><div class="box view"><img class="logo" src="/icons/icon.svg" alt="">
+  $("#root").innerHTML = `<div class="login"><div class="box"><img class="logo" src="/icons/icon.svg" alt="">
     <h1>Sem conexão</h1><p>Abra o Ponto com internet uma vez neste aparelho. Depois disso ele funciona offline.</p>
-    <button class="btn primary block" onclick="location.reload()">Tentar de novo</button></div></div>`;
+    <button class="btn go" onclick="location.reload()">Tentar de novo</button></div></div>`;
 }
 
 window.addEventListener("online", () => { setOffline(false); syncNow().then(() => $("#timer") && refreshHome(true)); });
@@ -1018,6 +893,5 @@ navigator.serviceWorker?.addEventListener("message", (e) => { if (e.data?.type =
 if (S.authError) history.replaceState(null, "", "/" + location.hash);
 window.addEventListener("hashchange", route);
 document.addEventListener("visibilitychange", () => { if (!document.hidden && $("#timer")) refreshHome(true); });
-let resizeT; window.addEventListener("resize", () => { clearTimeout(resizeT); resizeT = setTimeout(() => $("#chart") && renderReports(), 250); });
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
 route();

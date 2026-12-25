@@ -1,0 +1,99 @@
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import { closeBrowser, example, skip, start } from "./browser.mjs";
+
+const opts = { skip, timeout: 60000 };
+let app;
+before(async () => { if (!skip) app = await start({ data: example() }); });
+after(async () => { await app?.stop(); await closeBrowser(); });
+const hash = (page) => page.evaluate(() => location.hash || "#/");
+const title = (page) => page.textContent("#yl");
+const titled = (page, text) => page.waitForFunction((t) => document.querySelector("#yl")?.textContent === t, text);
+
+test("cada espaço volta na última tela", opts, async () => {
+  const page = await app.open();
+  await titled(page, "Hoje");
+  await page.click('#tabs a:text-is("Relatórios")'); await titled(page, "Relatórios");
+  await page.click('#esp a:text-is("Planner")'); await titled(page, "2026");
+  await page.click('#esp a:text-is("Ponto")'); await titled(page, "Relatórios");
+  assert.equal(await hash(page), "#/reports");
+  await page.goBack(); await titled(page, "2026");
+  await page.goBack(); await titled(page, "Relatórios");
+  assert.equal(await page.getAttribute('#esp a:text-is("Ponto")', "aria-current"), "true");
+  assert.deepEqual(page.errors, []);
+});
+
+test("no celular, a barra de baixo leva às quatro telas", opts, async () => {
+  const page = await app.open("", { width: 390 });
+  const boxes = await page.$$eval("#pb a", (a) => a.map((x) => [x.textContent.trim(), x.getBoundingClientRect().height, x.getBoundingClientRect().width]));
+  assert.deepEqual(boxes.map((b) => b[0]), ["Ponto", "Relatórios", "Ano", "Planos"]);
+  assert.ok(boxes.every((b) => b[1] >= 44 && b[2] >= 44), JSON.stringify(boxes));
+  await page.click('#pb a:has-text("Ano")'); await page.waitForSelector(".tw");
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+});
+
+test("falha do Planner não atinge o Ponto", opts, async () => {
+  const page = await app.open();
+  await page.context().route("**/planner/planner.js", (r) => r.fulfill({ status: 500, body: "erro" }));
+  await page.click('#esp a:text-is("Planner")');
+  await page.waitForSelector("text=Não foi possível abrir o Planner");
+  await page.click('#esp a:text-is("Ponto")');
+  await page.click("#b-play"); await page.waitForSelector("#b-pause");
+  await page.click("#b-pause");
+  let state;
+  for (let i = 0; i < 40 && state !== "paused"; i++) { await new Promise((r) => setTimeout(r, 50)); ({ state } = await app.call("GET", "/api/status")); }
+  assert.equal(state, "paused");
+});
+
+test("trocar de ano e filtrar pela legenda", opts, async () => {
+  const page = await app.open("#/ano");
+  assert.match(await page.textContent("#hd"), /358 dias passaram.*Faltam 7 dias.*4 úteis/s);
+  await page.click('.key button:has-text("Visita")');
+  assert.equal(await page.textContent(".sg.on .n0").catch(() => ""), "");
+  await page.reload(); await page.waitForSelector(".tw");
+  assert.equal(await page.getAttribute('.key button:has-text("Visita")', "aria-pressed"), "false");
+  await page.click('.key button:has-text("Visita")');
+  await page.click('[aria-label="Próximo ano"]');
+  await page.waitForFunction(() => document.querySelector("#yl").textContent === "2027");
+  assert.match(await page.textContent("#hd"), /Começa em 8 dias/);
+  assert.equal(await page.textContent(".mt0 h2"), "Janeiro");
+  assert.match(await page.textContent(".pz title"), /31 de março, termina: Aprender a usar planilhas/);
+});
+
+test("mês ampliado abre com dois cliques e volta sem mudar a altura", opts, async () => {
+  const page = await app.open("#/ano");
+  const height = () => page.$eval(".tw", (e) => e.getBoundingClientRect().height), before = await height();
+  const center = page.locator('.sg[data-v="2026-03"]');
+  await center.click(); await page.clock.runFor(400);
+  assert.equal(await page.textContent(".mt0 h2"), "Março");
+  assert.equal(await page.locator(".bw").count(), 0);
+  await center.dblclick(); await page.waitForSelector(".bw");
+  assert.ok(Math.abs(await height() - before) <= 1, `${await height()} e ${before}`);
+  await page.keyboard.press("Escape");
+  assert.equal(await page.locator(".bw").count(), 0);
+  await page.locator('.d[data-d="2026-05-12"] .ht0').first().dblclick(); await page.clock.runFor(400);
+  await page.waitForSelector(".bw");
+  assert.equal(await page.locator("dialog[open]").count(), 0);
+  assert.match(await page.textContent(".cr h3"), /Cronograma de maio/);
+  await page.click(".bk0"); assert.equal(await page.locator(".bw").count(), 0);
+  await page.focus('.sg[data-v="2026-05"]'); await page.keyboard.press("Enter"); await page.waitForSelector(".bw");
+  assert.ok(await page.$eval(".bk0", (b) => b === document.activeElement));
+  assert.deepEqual(page.errors, []);
+});
+
+test("rodas por linha e largura mínima", opts, async () => {
+  for (const [width, columns, overflow] of [[1280, 6, false], [1024, 6, false], [800, 6, true], [640, 2, false], [390, 2, false]]) {
+    const page = await app.open("#/ano", { width });
+    const r = await page.evaluate(() => ({ columns: new Set([...document.querySelectorAll(".tw article")].map((a) => Math.round(a.getBoundingClientRect().left))).size, over: document.documentElement.scrollWidth > innerWidth }));
+    assert.deepEqual(r, { columns, over: overflow }, `${width} px`);
+    await page.close();
+  }
+});
+
+test("no celular, a régua abre em hoje e volta ao começo em outro mês", opts, async () => {
+  const page = await app.open("#/ano", { width: 390 }), at = () => page.$eval(".sr", (e) => e.scrollLeft);
+  assert.ok(await page.$eval(".st0 .now", (d) => { const r = d.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth; }));
+  const today = await at();
+  await page.click('.key button:has-text("Prazo")'); assert.equal(await at(), today);
+  await page.click('[aria-label="Mês anterior"]'); assert.equal(await at(), 0);
+});

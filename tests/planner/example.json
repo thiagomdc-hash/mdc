@@ -1,0 +1,393 @@
+{
+ "version": 1,
+ "settings": {
+  "first_month": 1,
+  "week_start": 0
+ },
+ "types": [
+  {
+   "name": "Feriado",
+   "color": "#a84a39"
+  },
+  {
+   "name": "Férias",
+   "color": "#111111"
+  },
+  {
+   "name": "Passeio",
+   "color": "#4b678c"
+  },
+  {
+   "name": "Prazo",
+   "color": "#a57d2f"
+  },
+  {
+   "name": "Visita",
+   "color": "#43766c"
+  },
+  {
+   "name": "Facultativo",
+   "color": "#847060"
+  }
+ ],
+ "events": [
+  {
+   "title": "Praia",
+   "note": "Hotel não confirmou",
+   "type": "Feriado",
+   "start": "2026-04-03",
+   "end": "2026-04-03",
+   "status": "cancelled"
+  },
+  {
+   "title": "Serra",
+   "note": "Passeio de um dia",
+   "type": "Feriado",
+   "start": "2026-04-21",
+   "end": "2026-04-21",
+   "status": "ok"
+  },
+  {
+   "title": "Sítio",
+   "note": "Almoço em família",
+   "type": "Feriado",
+   "start": "2026-05-01",
+   "end": "2026-05-01",
+   "status": "ok"
+  },
+  {
+   "title": "Férias",
+   "note": "Viagem de carro",
+   "type": "Férias",
+   "start": "2026-06-15",
+   "end": "2026-06-26",
+   "status": "ok"
+  },
+  {
+   "title": "Jantar com amigos",
+   "note": "",
+   "type": "Passeio",
+   "start": "2026-07-11",
+   "end": "2026-07-11",
+   "status": "ok"
+  },
+  {
+   "title": "Cachoeira",
+   "note": "Trilha curta",
+   "type": "Passeio",
+   "start": "2026-08-01",
+   "end": "2026-08-01",
+   "status": "ok"
+  },
+  {
+   "title": "Entrega do relatório",
+   "note": "Conferir valores antes",
+   "type": "Prazo",
+   "start": "2026-08-20",
+   "end": "2026-08-20",
+   "status": "unsure"
+  },
+  {
+   "title": "Descansar em casa",
+   "note": "",
+   "type": "Feriado",
+   "start": "2026-09-07",
+   "end": "2026-09-07",
+   "status": "ok"
+  },
+  {
+   "title": "Show",
+   "note": "Comprar ingresso",
+   "type": "Passeio",
+   "start": "2026-09-19",
+   "end": "2026-09-20",
+   "status": "ok"
+  },
+  {
+   "title": "Parque",
+   "note": "",
+   "type": "Feriado",
+   "start": "2026-10-12",
+   "end": "2026-10-12",
+   "status": "ok"
+  },
+  {
+   "title": "Interior",
+   "note": "Aniversário",
+   "type": "Férias",
+   "start": "2026-10-23",
+   "end": "2026-10-28",
+   "status": "ok"
+  },
+  {
+   "title": "Café na fazenda",
+   "note": "",
+   "type": "Férias",
+   "start": "2026-10-29",
+   "end": "2026-10-31",
+   "status": "ok"
+  },
+  {
+   "title": "Casa dos avós",
+   "note": "",
+   "type": "Férias",
+   "start": "2026-11-01",
+   "end": "2026-11-08",
+   "status": "ok"
+  },
+  {
+   "title": "Chalé",
+   "note": "Fim de semana prolongado",
+   "type": "Feriado",
+   "start": "2026-11-20",
+   "end": "2026-11-20",
+   "status": "ok"
+  },
+  {
+   "title": "Visita da família",
+   "note": "Preparar o quarto",
+   "type": "Visita",
+   "start": "2026-12-22",
+   "end": "2026-12-31",
+   "status": "ok"
+  }
+ ],
+ "work_periods": [
+  {
+   "name": "Trabalho",
+   "start": "2026-06-29",
+   "end": "2026-12-03"
+  }
+ ],
+ "plans": [
+  {
+   "year": 2026,
+   "name": "Renda extra",
+   "color": "#7a5577",
+   "items": [
+    {
+     "title": "Rever investimentos",
+     "note": "Todo mês",
+     "status": "doing",
+     "start": "2026-03-02",
+     "end": "2026-12-31",
+     "subitems": []
+    },
+    {
+     "title": "Vender pela internet",
+     "note": "",
+     "status": "partial",
+     "start": "2026-08-10",
+     "end": "2026-12-28",
+     "subitems": [
+      {
+       "title": "Escolher os produtos",
+       "start": "2026-08-10",
+       "end": "2026-08-31",
+       "done": true
+      },
+      {
+       "title": "Fechar com o fornecedor",
+       "start": "2026-09-01",
+       "end": "2026-09-30",
+       "done": true
+      },
+      {
+       "title": "Montar a loja",
+       "start": "2026-10-01",
+       "end": "2026-11-20",
+       "done": true
+      },
+      {
+       "title": "Primeiros anúncios",
+       "start": "2026-11-16",
+       "end": "2026-12-18",
+       "done": false
+      },
+      {
+       "title": "Primeira venda",
+       "start": "2026-12-10",
+       "end": "2026-12-28",
+       "done": false
+      }
+     ]
+    },
+    {
+     "title": "Plano de negócio",
+     "note": "",
+     "status": "stopped",
+     "start": null,
+     "end": null,
+     "subitems": []
+    },
+    {
+     "title": "Abrir conta PJ",
+     "note": "",
+     "status": "done",
+     "start": "2026-02-02",
+     "end": "2026-04-30",
+     "subitems": [
+      {
+       "title": "Escolher o contador",
+       "start": "2026-02-02",
+       "end": "2026-02-27",
+       "done": true
+      },
+      {
+       "title": "Registrar a empresa",
+       "start": "2026-03-02",
+       "end": "2026-04-30",
+       "done": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "year": 2026,
+   "name": "Estudos",
+   "color": "#2f7480",
+   "items": [
+    {
+     "title": "Terminar o curso",
+     "note": "",
+     "status": "done",
+     "start": "2026-01-05",
+     "end": "2026-06-30",
+     "subitems": []
+    },
+    {
+     "title": "Ler um livro por mês",
+     "note": "",
+     "status": "doing",
+     "start": "2026-09-01",
+     "end": "2026-12-29",
+     "subitems": [
+      {
+       "title": "Módulo 1",
+       "start": "2026-09-01",
+       "end": "2026-10-09",
+       "done": true
+      },
+      {
+       "title": "Módulo 2",
+       "start": "2026-10-12",
+       "end": "2026-11-27",
+       "done": true
+      },
+      {
+       "title": "Prova final",
+       "start": "2026-11-30",
+       "end": "2026-12-29",
+       "done": false
+      }
+     ]
+    },
+    {
+     "title": "Estudar outra língua",
+     "note": "",
+     "status": "stopped",
+     "start": null,
+     "end": null,
+     "subitems": []
+    },
+    {
+     "title": "Aprender a usar planilhas",
+     "note": "",
+     "status": "doing",
+     "start": "2026-07-15",
+     "end": "2027-03-31",
+     "subitems": [
+      {
+       "title": "Curso básico",
+       "start": "2026-07-15",
+       "end": "2026-09-30",
+       "done": true
+      },
+      {
+       "title": "Usar nas tarefas do trabalho",
+       "start": "2026-10-01",
+       "end": "2026-12-15",
+       "done": false
+      },
+      {
+       "title": "Projeto pessoal",
+       "start": "2026-12-01",
+       "end": "2027-03-31",
+       "done": false
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "year": 2026,
+   "name": "Atividade física",
+   "color": "#73753a",
+   "items": [
+    {
+     "title": "Caminhar",
+     "note": "2x por semana",
+     "status": "doing",
+     "start": "2026-10-05",
+     "end": "2026-12-31",
+     "subitems": []
+    }
+   ]
+  },
+  {
+   "year": 2026,
+   "name": "Lazer",
+   "color": "#a3557a",
+   "items": [
+    {
+     "title": "Planejar férias",
+     "note": "",
+     "status": "done",
+     "start": "2026-01-12",
+     "end": "2026-02-20",
+     "subitems": []
+    },
+    {
+     "title": "Viajar nos feriados",
+     "note": "",
+     "status": "done",
+     "start": "2026-04-01",
+     "end": "2026-06-14",
+     "subitems": []
+    },
+    {
+     "title": "Aprender a cozinhar",
+     "note": "",
+     "status": "done",
+     "start": "2026-05-04",
+     "end": "2026-08-28",
+     "subitems": []
+    },
+    {
+     "title": "Montar álbum de fotos",
+     "note": "",
+     "status": "stopped",
+     "start": "2026-06-01",
+     "end": "2026-07-31",
+     "subitems": []
+    }
+   ]
+  },
+  {
+   "year": 2026,
+   "name": "Futuro",
+   "color": "#6a63a0",
+   "items": [
+    {
+     "title": "Pesquisar cidades para morar",
+     "note": "",
+     "status": "stopped",
+     "start": null,
+     "end": null,
+     "subitems": []
+    }
+   ]
+  }
+ ]
+}

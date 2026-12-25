@@ -1,0 +1,223 @@
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import { closeBrowser, skip, start, workday } from "./browser.mjs";
+
+const opts = { skip, timeout: 60000 }, NOW = "2026-12-24T15:12:08";
+let app;
+before(async () => {
+  if (skip) return;
+  app = await start({ now: NOW });
+  for (const d of [21, 22]) await workday(app, `2026-12-${d}`, "start 08:00, pause 12:00, resume 13:00, stop 17:30", "Presencial");
+  await workday(app, "2026-12-23", "start 09:00, pause 12:00, resume 13:00, stop 16:00", "Viagem");
+  await workday(app, "2026-12-24", "start 08:04, pause 12:02, resume 13:01", "Presencial");
+});
+after(async () => { await app?.stop(); await closeBrowser(); });
+const text = (page, sel) => page.textContent(sel);
+const until = async (check, what) => { for (let i = 0; i < 100; i++) { if (await check()) return; await new Promise((r) => setTimeout(r, 50)); } assert.fail(what); };
+const alone = async (fn, options) => { const a = await start({ now: NOW, ...options }); try { await fn(a); } finally { await a.stop(); } };
+
+test("hoje: linha do dia, relógio e resumo dizem o mesmo", opts, async () => {
+  const page = await app.open();
+  await page.waitForSelector("#s-bank:not([hidden])");
+  assert.match(await text(page, "#hd"), /06:09 desde 08:04.*Faltam 01:51.*saída às 17:03/s);
+  assert.match(await text(page, "#timer"), /^06:09:\d\d$/);
+  assert.equal(await text(page, "#timer-sub"), "Meta de 08:00, 76%");
+  assert.match(await text(page, ".ck section:nth-child(3)"), /Trabalhado06:09.*Pausas00:59.*Saldo do dia-01:50.*Saída prevista17:03/s);
+  const report = await app.call("GET", "/api/report?start=2026-12-01&end=2026-12-24");
+  const shown = (await text(page, "#s-bank dd")).split(":").map(Number), minutes = shown[0] * 60 - shown[1];
+  assert.ok(Math.abs(minutes - report.summary.bank_seconds / 60) <= 1.1, `${minutes} e ${report.summary.bank_seconds / 60}`);
+  assert.deepEqual(page.errors, []);
+});
+
+test("a jornada inteira pelos botões, com a trava do Encerrar", opts, () => alone(async (a) => {
+  const page = await a.open(), state = async () => (await a.call("GET", "/api/status")).state;
+  assert.equal((await text(page, "#hd")).trim(), "Nenhuma marcação hoje");
+  assert.equal(await page.isDisabled("#b-pause"), true);
+  const step = async (sel, want) => { await page.click(sel); await until(async () => (await state()) === want, want); };
+  await step('#b-play:has-text("Iniciar")', "working"); await page.clock.runFor(61000);
+  await step("#b-pause", "paused"); assert.match(await text(page, "#st-label"), /^Em pausa há/);
+  await page.clock.runFor(61000);
+  await step('#b-play:has-text("Retomar")', "working"); await page.clock.runFor(61000);
+  await page.click("#b-stop"); await page.waitForSelector("dialog[open]");
+  assert.equal(await state(), "working");
+  await page.click("dialog [data-close]"); await page.waitForSelector("dialog", { state: "detached" });
+  await page.click("#b-stop"); await step("#st-end", "closed");
+  await page.waitForSelector('#b-play:has-text("Reabrir")');
+  assert.match(await text(page, "#hd"), /Dia encerrado/);
+  await page.clock.runFor(61000);
+  await step("#b-play", "working");
+  await page.clock.runFor(61000);
+  await page.click("#b-stop"); await step("#st-pause", "paused");
+  assert.deepEqual(page.errors, []);
+}));
+
+test("editar, recusar horário impossível, incluir e excluir marcação", opts, () => alone(async (a) => {
+  await workday(a, "2026-12-24", "start 08:04, pause 12:02, resume 13:01");
+  const page = await a.open();
+  await page.click('.pt-o button:has-text("Pausa")'); await page.waitForSelector("dialog[open]");
+  await page.fill("dialog [name=time]", "07:00:00"); await page.click("#ev-save");
+  await until(async () => (await text(page, "#ev-err")) !== "", "aviso na janela");
+  assert.equal(await page.locator("dialog[open]").count(), 1);
+  await page.fill("dialog [name=time]", "12:10:00"); await page.fill("dialog [name=note]", "<b>almoço</b>"); await page.click("#ev-save");
+  await page.waitForSelector('.pt-o li:has-text("12:10")');
+  assert.match(await text(page, ".pt-o .o-pa"), /editado.*<b>almoço<\/b>/s);
+  await page.click("#add-ev"); await page.selectOption("dialog [name=type]", "stop"); await page.fill("dialog [name=time]", "15:00:00"); await page.keyboard.press("Enter");
+  await page.waitForSelector(".pt-o .o-fi");
+  await page.click(".pt-o .o-fi button"); await page.click("#ev-del");
+  assert.equal(await text(page, "#ev-del"), "Clique de novo para excluir");
+  await page.click("#ev-del"); await page.waitForSelector(".pt-o .o-fi", { state: "detached" });
+  await page.click('[data-tag="Viagem"]'); await page.waitForSelector('[data-tag="Viagem"][aria-pressed=true]');
+  await page.click('[data-tag="Viagem"]'); await page.waitForSelector('[data-tag="Viagem"][aria-pressed=false]');
+  assert.equal((await a.call("GET", "/api/day/2026-12-24")).tag, null);
+  assert.deepEqual(page.errors, []);
+}));
+
+test("relatórios: semana, mês, setas, filtro, CSV e detalhe do dia", opts, async () => {
+  const page = await app.open("#/reports");
+  await page.waitForSelector(".pt-ch");
+  assert.equal(await text(page, ".bh h2"), "21 a 27 de dezembro");
+  assert.match(await text(page, ".pt-d"), /Dias na meta2 de 4/);
+  assert.equal(await page.locator("#hist .pt-r").count(), 4);
+  await page.selectOption("#tag-filter", "Viagem"); await page.waitForFunction(() => document.querySelectorAll("#hist .pt-r").length === 1);
+  await page.selectOption("#tag-filter", ""); await page.waitForFunction(() => document.querySelectorAll("#hist .pt-r").length === 4);
+  await page.click("#next"); assert.equal(await text(page, ".bh h2"), "28 de dezembro a 3 de janeiro de 2027");
+  assert.equal(await page.evaluate(() => document.activeElement.id), "next");
+  await page.click("#prev"); await page.click("#m-month"); await page.waitForSelector(".pt-ch.m");
+  assert.equal(await text(page, ".bh h2"), "Dezembro");
+  assert.equal(await page.locator("#hist .pt-r:visible").count(), 10);
+  await page.click("#hist-all"); assert.equal(await page.locator("#hist .pt-r:visible").count(), 24);
+  const [file] = await Promise.all([page.waitForEvent("download"), page.click("text=Baixar CSV")]);
+  assert.match(file.suggestedFilename(), /\.csv$/);
+  await page.click('.pt-ch [data-date="2026-12-23"]'); await page.waitForSelector("#day-note");
+  assert.match(await text(page, "#hd"), /06:00 desde 09:00.*Dia encerrado/s);
+  await page.fill("#day-note", "cliente"); await page.locator("#day-note").blur();
+  await until(async () => (await app.call("GET", "/api/day/2026-12-23")).note === "cliente", "observação salva");
+  await page.click("#day-back"); await page.waitForSelector(".pt-ch.m");
+  assert.deepEqual(page.errors, []);
+});
+
+test("limpar o dia pede confirmação", opts, () => alone(async (a) => {
+  await workday(a, "2026-12-23", "start 09:00, stop 16:00");
+  const page = await a.open("#/day/2026-12-23");
+  await page.click("#clear-day"); assert.equal(await page.locator(".pt-o li").count(), 2);
+  await page.click("#clear-day"); await page.waitForSelector(".pt-o", { state: "detached" });
+  assert.equal((await a.call("GET", "/api/day/2026-12-23")).events.length, 0);
+}));
+
+test("todos os campos dos Ajustes salvam", opts, () => alone(async (a) => {
+  const page = await a.open("#/settings"), saved = (key, want) => until(async () => JSON.stringify((await a.call("GET", "/api/settings"))[key]) === JSON.stringify(want), key);
+  const type = async (sel, value) => { await page.fill(sel, value); await page.locator(sel).blur(); };
+  await type('[data-wd="4"]', "7:30"); await saved("weekday_targets", [480, 480, 480, 480, 450, 0, 0]);
+  await type("#lunch", "00:45"); await saved("lunch_goal_minutes", 45);
+  await type("#pause-alert", "01:30"); await saved("pause_alert_minutes", 90);
+  await type("#max-cont", "11:00"); await saved("max_continuous_minutes", 660);
+  await type("#lunch", "abc"); await page.waitForSelector("#toast.err");
+  await type("#webhook", "https://1.1.1.1/teste"); await saved("webhook_url", "https://1.1.1.1/teste");
+  await page.selectOption("#wh-format", "json"); await saved("webhook_format", "json");
+  await type("#tags", "Presencial, Curso"); await saved("tags", ["Presencial", "Curso"]);
+  await page.waitForFunction(() => document.querySelector("#default-tag").options.length === 3);
+  await page.selectOption("#default-tag", "Curso"); await saved("default_tag", "Curso");
+  await page.fill("#hol-date", "2026-12-08"); await page.fill("#hol-name", "Padroeira"); await page.click("#hol-add");
+  await page.waitForSelector('#hol-list:has-text("Padroeira")');
+  await page.click("#hol-list [data-hdel]"); await page.waitForSelector("text=Nenhum feriado cadastrado.");
+  await page.click("#import-br"); await page.waitForFunction(() => document.querySelectorAll("#hol-list .pt-r").length === 13);
+  assert.equal(await page.locator("#inv-add").count(), 0);
+  await page.click("#logout"); await page.waitForSelector("#pin");
+  await page.fill("#pin", "0000"); await page.click("text=Entrar com PIN"); await page.waitForSelector(".shake");
+  await page.fill("#pin", "1234"); await page.click("text=Entrar com PIN"); await page.waitForSelector("#logout");
+  assert.deepEqual(page.errors, []);
+}));
+
+test("mudar a carga do dia atualiza o banco do mês", opts, () => alone(async (a) => {
+  await workday(a, "2026-12-23", "start 08:00, stop 16:00");
+  const page = await a.open("#/"), bank = () => text(page, "#s-bank dd");
+  await page.waitForSelector("#s-bank:not([hidden])"); const before = await bank();
+  await page.click('header >> text=Ajustes'); await page.waitForSelector("#logout");
+  await page.fill('[data-wd="0"]', "00:00"); await page.locator('[data-wd="0"]').blur();
+  await until(async () => (await a.call("GET", "/api/settings")).weekday_targets[0] === 0, "carga salva");
+  await page.click('#tabs a:text-is("Hoje")'); await page.waitForSelector("#s-bank:not([hidden])");
+  assert.notEqual(await bank(), before);
+}));
+
+test("sem a linha do dia, o Ponto registra do mesmo jeito", opts, () => alone(async (a) => {
+  const page = await a.open("#/settings"); await page.route("**/dayline.js", (r) => r.abort());
+  await page.goto(`${a.base}/#/`); await page.reload(); await page.waitForSelector("#timer");
+  await page.click("#b-play"); await until(async () => (await a.call("GET", "/api/status")).state === "working", "início");
+  assert.deepEqual(page.errors, []);
+}));
+
+test("convites só para administrador", opts, async () => {
+  const page = await app.open("#/settings", { cookie: app.admin });
+  await page.waitForSelector("#inv-add");
+  await page.fill("#inv-email", "nova@example.com"); await page.click("#inv-add");
+  const remove = page.locator('[data-udel="nova@example.com"]');
+  await remove.click(); assert.equal(await remove.textContent(), "Confirmar");
+  await remove.click(); await remove.waitFor({ state: "detached" });
+});
+
+test("sem internet: abre, registra e envia uma única vez", opts, () => alone(async (a) => {
+  await workday(a, "2026-12-24", "start 08:04");
+  const page = await a.open("", { workers: "allow" }), context = page.context();
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await page.waitForFunction(async () => { for (const k of await caches.keys()) if (await (await caches.open(k)).match("/dayline.js")) return true; });
+  await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+  await context.setOffline(true);
+  await page.reload(); await page.waitForSelector("#timer");
+  assert.match(await text(page, "#hd"), /desde 08:04/);
+  await page.click("#b-pause");
+  await page.waitForSelector('#sync-pill:has-text("1 marcação esperando internet")');
+  assert.match(await text(page, ".pt-o li:last-child"), /Pausa.*esperando internet/s);
+  assert.equal((await a.call("GET", "/api/status")).state, "working");
+  await context.setOffline(false);
+  await until(async () => (await a.call("GET", "/api/status")).state === "paused", "envio");
+  await page.waitForSelector("#sync-pill", { state: "hidden" });
+  const events = (await a.call("GET", "/api/day/2026-12-24")).events;
+  assert.deepEqual(events.map((e) => e.event_type), ["start", "pause"]);
+}));
+
+test("atalho do ícone registra uma vez e limpa o endereço", opts, () => alone(async (a) => {
+  await workday(a, "2026-12-24", "start 08:04");
+  const page = await a.open("?action=pause");
+  await until(async () => (await a.call("GET", "/api/status")).state === "paused", "pausa");
+  assert.equal(await page.evaluate(() => location.search), "");
+  await page.reload(); await page.waitForSelector("#timer"); await page.waitForTimeout(300);
+  assert.equal((await a.call("GET", "/api/day/2026-12-24")).events.length, 2);
+}));
+
+test("avisos: pausa longa e meta cumprida", opts, () => alone(async (a) => {
+  await workday(a, "2026-12-24", "start 08:04, pause 12:02");
+  const page = await a.open();
+  await page.waitForSelector('#alerts:has-text("Pausa passou de 01:15")');
+  await workday(a, "2026-12-24", "resume 12:10"); await a.call("PUT", "/api/settings", { weekday_targets: [480, 480, 480, 300, 480, 0, 0] });
+  await page.reload(); await page.waitForSelector('#alerts:has-text("Meta do dia cumprida")');
+  assert.match(await text(page, "#hd"), /Meta cumprida, \+02:00/);
+  assert.equal(await page.isVisible("#exit-card"), false);
+}));
+
+test("layout: sem rolagem lateral, texto legível e contraste", opts, async () => {
+  const audit = () => {
+    const rgb = (c) => { const m = c.match(/[\d.]+/g).map(Number); return [m[0], m[1], m[2], m[3] ?? 1]; };
+    const lum = (c) => { const [r, g, b] = c.map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+    const bad = [];
+    for (const el of document.querySelectorAll("#root *")) {
+      if (![...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim()) || !el.checkVisibility() || el.closest(":disabled, svg, option")) continue;
+      const style = getComputedStyle(el), size = parseFloat(style.fontSize);
+      if (size < 11.5) bad.push(`${size}px: ${el.textContent.trim().slice(0, 30)}`);
+      let back = el; while (back && !rgb(getComputedStyle(back).backgroundColor)[3]) back = back.parentElement;
+      const a = lum(rgb(style.color)), b = lum(back ? rgb(getComputedStyle(back).backgroundColor) : [255, 255, 255]);
+      const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+      if (ratio < (size >= 24 ? 3 : 4.5)) bad.push(`${ratio.toFixed(2)}: ${el.textContent.trim().slice(0, 30)}`);
+    }
+    if (document.documentElement.scrollWidth > innerWidth) bad.push(`rolagem lateral: ${document.documentElement.scrollWidth}`);
+    return bad;
+  };
+  await Promise.all([1280, 1024, 390, 360].map(async (width) => {
+    for (const [hash, ready] of [["", "#s-bank:not([hidden])"], ["#/reports", ".pt-ch"], ["#/day/2026-12-23", "#day-note"], ["#/settings", "#logout"]]) {
+      const page = await app.open(hash, { width });
+      await page.waitForSelector(ready);
+      assert.deepEqual(await page.evaluate(audit), [], `${width} px, ${hash}`);
+      if (hash === "#/reports") { await page.click("#m-month"); await page.waitForSelector(".pt-ch.m"); assert.deepEqual(await page.evaluate(audit), [], `${width} px, mês`); }
+      await page.close();
+    }
+  }));
+});
