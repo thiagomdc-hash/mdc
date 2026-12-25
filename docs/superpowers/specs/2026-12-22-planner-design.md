@@ -35,7 +35,7 @@ puro), mas container, banco, login e endereço próprios. Descartadas: área den
 e framework com build e PostgreSQL (mais memória e manutenção sem ganho neste tamanho).
 
 ## Telas
-Três abas, **Ano**, **Programação** e **Planos**, mais **Ajustes**. O botão principal é "+ Data" e, em
+Duas abas, **Ano** e **Planos**, mais **Ajustes**. O botão principal é "+ Data" e, em
 Planos, "+ Categoria". As áreas são separadas por fios, sem sombras;
 só a caixa de planos tem fundo.
 
@@ -147,17 +147,6 @@ própria nas listas. Rótulos em `#2b2b28` e textos em vermelho
 toque, campos com 16 px (evita o zoom automático do iPhone) e 44 px de altura. Fundo opaco com
 `prefers-reduced-transparency`.
 
-**Programação.** Calendário anual com os doze meses, em 4 colunas (1 no celular), a partir do primeiro mês dos
-Ajustes.
-- *Mês.* Nome, "N datas" e linha embaixo (preta no mês atual); grade de semanas com fim de semana em
-  `rgba(120,116,96,.045)` e hoje no círculo mostarda. Mês passado mais claro, cor cheia com o mouse.
-- *Marcação.* Dia com data ou feriado: fundo na cor do tipo a 17% e barra de 3 px embaixo. Com mais de uma no
-  mesmo dia, o fundo é o da mais longa e as barras se empilham (até 3). Período é contínuo; dois períodos
-  vizinhos têm 2 px de separação.
-- *Nomes.* Sob o mês: quadradinho, dia ou "23 a 28", nome e situação, incluindo feriados.
-- *Ações.* Dia vazio abre "Incluir data"; dia marcado abre as datas daquele dia; arrastar com o mouse inclui um
-  período; clicar no nome abre a edição, onde fica a situação (num feriado, "Incluir data" naquele dia). O mouse
-  no dia destaca o nome, e vice-versa. A legenda liga e desliga cada tipo.
 **Planos.** Categorias do ano com a mesma barra segmentada, itens e situação editável na linha.
 **Ajustes.** Primeiro mês do ano, início da semana, períodos de trabalho, tipos de data, feriados
 locais, exportar e importar meus dados, sair; para administradores, backup do banco.
