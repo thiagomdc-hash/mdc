@@ -1,10 +1,15 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1d2027"/><stop offset="1" stop-color="#0c0d10"/></linearGradient>
-    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6ee7b7"/><stop offset="1" stop-color="#10a37a"/></linearGradient>
-  </defs>
-  <rect width="512" height="512" rx="116" fill="url(#bg)"/>
-  <circle cx="256" cy="256" r="150" fill="none" stroke="#2a2e37" stroke-width="30"/>
-  <path d="M256 106a150 150 0 1 1-129.9 225" fill="none" stroke="url(#g)" stroke-width="30" stroke-linecap="round"/>
-  <path d="M226 196v120a8 8 0 0 0 12.2 6.8l96-60a8 8 0 0 0 0-13.6l-96-60A8 8 0 0 0 226 196Z" fill="#eceef2"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-122 -122 244 244">
+  <rect x="-122" y="-122" width="244" height="244" rx="54" fill="#f5f2eb"/>
+  <g fill="none" stroke="#2c2c2a">
+    <circle r="92.7" stroke="#b9b3a7" stroke-width="7" pathLength="600" stroke-dasharray="1.2 8.8" stroke-dashoffset=".6"/>
+    <circle r="94.8" stroke-width="10.4" pathLength="120" stroke-dasharray=".4 9.6" stroke-dashoffset=".2"/>
+    <path d="M-76.4 -9.4A77 77 0 0 1 -8 -76.6M-32.2 -49.6A59.2 59.2 0 0 1 -7.2 -58.8" stroke="#b9b3a7" stroke-width="1.2"/>
+    <path d="M32.2 49.6A59.2 59.2 0 0 1 -52.7 -26.9" stroke="#d3aa7f" stroke-width="1.4" stroke-linecap="round"/>
+    <path d="M0 -77A77 77 0 1 1 -77 0M0 -59.2A59.2 59.2 0 0 1 49.4 32.7" stroke-width="10" stroke-linecap="round"/>
+    <path d="M0 -77A77 77 0 1 1 -77 0" stroke="#98a18c" stroke-width="7.2" stroke-linecap="round"/>
+    <path d="M0 -59.2A59.2 59.2 0 0 1 49.4 32.7" stroke="#bf846e" stroke-width="7.2" stroke-linecap="round"/>
+    <circle cx="39.8" cy="43.8" r="4.9" fill="#d3aa7f" stroke-width="1.4"/>
+    <g transform="translate(-44.2 -40)" stroke-width="1.2"><circle r="5.3" fill="#d3aa7f"/><path d="M0 -7.6L0 -10M5.4 -5.4L7.1 -7.1M7.6 -0L10 -0M5.4 5.4L7.1 7.1M0 7.6L0 10M-5.4 5.4L-7.1 7.1M-7.6 0L-10 0M-5.4 -5.4L-7.1 -7.1" stroke-linecap="round"/></g>
+    <path d="M22.6-22.2 29.7-14.9-7.3 22.2-27.6 2.1-20.3-5.2-7.3 7.5Z" stroke-width="1.6" stroke-linejoin="round"/>
+  </g>
 </svg>

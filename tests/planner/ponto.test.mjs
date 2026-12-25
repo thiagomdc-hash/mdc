@@ -246,3 +246,28 @@ test("fundo de borda a borda e página centrada em qualquer largura", opts, asyn
     }
   }));
 });
+
+test("ícone do app: no cabeçalho, na aba e no app instalado", opts, async () => {
+  const size = (page, s) => page.$eval(s, (i) => (i.checkVisibility() && i.complete ? [i.naturalWidth > 0, Math.round(i.getBoundingClientRect().height)] : null));
+  for (const [width, seen, hidden, px] of [[1280, ".mk-l", ".mk-s", 28], [390, ".mk-s", ".mk-l", 26], [360, "", ".mk-s", 0]]) for (const hash of ["#/", "#/reports", "#/planos"]) {
+    const page = await app.open(hash, { width }); await page.waitForLoadState("load");
+    if (seen) { await page.waitForFunction((s) => document.querySelector(s).naturalWidth > 0, seen); assert.deepEqual(await size(page, seen), [true, px]); } assert.equal(await size(page, hidden), null);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+    // tudo na mesma linha, e a seta do ano (ou o título) na margem quando não há ícone antes
+    const row = await page.evaluate(() => {
+      const shown = [...document.querySelectorAll("header.row > *")].filter((e) => e.checkVisibility() && e.offsetWidth && !e.matches(".tabs, .grow")), mid = shown.map((e) => { const r = e.getBoundingClientRect(); return (r.top + r.bottom) / 2; });
+      return Math.max(...mid) - Math.min(...mid);
+    });
+    assert.ok(row <= 4, `${width} ${hash}: cabeçalho quebrou a linha (${row})`);
+    await page.close();
+  }
+  const page = await app.open("");
+  const links = await page.$$eval('link[rel="icon"], link[rel="apple-touch-icon"]', (l) => l.map((x) => x.getAttribute("href")));
+  const manifest = await (await fetch(`${app.base}/manifest.webmanifest`)).json();
+  const icons = [...manifest.icons, ...manifest.shortcuts.flatMap((s) => s.icons)];
+  for (const src of [...links, ...icons.map((i) => i.src)]) assert.match((await fetch(app.base + src)).headers.get("content-type"), /^image\//, src);
+  for (const { src, sizes } of icons.filter((i) => i.type === "image/png")) {
+    const real = await page.evaluate(async (u) => { const b = await createImageBitmap(await (await fetch(u)).blob()); return `${b.width}x${b.height}`; }, src);
+    assert.equal(real, sizes, src);
+  }
+});

@@ -92,14 +92,14 @@ h1 { font-weight: 300; font-size: 36px; letter-spacing: -.045em; }
 .wrap { padding-inline: max(16px,round(2vw,1px)); }
 .fld header.row { position: relative; }
 .fld header .sq { padding-bottom: 4px; }
-.fld header .sq:first-child { margin-left: -19px; }
+.fld header .sq:first-of-type { margin-left: -19px; }
 @media (min-width:641px) {
   .fld header .tabs { position: absolute; inset: 0; margin: auto; width: max-content; height: max-content; }
 }
 .bx>.bh { min-height: 51px; padding: 2px var(--pad) 0; gap: 6px 14px; }
 *:has(+.ln0), *:has(+.ln0)>* { line-height: 18px; }
 @media (max-width:640px) {
-  .fld header .sq:first-child { margin-left: -17px; }
+  .fld header .sq:first-of-type { margin-left: -17px; }
 }
 :is(dialog,.pt-f) label>* { display: block; }
 .two2 { gap: 0 10px; }
@@ -187,6 +187,9 @@ dialog .err { font-size: 11.5px; color: #7d2216; }
 }
 .ispt header .sq { display: none; }
 #pb { display: none; }
+/* ícone do app no cabeçalho; em celular estreito não cabe ao lado dos botões */
+.mk-l { align-self: center; margin-right: -4px; }
+.mk-s { display: none; }
 #esp { display: flex; gap: 22px; margin: -6px 0 10px; border-bottom: 1px solid #d8d6cc; }
 #esp a { min-height: 40px; font: 400 13px/20px var(--f); color: #5d5d58; cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; }
 #esp [aria-current] { font-weight: 600; color: #111; border-color: #111; }
@@ -262,6 +265,10 @@ dialog .err { font-size: 11.5px; color: #7d2216; }
 @media (max-width:640px) {
   #tabs { display: none !important; }
   #esp { display: none; }
+  @media (min-width:380px) {
+    .mk-s { display: block; flex: none; margin-right: 6px; }
+    .fld header .mk-s ~ .sq:first-of-type { margin-left: -8px; }
+  }
   .wrap { padding-bottom: 150px; }
   #pb { display: block; position: fixed; left: 0; right: 0; bottom: 0; background: #fff; border-top: 1px solid #c4c2b7; z-index: 7; }
   #pb>div { display: flex; }
@@ -333,7 +340,7 @@ code { font-size: 11.5px; }
 .pt-bk>.pt-n+code { margin-top: 10px; }
 .login { min-height: 100dvh; display: grid; place-items: center; padding: 24px; }
 .login .box { width: min(320px,100%); }
-.login .logo { width: 48px; height: 48px; display: block; margin-bottom: 20px; }
+.login .logo { width: 88px; height: 88px; display: block; margin-bottom: 20px; }
 .login .box>p { color: var(--mut); margin: 6px 0 24px; }
 .login .btn { width: 100%; display: flex; align-items: center; justify-content: center; gap: 10px; text-decoration: none; border: 1px solid #111; }
 .login .divider { display: flex; align-items: center; gap: 12px; margin: 18px 0; color: var(--mut); font-size: 12px; }

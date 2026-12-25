@@ -35,7 +35,7 @@ const I = {
   right: icon('<path d="m9.5 18 6-6-6-6"/>'),
 };
 const EV_LABEL = { start: "Início", pause: "Pausa", resume: "Retorno", stop: "Fim" };
-const APP_VERSION = "1.4.3";  // igual a APP_VERSION em main.py
+const APP_VERSION = "1.4.4";  // igual a APP_VERSION em main.py
 
 const ST_LABEL = { idle: "Fora da jornada", working: "Trabalhando", paused: "Em pausa", closed: "Jornada encerrada" };
 
@@ -134,8 +134,8 @@ function shell(content, route, { title = "", line = "", add = "", settings = "#/
   const focused = document.activeElement?.id;
   $("#root").innerHTML = `
     <div class="wrap"><div class="fld">
-      <nav id="esp" aria-label="Espaço">${spaces}</nav>
-      <header class="row">${planner ? '<button class="btn sq" data-a="year" data-v="-1" aria-label="Ano anterior">‹</button>' : ""}<h1 id="yl">${title}</h1>${planner ? '<button class="btn sq" data-a="year" data-v="1" aria-label="Próximo ano">›</button>' : ""}<span class="grow"></span>
+      <nav id="esp" aria-label="Espaço"><img class="mk-l" src="/icons/logo-small.svg" alt="" width="28" height="28">${spaces}</nav>
+      <header class="row"><img class="mk-s" src="/icons/logo-small.svg" alt="" width="26" height="26">${planner ? '<button class="btn sq" data-a="year" data-v="-1" aria-label="Ano anterior">‹</button>' : ""}<h1 id="yl">${title}</h1>${planner ? '<button class="btn sq" data-a="year" data-v="1" aria-label="Próximo ano">›</button>' : ""}<span class="grow"></span>
         <nav class="tabs" id="tabs" aria-label="Telas">${tabs.map((t) => `${link(t)}${t[2]}</a>`).join("")}</nav><span class="grow"></span>
         ${planner ? '<button class="lk" data-a="settings" style="padding:0 10px">Ajustes</button>' : `<a class="lk" href="${settings}" ${route === "settings" ? 'aria-current="page"' : ""} style="padding:0 10px">Ajustes</a>`}${add}</header>
       <div id="hd">${line}</div>
@@ -236,7 +236,7 @@ async function renderLogin() {
   const sub = google && pin ? "Entre com sua conta Google ou com o PIN" : google ? "Entre com sua conta Google" : pin ? "Digite seu PIN para continuar" : "Nenhum método de login configurado no servidor.";
   $("#root").innerHTML = `
     <div class="login"><div class="box">
-      <img class="logo" src="/icons/icon.svg" alt="">
+      <img class="logo" src="/icons/logo.svg" alt="">
       <h1>Ponto</h1><p>${sub}</p>
       ${S.authError ? `<p class="err" role="alert">${esc(AUTH_ERRORS[S.authError] || "Falha no login.")}</p>` : ""}
       ${google ? `<a class="btn google" id="google-btn" href="/api/auth/google/login">${GOOGLE_G}<span>Fazer login com o Google</span></a>` : ""}
@@ -881,7 +881,7 @@ async function route() {
 }
 
 function renderOfflineFirstRun() {
-  $("#root").innerHTML = `<div class="login"><div class="box"><img class="logo" src="/icons/icon.svg" alt="">
+  $("#root").innerHTML = `<div class="login"><div class="box"><img class="logo" src="/icons/logo.svg" alt="">
     <h1>Sem conexão</h1><p>Abra o Ponto com internet uma vez neste aparelho. Depois disso ele funciona offline.</p>
     <button class="btn go" onclick="location.reload()">Tentar de novo</button></div></div>`;
 }
