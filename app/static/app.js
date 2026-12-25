@@ -37,7 +37,7 @@ const I = {
   plus: icon('<path d="M12 6v12M6 12h12"/>'),
 };
 const EV_LABEL = { start: "Início", pause: "Pausa", resume: "Retorno", stop: "Fim" };
-const APP_VERSION = "1.5.0";  // igual a APP_VERSION em main.py
+const APP_VERSION = "1.6.0";  // igual a APP_VERSION em main.py
 
 const ST_LABEL = { idle: "Fora da jornada", working: "Trabalhando", paused: "Em pausa", closed: "Jornada encerrada" };
 
@@ -48,7 +48,7 @@ const S = {
   rep: { mode: "week", anchor: new Date(), tag: "" },
   pendingAction: new URLSearchParams(location.search).get("action") || sessionStorage.getItem("ponto-action"),
   authError: new URLSearchParams(location.search).get("auth_error"),
-  authCfg: null,
+  authCfg: null, sug: [],  // sugestões dos agentes esperando aprovação
 };
 
 // ---------------------------------------------------------------- api
@@ -139,7 +139,7 @@ function shell(content, route, { title = "", line = "", add = "", settings = "#/
       <nav id="esp" aria-label="Espaço"><img class="mk-l" src="/icons/logo-small.svg" alt="" width="28" height="28">${spaces}</nav>
       <header class="row"><img class="mk-s" src="/icons/logo-small.svg" alt="" width="26" height="26">${planner ? '<button class="btn sq" data-a="year" data-v="-1" aria-label="Ano anterior">‹</button>' : ""}<h1 id="yl">${title}</h1>${planner ? '<button class="btn sq" data-a="year" data-v="1" aria-label="Próximo ano">›</button>' : ""}<span class="grow"></span>
         <nav class="tabs" id="tabs" aria-label="Telas">${tabs.map((t) => `${link(t)}${t[2]}</a>`).join("")}</nav><span class="grow"></span>
-        ${planner ? `<button class="gr" data-a="settings" aria-label="Ajustes" title="Ajustes">${I.gear}</button>` : `<a class="gr" href="${settings}" ${route === "settings" ? 'aria-current="page"' : ""} aria-label="Ajustes" title="Ajustes">${I.gear}</a>`}${add}</header>
+        ${sugHTML()}${planner ? `<button class="gr" data-a="settings" aria-label="Ajustes" title="Ajustes">${I.gear}</button>` : `<a class="gr" href="${settings}" ${route === "settings" ? 'aria-current="page"' : ""} aria-label="Ajustes" title="Ajustes">${I.gear}</a>`}${add}</header>
       <div id="hd">${line}</div>
     </div><main id="v">${content}</main></div>
     <nav id="pb" aria-label="Menu"><div>${Object.values(SPACES).flatMap((s) => s.tabs).map((t) => `${link(t)}<svg viewBox="0 0 24 24" aria-hidden="true">${MENU_ICONS[t[0]]}</svg><span>${t[3]}</span></a>`).join("")}</div></nav>`;
@@ -209,6 +209,79 @@ async function renderPlanner(screen) {
   }
 }
 const plannerToast = (msg, { error = false, undo } = {}) => toast(msg, error, undo);
+
+// ---------------------------------------------------------------- sugestões dos agentes de IA
+/** Aviso no topo: quantas sugestões esperam. Sem nenhuma, ele não aparece. */
+const sugHTML = () => { const n = S.sug.length; return n ? `<button class="sg-b" id="sug" aria-label="${n} ${n > 1 ? "sugestões" : "sugestão"} para aprovar" title="Sugestões para aprovar"><i>${n}</i></button>` : ""; };
+function paintSug() {
+  $("#sug")?.remove();
+  $("header.row .gr")?.insertAdjacentHTML("beforebegin", sugHTML());
+}
+async function loadSug() {
+  if (document.hidden || S.offline || $(".login")) return;
+  try { S.sug = await api("/api/agents/suggestions"); } catch { return; }  // o aviso não atrapalha o resto do app
+  if (!$("dialog[open] .sgi")) paintSug();
+}
+const whenText = (iso) => { const [day, time] = iso.split("T"); return day === isoDate(new Date()) ? `hoje às ${time.slice(0, 5)}` : day.split("-").reverse().join("/"); };
+/** O que muda. Criação em uma linha; mudança com o antes riscado, um campo por linha. */
+function sugRowsHTML(rows) {
+  if (!rows.some((r) => r.old != null)) return `<small>${rows.map((r) => (r.label ? `${r.label.toLowerCase()}: ${esc(r.new)}` : esc(r.new))).join(", ")}</small>`;
+  return rows.map((r) => `<small>${r.label}: <del>${esc(r.old)}</del> → ${esc(r.new)}</small>`).join("");
+}
+const SUG_STALE = { changed: "O item mudou depois desta sugestão. Recuse e peça de novo.", gone: "O item desta sugestão não existe mais. Recuse e peça de novo." };
+
+function sugSheet() {
+  const list = [...S.sug], agents = new Set(list.map((s) => s.agent)), many = list.length > 1;
+  if (!list.length) return;
+  const title = agents.size > 1 ? `${list.length} sugestões dos agentes` : `${esc(list[0].agent)} sugeriu ${many ? `${list.length} alterações` : "uma alteração"}`;
+  sheet(title, `<p class="pt-n">Nada muda até você aprovar.</p>
+    ${list.map((s) => `<div class="sgi" data-s="${s.id}"><span><small>${agents.size > 1 ? `${esc(s.agent)}: ` : ""}${esc(s.kind)}</small><b>${esc(s.title)}</b>${sugRowsHTML(s.rows)}${s.stale ? `<small class="err">${SUG_STALE[s.stale]}</small>` : ""}</span><span class="ac"><button type="button" class="pt-l" data-do="refuse">Recusar</button>${s.stale ? "" : '<button type="button" class="btn go" data-do="approve">Aprovar</button>'}</span></div>`).join("")}
+    <div class="row sg-f">${many ? '<button type="button" class="btn" id="sg-all">Recusar todas</button>' : ""}<span class="grow"></span><button type="button" class="btn" data-close>Decidir depois</button></div>`, (el) => {
+    el.classList.add("sgd");
+    const left = () => list.filter((s) => S.sug.includes(s));
+    const decided = (ids) => {
+      S.sug = S.sug.filter((s) => !ids.includes(s.id)); paintSug();
+      if (left().length < 2) $("#sg-all", el)?.remove();
+      if (!left().length) $("[data-close]", el).textContent = "Fechar";
+    };
+    const show = (id, text, undo) => {
+      const ac = $(`[data-s="${id}"] .ac`, el);
+      ac.innerHTML = `<span class="r ${undo ? "ok" : ""}">${text}</span>${undo ? '<button type="button" class="pt-l" data-do="undo">Desfazer</button>' : ""}`;
+    };
+    const post = (path, body) => api(`/api/agents/suggestions/${path}`, { method: "POST", body });
+    // o Planner aberto atrás da janela mostra o resultado na hora
+    const refresh = async () => { if (closePlanner) (await import("/planner/planner.js")).refreshOpen(); };
+    el.addEventListener("click", async (e) => {
+      const b = e.target.closest("[data-do], #sg-all"); if (!b) return;
+      if (b.id === "sg-all") {
+        if (b.dataset.armed !== "1") { b.dataset.armed = "1"; b.textContent = "Confirmar recusa"; return; }
+        const ids = left().map((s) => s.id); b.disabled = true;
+        try { await post("refuse", { ids }); ids.forEach((id) => show(id, "Recusada")); decided(ids); } catch (err) { b.disabled = false; $(".sg-f", el).insertAdjacentHTML("beforebegin", `<p class="err" role="alert">${esc(err.message)}</p>`); }
+        return;
+      }
+      const row = b.closest("[data-s]"), id = +row.dataset.s, act = b.dataset.do, buttons = $$("button", row);
+      buttons.forEach((x) => (x.disabled = true)); $(".err[role]", row)?.remove();
+      try {
+        if (act === "refuse") await post("refuse", { ids: [id] }); else await post(`${id}/${act}`);
+        show(id, { approve: "Aprovada", refuse: "Recusada", undo: "Desfeita" }[act], act === "approve");
+        if (act !== "undo") decided([id]);
+        if (act !== "refuse") refresh();
+        ($("[data-do]", row) || $("[data-close]", el)).focus();
+      } catch (err) {
+        buttons.forEach((x) => (x.disabled = false));
+        $("span", row).insertAdjacentHTML("beforeend", `<small class="err" role="alert">${esc(err.message)}</small>`);
+      }
+    });
+    el.addEventListener("close", loadSug);
+  });
+}
+async function historySheet(id, name) {
+  let list;
+  try { list = await api(`/api/agents/${id}/history`); } catch (e) { return fail(e); }
+  const label = { approved: "Aprovada", refused: "Recusada", undone: "Desfeita" };
+  sheet(`Histórico do ${esc(name)}`, `${list.map((h) => `<div class="sgi"><span><b>${esc(h.kind)}: ${esc(h.title)}</b><small>${whenText(h.decided_at)}</small></span><span class="r ${h.status === "approved" ? "ok" : ""}">${label[h.status]}</span></div>`).join("") || '<p class="pt-n">Nenhuma sugestão decidida ainda.</p>'}
+    <div class="row sg-f"><span class="grow"></span><button type="button" class="btn go" data-close>Fechar</button></div>`, (el) => el.classList.add("sgd"));
+}
 
 /** Janela do Ponto, no mesmo desenho das do Planner. `onMount` recebe a janela e a função que fecha. */
 function sheet(title, html, onMount) {
@@ -743,9 +816,9 @@ const userRowHTML = (u) => listRow(esc(u.email), u.admin ? "administrador" : `co
 
 /** Linha de um agente de IA: o que ele vê e quando foi usado. */
 function agentRowHTML(a) {
-  const sees = [a.planner && "o Planner", a.ponto && "o Ponto"].filter(Boolean).join(" e "), [day, time] = (a.last_used || "").split("T");
-  const used = !day ? "ainda não usado" : day === isoDate(new Date()) ? `usado hoje às ${time.slice(0, 5)}` : `usado em ${day.split("-").reverse().join("/")}`;
-  return listRow(esc(a.name), `vê ${sees}, ${used}`, `<button class="pt-l" data-agdel="${a.id}" aria-label="Desligar ${esc(a.name)}">Desligar</button>`);
+  const sees = [a.planner && "o Planner", a.ponto && "o Ponto"].filter(Boolean).join(" e ") + (a.propose ? " e propõe mudanças" : "");
+  const when = a.last_used && whenText(a.last_used), used = !when ? "ainda não usado" : when.startsWith("hoje") ? `usado ${when}` : `usado em ${when}`;
+  return listRow(esc(a.name), `vê ${sees}, ${used}`, `<span class="ag-b">${a.propose ? `<button class="pt-l" data-aghist="${a.id}" data-name="${esc(a.name)}" aria-label="Histórico do ${esc(a.name)}">Histórico</button>` : ""}<button class="pt-l" data-agdel="${a.id}" aria-label="Desligar ${esc(a.name)}">Desligar</button></span>`);
 }
 /** Liga um agente: nome e o que ele vê; depois mostra a chave, uma única vez. */
 function agentSheet() {
@@ -753,11 +826,15 @@ function agentSheet() {
     <p class="pt-n ag-h">O que ele pode ver</p>
     <label class="p-cc"><input type="checkbox" id="ag-planner" checked>Planner: datas, períodos e planos</label>
     <label class="p-cc"><input type="checkbox" id="ag-ponto">Ponto: marcações, horas e banco</label>
+    <p class="pt-n ag-h">O que ele pode propor</p>
+    <label class="p-cc"><input type="checkbox" id="ag-propose">Mudanças no Planner</label>
+    <p class="pt-n">Nada muda até você aprovar no Orbita. Ele nunca apaga.</p>
     <p class="pt-n">O que o agente consultar é enviado à empresa dele.</p>
     <div class="row" style="margin-top:14px"><span class="grow"></span><button type="button" class="btn" data-close>Cancelar</button><button type="button" class="btn go" id="ag-make">Gerar chave</button></div>`, (el, close) => {
-    const make = $("#ag-make", el);
+    const make = $("#ag-make", el), planner = $("#ag-planner", el), propose = $("#ag-propose", el);
+    planner.onchange = () => { propose.disabled = !planner.checked; if (!planner.checked) propose.checked = false; };  // para propor, precisa ver
     make.onclick = async () => {
-      const body = { name: $("#ag-name", el).value.trim(), planner: $("#ag-planner", el).checked, ponto: $("#ag-ponto", el).checked };
+      const body = { name: $("#ag-name", el).value.trim(), planner: planner.checked, ponto: $("#ag-ponto", el).checked, propose: propose.checked };
       if (!body.name) return toast("Dê um nome ao agente", true);
       if (!body.planner && !body.ponto) return toast("Escolha o que ele pode ver", true);
       make.disabled = true;
@@ -808,7 +885,7 @@ async function renderSettings() {
         <div class="two2 pt-en"><label>Formato<select id="wh-format"><option value="ntfy" ${st.webhook_format === "ntfy" ? "selected" : ""}>ntfy (texto)</option><option value="json" ${st.webhook_format === "json" ? "selected" : ""}>JSON</option></select></label><button class="btn" id="wh-test">Enviar um teste</button></div>`)}
       ${block("Exportação e backup", `<div class="two2 pt-en"><label>Espelho de ponto do mês<input type="month" id="exp-month" value="${isoDate(new Date()).slice(0, 7)}"></label><button class="btn" id="exp-csv">Baixar CSV</button></div>${listRow("Backup do banco", "Ponto e Planner, em um arquivo SQLite", '<a class="pt-l" href="/api/backup">Baixar</a>')}`)}
       ${isAdmin ? block("Acesso ao app", `<div class="two2 pt-en iv"><label>Convidar uma conta Google<input id="inv-email" type="email" placeholder="nome@gmail.com"></label><button class="btn go" id="inv-add">Convidar</button></div><p class="pt-n">Cada pessoa vê só os próprios registros.</p><div id="user-list">${users.map(userRowHTML).join("") || '<p class="pt-n">Ninguém convidado ainda.</p>'}</div>`) : ""}
-      ${block("Agentes de IA", `<div id="agents"><p class="pt-n">Ligue o Muse ou outro agente à sua conta. Ele só consulta: não cria, não altera e não apaga nada.</p>${agents ? agents.map(agentRowHTML).join("") || '<p class="pt-n">Nenhum agente ligado.</p>' : '<p class="pt-n">Não foi possível carregar os agentes.</p>'}</div><div class="row pt-ac"><span class="grow"></span><button class="btn go" id="agent-add">Ligar um agente</button></div>`)}
+      ${block("Agentes de IA", `<div id="agents"><p class="pt-n">Ligue o Muse ou outro agente à sua conta. Ele consulta e, se você permitir, propõe mudanças. Nunca apaga nada.</p>${agents ? agents.map(agentRowHTML).join("") || '<p class="pt-n">Nenhum agente ligado.</p>' : '<p class="pt-n">Não foi possível carregar os agentes.</p>'}</div><div class="row pt-ac"><span class="grow"></span><button class="btn go" id="agent-add">Ligar um agente</button></div>`)}
       ${block("Widget e atalhos", `<p class="pt-n">Use o <b>API_TOKEN</b> do servidor no cabeçalho <code>Authorization: Bearer …</code> (veja o README).</p>${["POST /api/action/play", "POST /api/action/pause", "POST /api/action/stop?mode=end", "POST /api/action/stop?mode=pause", "GET /api/status"].map((a) => `<code>${a.replace(" ", ` ${origin}`)}</code>`).join("")}`)}
       ${block("Sessão", listRow("Sair deste aparelho", '<span id="me"></span>', '<button class="pt-l" id="logout">Sair</button>') + `<p class="pt-n">Fuso: ${esc(st.timezone)}</p><p class="pt-n" id="app-version">Ponto v${APP_VERSION}</p>`)}
     </section></div>`), "settings", { title: "Ajustes", add: ADD });
@@ -852,9 +929,10 @@ async function renderSettings() {
   };
   $$("[data-hdel]").forEach((b) => b.onclick = async () => { try { await api(`/api/holidays/${b.dataset.hdel}`, { method: "DELETE" }); renderSettings(); } catch (e) { fail(e); } });
   $("#agent-add").onclick = agentSheet;
+  $$("[data-aghist]").forEach((b) => b.onclick = () => historySheet(b.dataset.aghist, b.dataset.name));
   $$("[data-agdel]").forEach((b) => b.onclick = async () => {
     if (b.dataset.armed !== "1") { b.dataset.armed = "1"; b.textContent = "Confirmar"; return; }
-    try { await api(`/api/agents/${b.dataset.agdel}`, { method: "DELETE" }); toast("Agente desligado"); renderSettings(); } catch (e) { fail(e); }
+    try { await api(`/api/agents/${b.dataset.agdel}`, { method: "DELETE" }); toast("Agente desligado"); renderSettings(); loadSug(); } catch (e) { fail(e); }
   });
   $("#exp-csv").onclick = () => { const m = $("#exp-month").value; if (m) location.href = `/api/export/csv?month=${m}`; };
   $("#me").textContent = me.via === "google" ? `Conectado como ${me.email}` : me.via === "pin" ? "Conectado com PIN" : "";
@@ -867,7 +945,7 @@ async function renderSettings() {
     await api("/api/logout", { method: "POST" }).catch(() => {});
     // a cópia offline é da conta que saiu: não pode aparecer para outra conta neste aparelho
     Object.keys(localStorage).filter((k) => k.startsWith("ponto-cache:")).forEach((k) => localStorage.removeItem(k));
-    S.day = null; S.settings = null; S.conflicts = []; S.bank = null;
+    S.day = null; S.settings = null; S.conflicts = []; S.bank = null; S.sug = [];
     renderLogin();
   };
 
@@ -902,6 +980,7 @@ async function route() {
     if (e.status === 0) return renderOfflineFirstRun();
     return fail(e);
   }
+  loadSug();
   if (h.startsWith("/day/")) return renderDay(h.slice(5));
   if (h === "/reports") return renderReports();
   if (h === "/settings") return renderSettings();
@@ -941,5 +1020,8 @@ navigator.serviceWorker?.addEventListener("message", (e) => { if (e.data?.type =
 if (S.authError) history.replaceState(null, "", "/" + location.hash);
 window.addEventListener("hashchange", () => { scrollTo(0, 0); route(); });
 document.addEventListener("visibilitychange", () => { if (!document.hidden && $("#timer")) refreshHome(true); });
+document.addEventListener("visibilitychange", loadSug);
+setInterval(loadSug, 60000);
+document.addEventListener("click", (e) => { if (e.target.closest("#sug")) sugSheet(); });
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
 route();

@@ -32,7 +32,8 @@ Os dois usam o mesmo login, o mesmo banco e o mesmo backup. Cada conta vê só o
 .
 ├── app/
 │   ├── main.py                  # backend do Ponto (API, regras, alertas, CSV, backup)
-│   ├── agents.py                # agentes de IA: chaves por pessoa e consulta em /mcp
+│   ├── agents.py                # agentes de IA: chaves por pessoa e o endereço /mcp
+│   ├── suggestions.py           # sugestões dos agentes, que a pessoa aprova
 │   ├── planner/                 # backend do Planner: tabelas planner_*, rotas em /api/planner
 │   └── static/                  # PWA servido pelo próprio FastAPI
 │       ├── index.html
@@ -66,7 +67,9 @@ time_events    (id, session_id → daily_sessions, event_type start|pause|resume
 sync_conflicts (id, owner, client_id UNIQUE, action, ts, reason, dismissed, created_at)
 settings       (key PRIMARY KEY, value JSON)
 holidays       (id, date UNIQUE, name)
-agent_keys     (id, owner, name, key_hash UNIQUE, planner 0|1, ponto 0|1, created_at, last_used)
+agent_keys     (id, owner, name, key_hash UNIQUE, planner 0|1, ponto 0|1, created_at, last_used, propose 0|1)
+agent_suggestions (id, owner, agent_id, action, target, changes, before, kind, title, rows,
+                status pending|approved|refused|undone, result, created_at, decided_at)
 ```
 
 O Planner usa tabelas próprias, com prefixo `planner_`, no mesmo arquivo; as do Ponto não mudam.
@@ -122,7 +125,8 @@ Autenticação (qualquer uma serve):
 | GET/PUT | `/api/settings` | Metas por dia da semana, almoço, alertas, etiquetas, webhook |
 | GET/POST/DELETE | `/api/holidays` | Feriados |
 | GET/POST/DELETE | `/api/agents` | Agentes de IA da pessoa conectada (só com login no app) |
-| POST | `/mcp` | Consulta para agentes de IA, no Model Context Protocol |
+| GET/POST | `/api/agents/suggestions…` | Sugestões dos agentes: listar, aprovar, recusar e desfazer (só com login no app) |
+| POST | `/mcp` | Consulta e sugestões dos agentes de IA, no Model Context Protocol |
 | GET | `/api/docs` | Swagger |
 
 Modificadores das ações e do status: `?plain=1` devolve só uma linha de texto (bom para toast),
@@ -152,8 +156,15 @@ chave como `Authorization: Bearer orb_…` (ou `X-API-Key`). O servidor precisa 
 | `consultar_planos` (`ano`) | Planner | Planos por categoria, com situação, prazos e subitens |
 | `consultar_ponto_do_dia` (`data`) | Ponto | Marcações, horas, saldo e saída prevista |
 | `consultar_horas` (`inicio`, `fim`) | Ponto | Horas, média e banco de horas; sem argumentos, o mês até hoje |
+| `propor_nova_data`, `propor_mudar_data` | Planner, com permissão de propor | Sugere criar ou mudar uma data |
+| `propor_novo_plano`, `propor_mudar_plano` | idem | Sugere criar ou mudar um plano |
+| `propor_novo_subitem`, `propor_mudar_subitem` | idem | Sugere criar ou mudar um subitem |
+| `consultar_sugestoes` | idem | O que a pessoa decidiu sobre as sugestões deste agente |
 
-O agente só consulta. O que ele consultar é enviado à empresa que o opera.
+Propor é uma permissão à parte, desligada por padrão. **Nada muda no Planner até a pessoa aprovar:** um círculo amarelo no
+topo do app mostra quantas sugestões esperam, e a lista mostra o que muda em cada uma. Se o item mudou depois da
+sugestão, ela não grava por cima. O agente nunca apaga e não altera o Ponto. O que ele consultar é enviado à empresa que o
+opera. Para mudar as permissões de um agente, desligue-o e ligue de novo.
 
 ---
 
@@ -473,8 +484,9 @@ DB_PATH=./data/ponto.db APP_PIN=1234 API_TOKEN=dev uvicorn app.main:app --reload
   de token do Google por TLS.
 - `/api/backup` (banco inteiro, todos os usuários) e `/api/users` (gerenciar convidados) exigem
   `ADMIN_EMAILS` ou o `API_TOKEN` — um convidado comum não tem acesso a nenhum dos dois.
-- As chaves dos agentes de IA abrem só `/mcp`, só para consulta e só os dados de quem as criou, dentro do que a
-  pessoa marcou. O banco guarda apenas o SHA-256 delas. Desligar o agente, ou remover a pessoa, corta o acesso na
+- As chaves dos agentes de IA abrem só `/mcp` e só os dados de quem as criou, dentro do que a
+  pessoa marcou. Elas não alteram nada: no máximo, deixam
+  até 50 sugestões esperando, que só o login da pessoa no app aprova. O banco guarda apenas o SHA-256 delas. Desligar o agente, ou remover a pessoa, corta o acesso na
   hora. Após 20 chaves erradas em 15 min, o endereço recebe `429` para novas chaves erradas.
 - Tokens são comparados em tempo constante. Respostas da API saem com `Cache-Control: no-store`
   e o service worker nunca guarda `/api/*` em cache.

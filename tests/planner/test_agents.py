@@ -38,7 +38,7 @@ def test_key_is_shown_once_and_stored_hashed(main, client):
     made = make(client)
     assert made["key"].startswith("orb_") and len(made["key"]) >= 40
     listed = ok(client.get("/api/agents"))
-    assert listed == [{"id": made["id"], "name": "Muse", "planner": True, "ponto": False, "last_used": None}]
+    assert listed == [{"id": made["id"], "name": "Muse", "planner": True, "ponto": False, "propose": False, "last_used": None}]
     with main.db() as conn:
         assert made["key"] not in str([tuple(r) for r in conn.execute("SELECT * FROM agent_keys")])
 

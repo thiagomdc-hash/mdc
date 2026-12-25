@@ -117,6 +117,9 @@ class Store:
         return {"id": row["id"], "title": row["title"], "note": row["note"], "type_id": row["type_id"],
                 "start": row["start_date"], "end": row["end_date"], "status": row["status"]}
 
+    def event(self, event_id: int) -> dict:
+        return self._event(self._own("planner_events", event_id))
+
     def save_event(self, body: m.EventIn, event_id: Optional[int] = None) -> dict:
         if body.type_id is not None:
             self._own("planner_types", body.type_id)
@@ -167,6 +170,9 @@ class Store:
 
     def item(self, item_id: int) -> dict:
         return self._item(self._own("planner_plan_items", item_id))
+
+    def subitem(self, sub_id: int) -> dict:
+        return self._subitem(self._own("planner_plan_subitems", sub_id))
 
     def _plan(self, row: sqlite3.Row) -> dict:
         rows = self._all("planner_plan_items", "category_id = ?", (row["id"],))
