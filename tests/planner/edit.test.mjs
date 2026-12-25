@@ -30,7 +30,7 @@ test("arrastar nas rodas e na régua abre a data com o período", opts, async ()
   await page.mouse.up(); await page.waitForSelector("dialog[open]");
   assert.deepEqual([await page.inputValue("#fs"), await page.inputValue("#fe")], ["2026-03-10", "2026-03-12"]);
   await page.click("dialog >> text=Cancelar");
-  assert.equal(await page.locator(".v .sb").count(), 0);
+  await page.waitForSelector(".v .sb", { state: "detached" });
   await drag(page, mark(page, "2026-10-28"), mark(page, "2026-11-05"));
   assert.equal(await page.locator(".v .sb").count(), 2);
   assert.deepEqual(await page.locator(".v .cs .mt").allTextContents(), ["9 dias", "9 dias"]);

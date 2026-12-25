@@ -8,19 +8,17 @@ before(async () => { if (!skip) app = await start({ data: example() }); });
 after(async () => { await app?.stop(); await closeBrowser(); });
 const hash = (page) => page.evaluate(() => location.hash || "#/");
 const title = (page) => page.textContent("#yl");
+const titled = (page, text) => page.waitForFunction((t) => document.querySelector("#yl")?.textContent === t, text);
 
 test("cada espaço volta na última tela", opts, async () => {
   const page = await app.open();
-  assert.equal(await title(page), "Hoje");
-  await page.click('#tabs a:text-is("Relatórios")');
-  await page.click('#esp a:text-is("Planner")');
-  await page.waitForSelector(".tw");
-  assert.equal(await title(page), "2026");
-  await page.click('#esp a:text-is("Ponto")');
-  await page.waitForFunction(() => location.hash === "#/reports");
-  assert.equal(await title(page), "Relatórios");
-  await page.goBack(); await page.waitForSelector(".tw");
-  await page.goBack(); await page.waitForFunction(() => location.hash === "#/reports");
+  await titled(page, "Hoje");
+  await page.click('#tabs a:text-is("Relatórios")'); await titled(page, "Relatórios");
+  await page.click('#esp a:text-is("Planner")'); await titled(page, "2026");
+  await page.click('#esp a:text-is("Ponto")'); await titled(page, "Relatórios");
+  assert.equal(await hash(page), "#/reports");
+  await page.goBack(); await titled(page, "2026");
+  await page.goBack(); await titled(page, "Relatórios");
   assert.equal(await page.getAttribute('#esp a:text-is("Ponto")', "aria-current"), "true");
   assert.deepEqual(page.errors, []);
 });
