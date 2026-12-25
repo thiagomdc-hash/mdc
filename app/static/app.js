@@ -44,6 +44,8 @@ const I = {
   star: '<svg viewBox="0 0 24 24" fill="currentColor" width="10" height="10"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z"/></svg>',
 };
 const EV_LABEL = { start: "Início da jornada", pause: "Pausa", resume: "Retorno", stop: "Fim do expediente" };
+const APP_VERSION = "1.3.1";  // igual a APP_VERSION em main.py
+
 const ST_LABEL = { idle: "Não iniciado", working: "Trabalhando", paused: "Em pausa", closed: "Encerrado" };
 
 // ---------------------------------------------------------------- state
@@ -63,16 +65,23 @@ async function api(path, opts = {}) {
   const init = { credentials: "same-origin", headers: {}, ...opts };
   const isGet = !opts.method || opts.method === "GET";
   if (opts.body && typeof opts.body !== "string") { init.body = JSON.stringify(opts.body); init.headers["Content-Type"] = "application/json"; }
+  // Sinal fraco costuma "pendurar" a conexão em vez de falhar: sem limite de tempo o app
+  // ficaria esperando para sempre. Estourado o prazo, vale como sem internet.
+  const cachedCopy = isGet && localStorage.getItem(CACHE_KEY(path));
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), cachedCopy ? 5000 : 12000);
+  init.signal = ctrl.signal;
   let r;
   try {
     r = await fetch(path, init);
   } catch {
+    clearTimeout(timer);
     // sem internet: leituras usam a última cópia guardada; alterações não são possíveis
     setOffline(true);
-    const cached = isGet && localStorage.getItem(CACHE_KEY(path));
-    if (cached) return JSON.parse(cached);
+    if (cachedCopy) return JSON.parse(cachedCopy);
     throw new ApiError(0, isGet ? "Sem conexão e sem dados guardados neste aparelho." : "Sem conexão: essa alteração precisa de internet.");
   }
+  clearTimeout(timer);
   setOffline(false);
   if (r.status === 401 && path !== "/api/login") { renderLogin(); throw new ApiError(401, "Não autenticado"); }
   const data = r.headers.get("content-type")?.includes("json") ? await r.json() : null;
@@ -887,7 +896,14 @@ async function renderSettings() {
 
     <div class="section-head"><span class="section-title">Sessão</span><span class="link">Fuso: ${esc(st.timezone)}</span></div>
     <section class="card group"><div class="field"><div><div class="fl">Sair deste dispositivo</div><div class="hint" id="me"></div></div><button class="btn danger" id="logout">Sair</button></div></section>
+    <footer class="app-version num" id="app-version">Ponto v${APP_VERSION}</footer>
   `, "settings");
+  // versão do servidor: se for diferente, o celular ainda está com a cópia antiga do app
+  fetch("/api/health", { cache: "no-store" }).then((r) => r.json()).then((h) => {
+    const el = $("#app-version"); if (!el || !h.version) return;
+    el.textContent = h.version === APP_VERSION ? `Ponto v${APP_VERSION}` : `App v${APP_VERSION} · servidor v${h.version}`;
+    if (h.version !== APP_VERSION) el.insertAdjacentHTML("beforeend", `<div class="hint">Feche e abra o app para carregar a versão nova.</div>`);
+  }).catch(() => { const el = $("#app-version"); if (el) el.textContent = `Ponto v${APP_VERSION} · offline`; });
 
   const save = async (patch, msg = "Salvo") => {
     if (Object.values(patch).flat().some((v) => typeof v === "number" && Number.isNaN(v))) return toast("Use o formato HH:MM", true);
@@ -953,7 +969,12 @@ async function route() {
   const h = location.hash.replace(/^#/, "") || "/";
   await loadPending();
   try {
+    // com cópia guardada, abre na hora com ela e atualiza em segundo plano
+    const cs = localStorage.getItem(CACHE_KEY("/api/settings"));
+    if (!S.settings && cs) { S.settings = JSON.parse(cs); api("/api/settings").then((v) => (S.settings = v)).catch(() => {}); }
     if (!S.settings) S.settings = await api("/api/settings");
+    const ch = localStorage.getItem(CACHE_KEY("/api/holidays"));
+    if (ch && !S.holidays.length) S.holidays = JSON.parse(ch);
     api("/api/holidays").then((h) => (S.holidays = h)).catch(() => {});
   } catch (e) {
     if (e.status === 0) return renderOfflineFirstRun();
@@ -963,9 +984,17 @@ async function route() {
   if (h === "/reports") return renderReports();
   if (h === "/settings") return renderSettings();
   try {
-    if (S.pending.length) await syncNow();
-    try { await loadToday(); } catch (e) { if (e.status !== 0) throw e; }  // offline sem cópia: dia vazio local
-    renderHome();
+    const cd = localStorage.getItem(CACHE_KEY("/api/status?full=1"));
+    if (cd) {
+      // abre na hora com a última cópia + a fila do aparelho; o servidor atualiza depois
+      if (!S.day) S.day = JSON.parse(cd);
+      renderHome();
+      refreshHome(true);
+    } else {
+      try { await loadToday(); } catch (e) { if (e.status !== 0) throw e; }  // offline sem cópia: dia vazio local
+      renderHome();
+      if (S.pending.length) syncNow();
+    }
     loadConflicts();
     if (S.pendingAction) {
       const a = S.pendingAction; S.pendingAction = null; sessionStorage.removeItem("ponto-action");

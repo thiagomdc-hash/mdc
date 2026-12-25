@@ -92,6 +92,9 @@ TRANSITIONS: dict[str, dict[str, str]] = {
     "paused": {"resume": "working", "stop": "closed"},
     "closed": {"resume": "working"},
 }
+# Versão do app. Ao mudar, atualize também APP_VERSION em static/app.js e o CACHE em static/sw.js.
+APP_VERSION = "1.3.1"
+
 WEEKDAYS_PT = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"]
 
 DEFAULT_SETTINGS: dict[str, Any] = {
@@ -648,10 +651,12 @@ def sync_event(conn: sqlite3.Connection, owner: str, client_id: str, action: str
         validate_sequence(merged)
     except HTTPException:
         return conflict(f"{label}: não se encaixa nas marcações já registradas nesse dia.")
+    # toque enviado na hora = marcação web comum; chegou atrasado = feito sem internet
+    source = "offline" if (now - ts).total_seconds() > 60 else "web"
     conn.execute(
         "INSERT INTO time_events (session_id, event_type, ts, source, note, created_at, client_id)"
-        " VALUES (?, ?, ?, 'offline', ?, ?, ?)",
-        (session["id"], ev_type, fmt_ts(ts), note, fmt_ts(now), client_id),
+        " VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (session["id"], ev_type, fmt_ts(ts), source, note, fmt_ts(now), client_id),
     )
     refresh_status(conn, session["id"])
     return {"client_id": client_id, "status": "applied", "event_type": ev_type, "ts": fmt_ts(ts)}
@@ -951,7 +956,7 @@ async def lifespan(_: FastAPI):
     prune_task.cancel()
 
 
-app = FastAPI(title="Ponto", version="1.0.0", lifespan=lifespan, docs_url="/api/docs", redoc_url=None,
+app = FastAPI(title="Ponto", version=APP_VERSION, lifespan=lifespan, docs_url="/api/docs", redoc_url=None,
               openapi_url="/api/openapi.json")
 
 
@@ -1204,7 +1209,7 @@ def google_callback(request: Request, code: Optional[str] = None, state: Optiona
 
 @app.get("/api/health")
 def health():
-    return {"ok": True, "time": fmt_ts(now_local()), "tz": TZ_NAME}
+    return {"ok": True, "version": APP_VERSION, "time": fmt_ts(now_local()), "tz": TZ_NAME}
 
 
 # ---------------------------------------------------------------------------
@@ -1758,5 +1763,14 @@ def service_worker():
                         headers={"Cache-Control": "no-cache", "Service-Worker-Allowed": "/"})
 
 
+class RevalidatedStatic(StaticFiles):
+    """O navegador guarda os arquivos, mas confere a cada uso se mudaram (304 se iguais)."""
+
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
 if STATIC_DIR.exists():
-    app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="static")
+    app.mount("/", RevalidatedStatic(directory=STATIC_DIR, html=True), name="static")
