@@ -1,4 +1,4 @@
-/* Ponto — PWA (JS vanilla, sem build) */
+/* Orbita — PWA (JS vanilla, sem build) */
 "use strict";
 
 // ---------------------------------------------------------------- helpers
@@ -37,7 +37,7 @@ const I = {
   plus: icon('<path d="M12 6v12M6 12h12"/>'),
 };
 const EV_LABEL = { start: "Início", pause: "Pausa", resume: "Retorno", stop: "Fim" };
-const APP_VERSION = "1.4.7";  // igual a APP_VERSION em main.py
+const APP_VERSION = "1.4.8";  // igual a APP_VERSION em main.py
 
 const ST_LABEL = { idle: "Fora da jornada", working: "Trabalhando", paused: "Em pausa", closed: "Jornada encerrada" };
 
@@ -132,7 +132,7 @@ function shell(content, route, { title = "", line = "", add = "", settings = "#/
   document.documentElement.classList.toggle("ispt", !planner);
   const spaces = Object.keys(SPACES).map((k) => `<a href="${k === space ? current?.[1] || lastScreen(k) : lastScreen(k)}" ${k === space ? 'aria-current="true"' : ""}>${SPACES[k].label}</a>`).join("");
   const link = (t) => `<a href="${t[1]}" ${t[0] === route ? 'aria-current="page"' : ""}>`;
-  if (!planner) document.title = "Ponto";
+  if (!planner) document.title = "Orbita";
   const focused = document.activeElement?.id;
   $("#root").innerHTML = `
     <div class="wrap"><div class="fld">
@@ -187,7 +187,7 @@ function leavePlanner() { plannerTurn++; closePlanner?.(); closePlanner = null; 
 async function renderPlanner(screen) {
   stopTimers();
   const turn = ++plannerTurn;
-  document.title = "Planner";
+  document.title = "Planner · Orbita";
   shell('<div class="be"><p class="mut">Abrindo…</p></div>', screen, {
     add: screen === "planos" ? addButton('data-a="new-plan"', "Categoria") : addButton('data-a="new"', "Data") });
   try {
@@ -225,7 +225,7 @@ const closeSheet = () => $("#modal-root dialog")?.close();
 
 // ---------------------------------------------------------------- login
 const AUTH_ERRORS = {
-  email: "Esta conta Google não tem acesso a este Ponto.",
+  email: "Esta conta Google não tem acesso ao Orbita.",
   denied: "Login com Google cancelado.",
   state: "A sessão de login expirou. Tente de novo.",
   token: "Não foi possível validar o login com o Google.",
@@ -241,7 +241,7 @@ async function renderLogin() {
   $("#root").innerHTML = `
     <div class="login"><div class="box">
       <img class="logo" src="/icons/logo.svg" alt="">
-      <h1>Ponto</h1><p>${sub}</p>
+      <h1>Orbita</h1><p>${sub}</p>
       ${S.authError ? `<p class="err" role="alert">${esc(AUTH_ERRORS[S.authError] || "Falha no login.")}</p>` : ""}
       ${google ? `<a class="btn google" id="google-btn" href="/api/auth/google/login">${GOOGLE_G}<span>Fazer login com o Google</span></a>` : ""}
       ${google && pin ? `<div class="divider"><span>ou</span></div>` : ""}
@@ -501,7 +501,7 @@ function tick() {
     $("#alerts").innerHTML = alerts.map((a) => `<p class="pt-al ${a.ok ? "a-ok" : "a-late"}">${esc(a.m)}</p>`).join("");
     alerts.forEach((a) => notify(a.k, a.m, p));
   }
-  document.title = p.state === "working" ? `${t.slice(0, 5)} · Ponto` : "Ponto";
+  document.title = p.state === "working" ? `${t.slice(0, 5)} · Orbita` : "Orbita";
 }
 
 function notify(kind, msg, p) {
@@ -509,8 +509,8 @@ function notify(kind, msg, p) {
   const id = `${p.work_date}:${kind}:${p.last_event?.ts}`;
   if (sessionStorage.getItem(id)) return;
   sessionStorage.setItem(id, "1");
-  navigator.serviceWorker?.ready.then((reg) => reg.showNotification("Ponto", { body: msg, icon: "/icons/icon-192.png", badge: "/icons/icon-192.png", tag: kind }))
-    .catch(() => new Notification("Ponto", { body: msg }));
+  navigator.serviceWorker?.ready.then((reg) => reg.showNotification("Orbita", { body: msg, icon: "/icons/icon-192.png", badge: "/icons/icon-192.png", tag: kind }))
+    .catch(() => new Notification("Orbita", { body: msg }));
 }
 
 function startTimers() {
@@ -778,9 +778,9 @@ async function renderSettings() {
   // versão do servidor: se for diferente, o celular ainda está com a cópia antiga do app
   fetch("/api/health", { cache: "no-store" }).then((r) => r.json()).then((h) => {
     const el = $("#app-version"); if (!el || !h.version) return;
-    el.textContent = h.version === APP_VERSION ? `Ponto v${APP_VERSION}` : `App v${APP_VERSION} · servidor v${h.version}`;
+    el.textContent = h.version === APP_VERSION ? `Orbita v${APP_VERSION}` : `App v${APP_VERSION} · servidor v${h.version}`;
     if (h.version !== APP_VERSION) el.append(". Feche e abra o app para carregar a versão nova.");
-  }).catch(() => { const el = $("#app-version"); if (el) el.textContent = `Ponto v${APP_VERSION} · offline`; });
+  }).catch(() => { const el = $("#app-version"); if (el) el.textContent = `Orbita v${APP_VERSION} · offline`; });
 
   const save = async (patch, msg = "Salvo") => {
     if (Object.values(patch).flat().some((v) => typeof v === "number" && Number.isNaN(v))) return toast("Use o formato HH:MM", true);
@@ -886,7 +886,7 @@ async function route() {
 
 function renderOfflineFirstRun() {
   $("#root").innerHTML = `<div class="login"><div class="box"><img class="logo" src="/icons/logo.svg" alt="">
-    <h1>Sem conexão</h1><p>Abra o Ponto com internet uma vez neste aparelho. Depois disso ele funciona offline.</p>
+    <h1>Sem conexão</h1><p>Abra o Orbita com internet uma vez neste aparelho. Depois disso ele funciona offline.</p>
     <button class="btn go" onclick="location.reload()">Tentar de novo</button></div></div>`;
 }
 
