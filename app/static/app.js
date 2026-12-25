@@ -100,22 +100,85 @@ function setOffline(v) {
   updateSyncPill();
 }
 
-function toast(msg, err = false) {
+/** Aviso curto; com `undo`, ganha o botão "Desfazer" e fica mais tempo. */
+function toast(msg, err = false, undo = null) {
   const t = $("#toast");
-  t.textContent = msg; t.className = "toast show" + (err ? " err" : "");
-  clearTimeout(toast._t); toast._t = setTimeout(() => (t.className = "toast" + (err ? " err" : "")), 2600);
+  t.textContent = msg; t.className = err ? "err" : ""; t.hidden = false;
+  if (undo) {
+    const b = Object.assign(document.createElement("button"), { type: "button", textContent: "Desfazer" });
+    b.onclick = () => { t.hidden = true; undo(); };
+    t.append(b);
+  }
+  clearTimeout(toast._t); toast._t = setTimeout(() => (t.hidden = true), undo ? 6000 : 2600);
 }
 const fail = (e) => { if (e.status !== 401) toast(e.message || "Algo deu errado", true); };
 
 // ---------------------------------------------------------------- shell
-function shell(content, route, wide = false) {
-  const tab = (href, icon, label, key) => `<a href="${href}" class="${route === key ? "on" : ""}">${icon}<span>${label}</span></a>`;
+/* Dois espaços: Ponto e Planner. Cada um volta na última tela em que estava. */
+const SPACES = {
+  ponto: { label: "Ponto", home: "#/", tabs: [["home", "#/", "Hoje", "Ponto"], ["reports", "#/reports", "Relatórios", "Relatórios"]] },
+  planner: { label: "Planner", home: "#/ano", tabs: [["ano", "#/ano", "Ano", "Ano"], ["planos", "#/planos", "Planos", "Planos"]] },
+};
+const spaceOf = (route) => (route === "ano" || route === "planos" ? "planner" : "ponto");
+const lastScreen = (space) => {
+  const saved = localStorage.getItem(`space:${space}`);
+  return SPACES[space].tabs.some((t) => t[1] === saved) ? saved : SPACES[space].home;
+};
+const MENU_ICONS = {
+  home: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.2 2"/>',
+  reports: '<path d="M5.5 19v-7M12 19V5M18.5 19V9.5"/>',
+  ano: '<circle cx="12" cy="12" r="4.5"/><path d="M12 2.5V5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3 7 7M17 17l1.7 1.7M18.7 5.3 17 7M7 17l-1.7 1.7"/>',
+  planos: '<path d="M4 6h9M4 12h16M4 18h6"/>',
+};
+
+/** Moldura das telas. `route` é a aba acesa; `line`, a linha do dia; `add`, o botão da direita. */
+function shell(content, route, { title = "", line = "", add = "", settings = "#/settings" } = {}) {
+  const space = spaceOf(route), { tabs } = SPACES[space], planner = space === "planner";
+  const current = tabs.find((t) => t[0] === route);
+  if (current) localStorage.setItem(`space:${space}`, current[1]);
+  document.documentElement.classList.toggle("ispt", !planner);
+  const spaces = Object.keys(SPACES).map((k) => `<a href="${k === space ? current?.[1] || lastScreen(k) : lastScreen(k)}" ${k === space ? 'aria-current="true"' : ""}>${SPACES[k].label}</a>`).join("");
+  const link = (t) => `<a href="${t[1]}" ${t[0] === route ? 'aria-current="page"' : ""}>`;
   $("#root").innerHTML = `
-    <main class="app${wide ? " wide" : ""}"><div class="view">${content}</div></main>
-    <nav class="tabbar" aria-label="Navegação">
-      ${tab("#/", I.home, "Hoje", "home")}${tab("#/reports", I.chart, "Relatórios", "reports")}${tab("#/settings", I.gear, "Ajustes", "settings")}
-    </nav>`;
+    <div class="wrap"><div class="fld">
+      <nav id="esp" aria-label="Espaço">${spaces}</nav>
+      <header class="row">${planner ? '<button class="btn sq" data-a="year" data-v="-1" aria-label="Ano anterior">‹</button>' : ""}<h1 id="yl">${title}</h1>${planner ? '<button class="btn sq" data-a="year" data-v="1" aria-label="Próximo ano">›</button>' : ""}<span class="grow"></span>
+        <nav class="tabs" id="tabs" aria-label="Telas">${tabs.map((t) => `${link(t)}${t[2]}</a>`).join("")}</nav><span class="grow"></span>
+        ${planner ? '<button class="lk" data-a="settings" style="padding:0 10px">Ajustes</button>' : `<a class="lk" href="${settings}" ${route === "settings" ? 'aria-current="page"' : ""} style="padding:0 10px">Ajustes</a>`}${add}</header>
+      <div id="hd">${line}</div>
+    </div><main id="v">${content}</main></div>
+    <nav id="pb" aria-label="Menu"><div>${Object.values(SPACES).flatMap((s) => s.tabs).map((t) => `${link(t)}<svg viewBox="0 0 24 24" aria-hidden="true">${MENU_ICONS[t[0]]}</svg><span>${t[3]}</span></a>`).join("")}</div></nav>`;
 }
+
+// ---------------------------------------------------------------- planner (carregado só quando aberto)
+let closePlanner = null, plannerTurn = 0;
+function leavePlanner() { plannerTurn++; closePlanner?.(); closePlanner = null; }
+
+async function renderPlanner(screen) {
+  stopTimers();
+  const turn = ++plannerTurn;
+  document.title = "Planner";
+  shell('<div class="be"><p class="mut">Abrindo…</p></div>', screen, {
+    add: `<button class="btn go" data-a="${screen === "planos" ? "new-plan" : "new"}">${screen === "planos" ? "+ Categoria" : "+ Data"}</button>` });
+  try {
+    if (!$("#planner-css")) await new Promise((ok, no) => {
+      const css = Object.assign(document.createElement("link"), { id: "planner-css", rel: "stylesheet", href: "/planner/planner.css", onload: ok });
+      css.onerror = () => { css.remove(); no(new Error("estilo do Planner")); };
+      document.head.append(css);
+    });
+    const [{ mount }, me] = await Promise.all([import("/planner/planner.js"), api("/api/me")]);
+    if (turn !== plannerTurn) return;
+    const close = await mount($("#v"), { screen, me, app: { toast: plannerToast, expired: renderLogin } });
+    if (turn === plannerTurn) closePlanner = close; else close();
+  } catch (e) {
+    if (turn !== plannerTurn || e.status === 401) return;
+    console.error(e);
+    $("#v").innerHTML = `<div class="be" role="alert"><p>Não foi possível abrir o Planner.</p><p class="mut">O Ponto continua funcionando. ${S.offline ? "Verifique a internet e tente de novo." : ""}</p><button class="btn go" id="planner-retry" style="margin-top:12px">Tentar de novo</button></div>`;
+    // o navegador guarda a falha do import(): só uma página nova tenta de verdade
+    $("#planner-retry").onclick = () => location.reload();
+  }
+}
+const plannerToast = (msg, { error = false, undo } = {}) => toast(msg, error, undo);
 
 function sheet(html, onMount) {
   const root = $("#modal-root");
@@ -142,7 +205,7 @@ const AUTH_ERRORS = {
 const GOOGLE_G = '<svg viewBox="0 0 48 48" width="18" height="18" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>';
 
 async function renderLogin() {
-  stopTimers();
+  stopTimers(); leavePlanner();
   if (!S.authCfg) S.authCfg = await fetch("/api/auth/config").then((r) => r.json()).catch(() => ({ pin: true, google: false }));
   const { pin, google } = S.authCfg;
   const sub = google && pin ? "Entre com sua conta Google ou com o PIN" : google ? "Entre com sua conta Google" : pin ? "Digite seu PIN para continuar" : "Nenhum método de login configurado no servidor.";
@@ -367,7 +430,7 @@ function renderHome() {
     <section class="card">${timelineHTML(p)}
       <div class="add-row"><button class="chip ghost" id="add-ev">${I.plus} Marcação manual</button></div>
     </section>
-  `, "home");
+  `, "home", { title: "Hoje" });
 
   $("#b-play").onclick = (e) => doAction("play", e.currentTarget);
   $("#b-pause").onclick = (e) => doAction("pause", e.currentTarget);
@@ -606,7 +669,7 @@ async function renderDay(dateStr) {
       </section>
       <div class="section-head"><span class="section-title">Observação do dia</span></div>
       <section class="card" style="padding:12px"><textarea class="input wide" id="day-note" placeholder="Ex.: reunião externa, compensação de horas…">${esc(p.note || "")}</textarea></section>
-    `, "reports");
+    `, "day", { title: "Dia" });
     const again = () => renderDay(dateStr);
     $("#tag-btn").onclick = () => tagSheet(dateStr, p.tag, again);
     $("#add-ev").onclick = () => eventSheet(p, null, again);
@@ -662,7 +725,7 @@ async function renderReports() {
       </div>
     </div>
     <div id="rep-body"><div class="skeleton" style="height:420px;margin-top:16px"></div></div>
-  `, "reports", true);
+  `, "reports", { title: "Relatórios" });
   $$("[data-mode]").forEach((b) => b.onclick = () => { S.rep.mode = b.dataset.mode; renderReports(); });
   const shift = (n) => {
     const a = S.rep.anchor;
@@ -897,7 +960,7 @@ async function renderSettings() {
     <div class="section-head"><span class="section-title">Sessão</span><span class="link">Fuso: ${esc(st.timezone)}</span></div>
     <section class="card group"><div class="field"><div><div class="fl">Sair deste dispositivo</div><div class="hint" id="me"></div></div><button class="btn danger" id="logout">Sair</button></div></section>
     <footer class="app-version num" id="app-version">Ponto v${APP_VERSION}</footer>
-  `, "settings");
+  `, "settings", { title: "Ajustes" });
   // versão do servidor: se for diferente, o celular ainda está com a cópia antiga do app
   fetch("/api/health", { cache: "no-store" }).then((r) => r.json()).then((h) => {
     const el = $("#app-version"); if (!el || !h.version) return;
@@ -965,6 +1028,7 @@ async function renderSettings() {
 
 // ---------------------------------------------------------------- router
 async function route() {
+  leavePlanner();
   $("#modal-root").innerHTML = "";
   const h = location.hash.replace(/^#/, "") || "/";
   await loadPending();
@@ -983,6 +1047,7 @@ async function route() {
   if (h.startsWith("/day/")) return renderDay(h.slice(5));
   if (h === "/reports") return renderReports();
   if (h === "/settings") return renderSettings();
+  if (h === "/ano" || h === "/planos") return renderPlanner(h.slice(1));
   try {
     const cd = localStorage.getItem(CACHE_KEY("/api/status?full=1"));
     if (cd) {

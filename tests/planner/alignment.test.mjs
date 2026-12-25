@@ -1,0 +1,29 @@
+/* Alinhamentos da especificação, com tolerância de 1 px. */
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import { closeBrowser, example, skip, start } from "./browser.mjs";
+
+const opts = { skip, timeout: 60000 };
+let app;
+before(async () => { if (!skip) app = await start({ data: example() }); });
+after(async () => { await app?.stop(); await closeBrowser(); });
+
+for (const width of [1280, 1024, 390]) test(`régua, linhas e rodas em ${width} px`, opts, async () => {
+  const page = await app.open("#/ano", { width });
+  await page.evaluate(() => document.fonts.ready);
+  const bad = await page.evaluate(() => {
+    const out = [], c = (e) => { const r = e.getBoundingClientRect(); return r.left + r.width / 2; }, near = (a, b, what) => Math.abs(a - b) > 1 && out.push(`${what}: ${a.toFixed(1)} e ${b.toFixed(1)}`);
+    const days = [...document.querySelectorAll(".st0 .d")], now = document.querySelector(".st0 .now");
+    days.forEach((d) => [...d.children].forEach((x) => near(c(x), c(d), `dia ${d.dataset.d}`)));
+    near(c(document.querySelector(".pms > s")), c(now), "fio de hoje");
+    document.querySelectorAll(".pms .fi var").forEach((v) => near(c(v), c(days[+v.textContent - 1]), `fim no dia ${v.textContent}`));
+    const bar = document.querySelector(".ln2 .lb:not(.ou)").getBoundingClientRect();
+    near(bar.right, days.at(-1).querySelector(".mk").getBoundingClientRect().right, "fim da barra");
+    // o pino e o número de hoje têm o mesmo centro, e a marca de cada dia aponta para o seu número
+    const pin = document.querySelector(".v .hc"), label = document.querySelector(".v .dd.hj");
+    near(+pin.getAttribute("cx"), +label.getAttribute("x"), "pino");
+    document.querySelectorAll(".bh").forEach((h) => { const r = h.getBoundingClientRect(), t = h.firstElementChild.getBoundingClientRect(); if (innerWidth > 640) near(t.top + t.height / 2, r.top + r.height / 2, `título ${h.textContent.slice(0, 12)}`); });
+    return out;
+  });
+  assert.deepEqual(bad, []);
+});

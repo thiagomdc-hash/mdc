@@ -171,6 +171,16 @@ class Store:
     def plans(self, year: int) -> list[dict]:
         return [self._plan(r) for r in self._all("planner_plan_categories", "year = ?", (year,))]
 
+    def plans_crossing(self, year: int, low: str, high: str) -> list[dict]:
+        """Planos de outros anos, só com os itens cujo prazo cai entre `low` e `high`."""
+        found = []
+        for row in self._all("planner_plan_categories", "year <> ?", (year,), "year, position, id"):
+            plan = self._plan(row)
+            plan["items"] = [i for i in plan["items"] if i["start"] and i["start"] <= high and i["end"] >= low]
+            if plan["items"]:
+                found.append({**plan, "year": row["year"]})
+        return found
+
     def _free_color(self, year: int) -> str:
         used = [r["color"] for r in self._all("planner_plan_categories", "year = ?", (year,))]
         return min(m.PLAN_COLORS, key=used.count)
@@ -271,5 +281,5 @@ class Store:
             "types": self.types(), "holidays": self.holidays(year),
             "events": [self._event(r) for r in self._all("planner_events", *crosses)],
             "work_periods": [self._period(r) for r in self._all("planner_work_periods", *crosses)],
-            "plans": self.plans(year), "can_carry": self.can_carry(year),
+            "plans": self.plans(year), "other_plans": self.plans_crossing(year, start.isoformat(), end.isoformat()), "can_carry": self.can_carry(year),
         }

@@ -1,12 +1,18 @@
 /* Ponto — service worker: app shell offline, API sempre pela rede,
    e envio em segundo plano das marcações feitas sem internet. */
 importScripts("/outbox.js");
-const CACHE = "ponto-1.3.1";  // acompanha APP_VERSION
+const CACHE = "ponto-1.4.0-a";  // acompanha APP_VERSION; muda a cada troca de arquivo estático
 const SHELL = ["/", "/index.html", "/styles.css", "/app.js", "/outbox.js", "/manifest.webmanifest",
   "/icons/icon.svg", "/icons/icon-192.png", "/icons/icon-512.png"];
+// Guardados um a um: se algum faltar, o Ponto instala e funciona do mesmo jeito.
+const EXTRA = ["/fonts/hanken-grotesk-latin.woff2", "/fonts/hanken-grotesk-latin-ext.woff2",
+  ...["planner.css", "planner.js", "api.js", "calendar.js", "dom.js", "ruler.js", "timeline.js", "weeks.js", "wheel.js", "year.js"].map((f) => `/planner/${f}`)];
 
 self.addEventListener("install", (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: "reload" })))).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then((c) => Promise.all([
+    c.addAll(SHELL.map((u) => new Request(u, { cache: "reload" }))),
+    ...EXTRA.map((u) => c.add(new Request(u, { cache: "reload" })).catch(() => {})),
+  ])).then(() => self.skipWaiting()));
 });
 
 self.addEventListener("activate", (e) => {

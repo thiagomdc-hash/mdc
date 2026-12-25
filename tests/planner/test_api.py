@@ -332,3 +332,14 @@ def test_offline_punches_unaffected(client):
     """As rotas do Ponto com nomes parecidos seguem sendo as do Ponto."""
     assert "weekday_targets" in client.get("/api/settings").json()
     assert client.get("/api/holidays").json() == []
+
+
+def test_deadline_in_next_year(client):
+    p = plan(client, name="Curso")
+    item(client, p, title="Vira o ano", start="2026-12-01", end="2027-03-31")
+    item(client, p, title="Só 2026", start="2026-02-01", end="2026-02-10")
+    assert year(client)["other_plans"] == []
+    y = year(client, 2027)
+    assert y["plans"] == [] and y["can_carry"]
+    assert [(o["name"], o["year"], [i["title"] for i in o["items"]]) for o in y["other_plans"]] == [("Curso", 2026, ["Vira o ano"])]
+    assert year(client, 2028)["other_plans"] == []
