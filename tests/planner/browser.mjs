@@ -36,13 +36,14 @@ export async function start({ now = "2026-12-24T12:00:00", data } = {}) {
     return r.headers.get("content-type").includes("json") ? r.json() : r.text();
   };
   if (data) await call("POST", "/api/planner/import", data);
-  browser ??= await playwright.chromium.launch();
+  browser ??= playwright.chromium.launch(); // a promessa: dois servidores ao mesmo tempo dividem um navegador
+  await browser;
   const contexts = [];
   return {
     base, call, admin,
     /** Abre uma página já com login. `width` até 640 vira celular. */
     async open(hash = "", { width = 1280, height = 900, cookie = pin, workers = "block", ...options } = {}) {
-      const context = await browser.newContext({ viewport: { width, height }, timezoneId: "America/Sao_Paulo", locale: "pt-BR", serviceWorkers: workers, hasTouch: width <= 640, isMobile: width <= 640, acceptDownloads: true, ...options });
+      const context = await (await browser).newContext({ viewport: { width, height }, timezoneId: "America/Sao_Paulo", locale: "pt-BR", serviceWorkers: workers, hasTouch: width <= 640, isMobile: width <= 640, acceptDownloads: true, ...options });
       contexts.push(context);
       if (cookie) await context.addCookies([{ name: "ponto_session", value: cookie, url: base }]);
       const page = await context.newPage();
@@ -62,4 +63,10 @@ export async function start({ now = "2026-12-24T12:00:00", data } = {}) {
     },
   };
 }
-export const closeBrowser = async () => { await browser?.close(); browser = null; };
+export const closeBrowser = async () => { await (await browser)?.close(); browser = null; };
+
+/** Registra um dia do Ponto. `marks` = "start 08:04, pause 12:02, resume 13:01". */
+export async function workday(app, date, marks, tag) {
+  for (const mark of marks.split(", ")) { const [event_type, time] = mark.split(" "); await app.call("POST", `/api/day/${date}/events`, { event_type, time: `${time}:00`, note: null }); }
+  if (tag) await app.call("PATCH", `/api/day/${date}`, { tag });
+}

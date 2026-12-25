@@ -1,8 +1,8 @@
 /* Ponto — service worker: app shell offline, API sempre pela rede,
    e envio em segundo plano das marcações feitas sem internet. */
 importScripts("/outbox.js");
-const CACHE = "ponto-1.4.0-a";  // acompanha APP_VERSION; muda a cada troca de arquivo estático
-const SHELL = ["/", "/index.html", "/styles.css", "/app.js", "/outbox.js", "/manifest.webmanifest",
+const CACHE = "ponto-1.4.0-b";  // acompanha APP_VERSION; muda a cada troca de arquivo estático
+const SHELL = ["/", "/index.html", "/styles.css", "/app.js", "/dayline.js", "/outbox.js", "/manifest.webmanifest",
   "/icons/icon.svg", "/icons/icon-192.png", "/icons/icon-512.png"];
 // Guardados um a um: se algum faltar, o Ponto instala e funciona do mesmo jeito.
 const EXTRA = ["/fonts/hanken-grotesk-latin.woff2", "/fonts/hanken-grotesk-latin-ext.woff2",

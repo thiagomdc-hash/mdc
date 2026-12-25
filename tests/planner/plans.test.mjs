@@ -8,7 +8,11 @@ before(async () => { if (!skip) app = await start({ data: example() }); });
 after(async () => { await app?.stop(); await closeBrowser(); });
 const year = (y = 2026) => app.call("GET", `/api/planner/year/${y}`);
 const item = async (title) => (await year()).plans.flatMap((p) => p.items).find((i) => i.title === title);
-const undo = async (page) => { await page.click("#toast button"); await page.waitForSelector("#toast", { state: "hidden" }); };
+// a tela se redesenha quando o ano recarrega: arrastar antes disso pegaria um elemento que já saiu
+const undo = async (page) => {
+  await Promise.all([page.waitForResponse((r) => /\/year\//.test(r.url())), page.click("#toast button")]);
+  await page.waitForSelector("#toast", { state: "hidden" }); await page.waitForTimeout(100);
+};
 const view = (page, name) => page.click(`.kt >> text=${name}`);
 const until = async (check, what) => { for (let i = 0; i < 60; i++) { if (await check()) return; await new Promise((r) => setTimeout(r, 50)); } assert.fail(what); };
 const row = (page, title) => page.locator(`.w-r:has(.w-n b:text-is("${title}"))`);

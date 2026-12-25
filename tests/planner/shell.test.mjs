@@ -14,12 +14,12 @@ test("cada espaço volta na última tela", opts, async () => {
   assert.equal(await title(page), "Hoje");
   await page.click('#tabs a:text-is("Relatórios")');
   await page.click('#esp a:text-is("Planner")');
-  await page.waitForSelector(".bx");
+  await page.waitForSelector(".tw");
   assert.equal(await title(page), "2026");
   await page.click('#esp a:text-is("Ponto")');
   await page.waitForFunction(() => location.hash === "#/reports");
   assert.equal(await title(page), "Relatórios");
-  await page.goBack(); await page.waitForSelector(".bx");
+  await page.goBack(); await page.waitForSelector(".tw");
   await page.goBack(); await page.waitForFunction(() => location.hash === "#/reports");
   assert.equal(await page.getAttribute('#esp a:text-is("Ponto")', "aria-current"), "true");
   assert.deepEqual(page.errors, []);
@@ -30,7 +30,7 @@ test("no celular, a barra de baixo leva às quatro telas", opts, async () => {
   const boxes = await page.$$eval("#pb a", (a) => a.map((x) => [x.textContent.trim(), x.getBoundingClientRect().height, x.getBoundingClientRect().width]));
   assert.deepEqual(boxes.map((b) => b[0]), ["Ponto", "Relatórios", "Ano", "Planos"]);
   assert.ok(boxes.every((b) => b[1] >= 44 && b[2] >= 44), JSON.stringify(boxes));
-  await page.click('#pb a:has-text("Ano")'); await page.waitForSelector(".bx");
+  await page.click('#pb a:has-text("Ano")'); await page.waitForSelector(".tw");
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
 });
 
@@ -52,7 +52,7 @@ test("trocar de ano e filtrar pela legenda", opts, async () => {
   assert.match(await page.textContent("#hd"), /358 dias passaram.*Faltam 7 dias.*4 úteis/s);
   await page.click('.key button:has-text("Visita")');
   assert.equal(await page.textContent(".sg.on .n0").catch(() => ""), "");
-  await page.reload(); await page.waitForSelector(".bx");
+  await page.reload(); await page.waitForSelector(".tw");
   assert.equal(await page.getAttribute('.key button:has-text("Visita")', "aria-pressed"), "false");
   await page.click('.key button:has-text("Visita")');
   await page.click('[aria-label="Próximo ano"]');
