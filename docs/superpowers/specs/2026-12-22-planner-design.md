@@ -4,6 +4,12 @@
 `docs/superpowers/specs/2026-12-24-planner-visual.html`. Medidas, cores e proporções saem dela;
 em conflito com o texto, este documento vence.
 
+> **Decisão mais recente do dono, que vence o que estiver em contrário abaixo e no plano:** o Planner entra
+> **no app do Ponto** (um endereço, um login, um container, um backup), e não mais como app separado; e o Ponto
+> passa a usar o visual do Planner, sem mudar regras nem funções de marcação. O código do Planner fica em
+> módulo próprio, com tabelas próprias no mesmo banco. O menu ainda está em escolha. Este documento e o plano
+> precisam ser revistos por inteiro depois dela, **antes de construir**.
+
 ## Intenção
 App pessoal de planejamento, separado do Ponto, em Docker na mesma VPS Oracle. O produto final
 cobre tarefas e finanças; será feito por etapas. Esta etapa substitui a planilha anual do dono:
