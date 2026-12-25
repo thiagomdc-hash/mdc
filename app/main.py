@@ -36,6 +36,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 from starlette.background import BackgroundTask
 
+from app import planner
+
 # ---------------------------------------------------------------------------
 # Configuração
 # ---------------------------------------------------------------------------
@@ -325,6 +327,7 @@ def init_db() -> None:
             conn.execute("ALTER TABLE time_events ADD COLUMN client_id TEXT")
         conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_events_client ON time_events(client_id)")
         _seed_invited_emails(conn)
+        planner.init(conn)
 
 
 @contextmanager
@@ -1752,6 +1755,12 @@ def delete_holiday(holiday_id: int, _: str = Depends(require_auth)):
     with db() as conn:
         conn.execute("DELETE FROM holidays WHERE id = ?", (holiday_id,))
     return {"ok": True}
+
+
+# ---------------------------------------------------------------------------
+# Planner (app/planner): mesmas contas, mesmo banco, tabelas próprias
+# ---------------------------------------------------------------------------
+app.include_router(planner.create_router(db, identity, lambda: now_local()), prefix="/api/planner")
 
 
 # ---------------------------------------------------------------------------

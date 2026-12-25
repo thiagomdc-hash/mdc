@@ -1,0 +1,86 @@
+"""Tabelas do Planner. Ficam no mesmo banco do Ponto, sempre com o prefixo `planner_`."""
+from __future__ import annotations
+
+import sqlite3
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS planner_settings (
+    owner        TEXT PRIMARY KEY,                    -- mesmo dono usado no Ponto: 'pin' ou 'google:email'
+    first_month  INTEGER NOT NULL DEFAULT 1 CHECK (first_month BETWEEN 1 AND 12),
+    week_start   INTEGER NOT NULL DEFAULT 0 CHECK (week_start IN (0, 1))   -- 0 = domingo
+);
+
+CREATE TABLE IF NOT EXISTS planner_types (
+    id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    owner     TEXT NOT NULL,
+    name      TEXT NOT NULL,
+    color     TEXT NOT NULL,
+    kind      TEXT CHECK (kind IN ('holiday', 'optional')),                -- controla os feriados automáticos
+    position  INTEGER NOT NULL DEFAULT 0,
+    UNIQUE (owner, name)
+);
+
+CREATE TABLE IF NOT EXISTS planner_events (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    owner       TEXT NOT NULL,
+    type_id     INTEGER REFERENCES planner_types(id) ON DELETE SET NULL,
+    title       TEXT NOT NULL,
+    note        TEXT NOT NULL DEFAULT '',
+    start_date  TEXT NOT NULL,                        -- YYYY-MM-DD
+    end_date    TEXT NOT NULL,
+    status      TEXT NOT NULL DEFAULT 'tbd' CHECK (status IN ('tbd', 'ok', 'cancelled', 'unsure')),
+    CHECK (end_date >= start_date)
+);
+CREATE INDEX IF NOT EXISTS planner_idx_events ON planner_events(owner, start_date, end_date);
+
+CREATE TABLE IF NOT EXISTS planner_work_periods (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    owner       TEXT NOT NULL,
+    name        TEXT NOT NULL,
+    start_date  TEXT NOT NULL,
+    end_date    TEXT NOT NULL,
+    CHECK (end_date >= start_date)
+);
+
+CREATE TABLE IF NOT EXISTS planner_plan_categories (
+    id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    owner     TEXT NOT NULL,
+    year      INTEGER NOT NULL,
+    name      TEXT NOT NULL,
+    color     TEXT NOT NULL,
+    position  INTEGER NOT NULL DEFAULT 0,
+    UNIQUE (owner, year, name)
+);
+
+CREATE TABLE IF NOT EXISTS planner_plan_items (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    owner        TEXT NOT NULL,
+    category_id  INTEGER NOT NULL REFERENCES planner_plan_categories(id) ON DELETE CASCADE,
+    title        TEXT NOT NULL,
+    note         TEXT NOT NULL DEFAULT '',
+    status       TEXT NOT NULL DEFAULT 'todo' CHECK (status IN ('todo', 'doing', 'partial', 'stopped', 'done')),
+    start_date   TEXT,
+    end_date     TEXT,
+    position     INTEGER NOT NULL DEFAULT 0,
+    CHECK ((start_date IS NULL) = (end_date IS NULL) AND (end_date IS NULL OR end_date >= start_date))
+);
+CREATE INDEX IF NOT EXISTS planner_idx_items ON planner_plan_items(category_id, position);
+
+CREATE TABLE IF NOT EXISTS planner_plan_subitems (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    owner       TEXT NOT NULL,
+    item_id     INTEGER NOT NULL REFERENCES planner_plan_items(id) ON DELETE CASCADE,
+    title       TEXT NOT NULL,
+    start_date  TEXT,
+    end_date    TEXT,
+    done        INTEGER NOT NULL DEFAULT 0 CHECK (done IN (0, 1)),
+    position    INTEGER NOT NULL DEFAULT 0,
+    CHECK ((start_date IS NULL) = (end_date IS NULL) AND (end_date IS NULL OR end_date >= start_date))
+);
+CREATE INDEX IF NOT EXISTS planner_idx_subitems ON planner_plan_subitems(item_id, position);
+"""
+
+
+def init(conn: sqlite3.Connection) -> None:
+    """Cria o que falta. Só acrescenta tabelas: nunca toca nas do Ponto."""
+    conn.executescript(SCHEMA)
