@@ -65,6 +65,9 @@ export async function start({ now = "2026-12-24T12:00:00", data } = {}) {
 }
 export const closeBrowser = async () => { await (await browser)?.close(); browser = null; };
 
+/** Mostra as doze rodas: no celular, Ano abre no mês de hoje. */
+export const twelve = async (page) => { if (await page.locator(".bk0").count()) await page.click(".bk0"); await page.waitForSelector(".tw:not(.bw)"); };
+
 /** Registra um dia do Ponto. `marks` = "start 08:04, pause 12:02, resume 13:01". */
 export async function workday(app, date, marks, tag) {
   for (const mark of marks.split(", ")) { const [event_type, time] = mark.split(" "); await app.call("POST", `/api/day/${date}/events`, { event_type, time: `${time}:00`, note: null }); }

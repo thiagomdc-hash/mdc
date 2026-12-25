@@ -3,7 +3,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
-import { EXAMPLE, closeBrowser, example, skip, start } from "./browser.mjs";
+import { EXAMPLE, closeBrowser, example, skip, start, twelve } from "./browser.mjs";
 
 const opts = { skip, timeout: 60000 };
 let app;
@@ -47,7 +47,7 @@ test("arrastar nas rodas e na régua abre a data com o período", opts, async ()
 
 test("clicar numa roda mostra o mês e, num dia, o que há nele", opts, async () => {
   for (const width of [1280, 390]) {
-    const page = await app.open("#/ano", { width });
+    const page = await app.open("#/ano", { width }); await twelve(page);
     await page.locator('.sg[data-v="2026-10"]').click(); await page.clock.runFor(400);
     await page.waitForFunction(() => { const r = document.querySelector(".mt0 h2").getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; });
     assert.equal(await page.textContent(".mt0 h2"), "Outubro");
