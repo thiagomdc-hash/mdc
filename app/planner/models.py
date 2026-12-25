@@ -1,0 +1,161 @@
+"""Formatos de entrada do Planner."""
+from __future__ import annotations
+
+import re
+from datetime import date
+from typing import Annotated, Literal, Optional
+
+from pydantic import AfterValidator, BaseModel, Field, StringConstraints, model_validator
+
+PLAN_COLORS = ("#7a5577", "#2f7480", "#73753a", "#a3557a", "#6a63a0", "#7d5f48", "#4a4a46")
+MIN_YEAR, MAX_YEAR = 1970, 2100
+
+
+def _iso(value: str) -> str:
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+        raise ValueError("Use uma data no formato AAAA-MM-DD.")
+    try:
+        year = date.fromisoformat(value).year
+    except ValueError:
+        raise ValueError("Essa data não existe.") from None
+    if not MIN_YEAR <= year <= MAX_YEAR:
+        raise ValueError(f"Use uma data entre {MIN_YEAR} e {MAX_YEAR}.")
+    return value
+
+
+def _plan_color(value: str) -> str:
+    if value not in PLAN_COLORS:
+        raise ValueError("Escolha uma das cores da lista.")
+    return value
+
+
+IsoDate = Annotated[str, AfterValidator(_iso)]
+Year = Annotated[int, Field(ge=MIN_YEAR, le=MAX_YEAR)]
+Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
+Note = Annotated[str, StringConstraints(strip_whitespace=True, max_length=300)]
+Color = Annotated[str, StringConstraints(pattern=r"^#[0-9a-f]{6}$", to_lower=True)]
+PlanColor = Annotated[str, AfterValidator(_plan_color)]
+EventStatus = Literal["tbd", "ok", "cancelled", "unsure"]
+PlanStatus = Literal["todo", "doing", "partial", "stopped", "done"]
+Position = Annotated[int, Field(ge=0, le=10_000)]
+
+
+class Period(BaseModel):
+    start: IsoDate
+    end: IsoDate
+
+    @model_validator(mode="after")
+    def _order(self):
+        if self.end < self.start:
+            raise ValueError("A data final não pode ser antes da inicial.")
+        return self
+
+
+class Deadline(BaseModel):
+    """Prazo opcional: as duas datas ou nenhuma; só uma preenchida vale para as duas."""
+    start: Optional[IsoDate] = None
+    end: Optional[IsoDate] = None
+
+    @model_validator(mode="after")
+    def _both(self):
+        self.start, self.end = self.start or self.end, self.end or self.start
+        if self.start and self.end < self.start:
+            raise ValueError("A data final não pode ser antes da inicial.")
+        return self
+
+
+class SettingsIn(BaseModel):
+    first_month: int = Field(1, ge=1, le=12)
+    week_start: Literal[0, 1] = 0
+
+
+class TypeIn(BaseModel):
+    name: Name
+    color: Color
+    event_ids: list[int] = Field(default_factory=list, max_length=5000)  # datas que voltam a usar o tipo ao desfazer
+
+
+class EventIn(Period):
+    title: Title
+    note: Note = ""
+    type_id: Optional[int] = None
+    status: EventStatus = "tbd"
+
+
+class WorkPeriodIn(Period):
+    name: Name
+
+
+class SubitemIn(Deadline):
+    title: Title
+    done: bool = False
+    position: Optional[Position] = None
+
+
+class ItemIn(Deadline):
+    title: Title
+    note: Note = ""
+    status: PlanStatus = "todo"
+    position: Optional[Position] = None
+    subitems: list[SubitemIn] = Field(default_factory=list, max_length=200)
+
+    @model_validator(mode="after")
+    def _subitems_inside(self):
+        for s in self.subitems:
+            check_inside(s.title, s.start, s.end, self.start, self.end)
+        return self
+
+
+class ItemPatch(Deadline):
+    title: Title
+    note: Note = ""
+    status: PlanStatus = "todo"
+    plan_id: Optional[int] = None
+    position: Optional[Position] = None
+    shift_subitems: bool = False
+
+
+class PlanIn(BaseModel):
+    year: Year
+    name: Name
+    color: Optional[PlanColor] = None
+    position: Optional[Position] = None
+    items: list[ItemIn] = Field(default_factory=list, max_length=500)
+
+
+class PlanPatch(BaseModel):
+    name: Name
+    color: Optional[PlanColor] = None
+
+
+class CarryIn(BaseModel):
+    year: Year
+
+
+class TransferType(BaseModel):
+    name: Name
+    color: Color
+
+
+class TransferEvent(Period):
+    title: Title
+    note: Note = ""
+    type: Optional[Name] = None
+    status: EventStatus = "tbd"
+
+
+class Transfer(BaseModel):
+    version: Literal[1]
+    settings: SettingsIn = Field(default_factory=SettingsIn)
+    types: list[TransferType] = Field(default_factory=list, max_length=200)
+    events: list[TransferEvent] = Field(default_factory=list, max_length=5000)
+    work_periods: list[WorkPeriodIn] = Field(default_factory=list, max_length=500)
+    plans: list[PlanIn] = Field(default_factory=list, max_length=1000)
+
+
+def check_inside(title: str, start: Optional[str], end: Optional[str],
+                 item_start: Optional[str], item_end: Optional[str]) -> None:
+    """Subitem com prazo só cabe dentro do prazo do item."""
+    if start and not (item_start and item_start <= start and end <= item_end):
+        raise ValueError(f"O subitem “{title}” ficaria fora deste prazo.")
