@@ -56,14 +56,23 @@ só a caixa de planos tem fundo.
    nenhuma nos demais dias. No centro, mês e quantidade de datas.
    Cada marca fica no centro do seu dia, com passo igual na volta toda (360° ÷ dias do mês); marcas
    vizinhas nunca se encostam, nem em datas de vários dias.
+   *Fim de plano:* bolinha na cor da categoria entre a marca e o centro, no dia em que o plano termina; com
+   categorias diferentes no mesmo dia, dividida nas cores. A dica traz os nomes.
    Abaixo, a legenda, que também liga e desliga cada tipo.
 3. *Mês selecionado, em régua.* Setas de mês e nome; à direita "Faltam N dias" e úteis, "Começa em N dias"
    ou "Mês encerrado". Abaixo, a linha do mês, igual à do ano, com um risquinho por dia, e a caixa presa
-   a ela, em três faixas:
+   a ela, em quatro faixas:
    - título "Dias e datas", quantidade de datas e "+ Data";
    - um dia por coluna, com inicial da semana, número e a mesma marca das rodas. Embaixo, uma linha por
      data: com 5 dias ou mais no mês, barra na cor do tipo com nome e período; com menos, um bloco
      pequeno com o nome ao lado, que passa para a esquerda nos últimos 6 dias do mês;
+   - "Planos", só quando há plano com prazo no mês: "N em curso, M terminam neste mês" e uma linha por plano,
+     do que termina antes para o que termina depois, alinhada aos dias. Em cima, bolinha da categoria e nome;
+     à direita, "Faltam N dias", "Falta 1 dia", "Termina hoje", "Feito" ou, em vermelho, "Prazo passou". A
+     linha, na cor da situação, tem 4 px até hoje e 2 px, a 48%, no que falta; feito, vai cheia até o fim. O
+     dia final é um círculo de 22 px com o número do dia, vazado, ou cheio quando feito. Plano que segue no
+     mês seguinte termina em seta e mostra a data ("até 31 mar 2027"; no celular, só os dias que faltam). Um
+     fio mostarda marca hoje em todas as linhas. Clicar abre o item;
    - totais: dias úteis, de fim de semana, úteis de trabalho e feriados, mais a lista de feriados.
    *Transição:* degradê suave de `#f1f0ea` para branco, só decorativo. Abaixo da caixa de planos desce
    130px (90 no celular), por trás do alto das rodas; acima do mês sobe 46px, no vão depois da legenda.
@@ -154,12 +163,19 @@ do ano, área `#f1f0ea` e degradê de 150 px até o branco.
 - *Colunas.* A fazer, Andamento, Parcial, Parado e Feito, nas mesmas posições das cinco divisões da aba Ano
   (36 px entre elas, divisória no meio), com cor e quantidade. No celular, uma embaixo da outra.
 - *Cartões.* Brancos, com marcador da categoria, nome e detalhe. Arrastar com o mouse muda a
-  situação, com "Desfazer"; clicar abre a edição, com categoria, situação e posição.
+  situação, com "Desfazer"; clicar abre a edição, com categoria, situação, início, fim e posição.
 - *Marcador.* Bolinha de 8 px e nome da categoria sobre a mesma cor bem clara (13%); a bolinha se repete no
   filtro. Sete cores, diferentes das de situação: `#7a5577`, `#2f7480`, `#73753a`, `#a3557a`, `#6a63a0`,
   `#7d5f48`, `#4a4a46`. Categoria nova recebe a primeira livre do ano; troca-se em "Editar categoria". A cor
   acompanha a categoria ao trazer pendências para o ano seguinte.
 - *Incluir.* "+ Item" em cada coluna já traz a situação dela e a categoria filtrada.
+- *Quadro | Cronograma.* Alternância na faixa, ao lado do título; abre no Quadro e o filtro vale nos dois.
+- *Cronograma.* Doze meses na horizontal, com largura proporcional aos dias, e um grupo por categoria. Uma
+  barra por item com prazo, na cor da situação (fundo a 21%, base de 3 px), com nome e período dentro ou, se
+  não couber, ao lado. Fio mostarda em hoje. "Prazo passou" em vermelho quando o fim já passou e o item não
+  está feito. Com o mouse, arrastar a barra muda o período e puxar a ponta muda início ou fim, com "Desfazer".
+  "Sem prazo", embaixo, guarda os demais: arrastar um deles para um mês cria um prazo de 30 dias. No toque,
+  as datas mudam na janela do item.
 - *Ligação.* Na aba Ano, clicar numa categoria abre o quadro filtrado nela; "Ver tudo" abre com todas.
 **Ajustes.** Primeiro mês do ano, início da semana, períodos de trabalho, tipos de data, feriados
 locais, exportar e importar meus dados, sair; para administradores, backup do banco.
@@ -184,6 +200,8 @@ locais, exportar e importar meus dados, sair; para administradores, backup do ba
   dias"; ano passado, "encerrado".
 - "Trazer o que não terminou" aparece quando o ano não tem planos e o anterior tem pendências. Copia
   as categorias com seus itens não feitos, mantendo a situação; o ano anterior não muda.
+- Prazo do plano é opcional: início e fim, ou nenhum dos dois; só um preenchido vale para os dois. Ao trazer
+  pendências, os itens vão sem prazo. Planos não alteram dias úteis, dias livres nem a contagem de datas.
 - Excluir, editar e trazer pendências oferecem "Desfazer".
 - Excluir uma categoria de planos exclui seus itens, com confirmação que diz quantos são.
 - Importar só funciona com a conta sem datas e sem planos, e grava tudo ou nada. **(decisão nossa)**
