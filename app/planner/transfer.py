@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from . import models as m
+from .schema import BIRTHDAY
 from .store import DEFAULT_TYPES, Conflict, Store
 
 
@@ -44,14 +45,14 @@ def import_data(store: Store, data: m.Transfer) -> dict:
         ids[t.name] = saved["id"]
     if data.types:  # um tipo inicial que não veio no arquivo foi excluído na conta de origem
         for name, _, kind in DEFAULT_TYPES:
-            if name in known and name not in ids and not kind:
+            if name in known and name not in ids and not kind and name != BIRTHDAY[0]:  # arquivos até a 1.7.10 não trazem Aniversário
                 store.delete("planner_types", known[name]["id"])
     ids = {t["name"]: t["id"] for t in store.types()}
     for e in data.events:
         if e.type is not None and e.type not in ids:
             raise ValueError(f"A data “{e.title}” usa o tipo “{e.type}”, que não está no arquivo.")
         store.save_event(m.EventIn(title=e.title, note=e.note, start=e.start, end=e.end, status=e.status,
-                                   type_id=ids.get(e.type), no_target=e.no_target))
+                                   type_id=ids.get(e.type), no_target=e.no_target, yearly=e.yearly))
     have = {(r["name"], r["start_date"], r["end_date"]) for r in store._all("planner_work_periods", order="id")}
     for w in data.work_periods:
         if (w.name, w.start, w.end) not in have:

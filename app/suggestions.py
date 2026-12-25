@@ -11,6 +11,7 @@ from typing import Any, Optional
 from pydantic import ValidationError
 
 from .planner import models as m
+from .planner.rules import in_year
 from .planner.store import Conflict, NotFound, Store
 
 SCHEMA = """
@@ -40,10 +41,11 @@ GONE = "O item desta sugestão não existe mais. Recuse e peça de novo."
 EVENT_STATUS = {"tbd": "A definir", "ok": "Certo", "cancelled": "Não rolou", "unsure": "Em dúvida"}
 PLAN_STATUS = {"todo": "A fazer", "doing": "Andamento", "partial": "Parcial", "stopped": "Parado", "done": "Feito"}
 DECIDED = {"pending": "esperando aprovação", "approved": "aprovada", "refused": "recusada", "undone": "desfeita"}
+REPEATS = {"nenhuma": False, "anual": True}
 STATUS = {"event": EVENT_STATUS, "item": PLAN_STATUS, "sub": {}}
 TABLES = {"event": "planner_events", "item": "planner_plan_items", "sub": "planner_plan_subitems"}
 FIELDS = {  # nome no agente -> nome no Planner
-    "event": {"titulo": "title", "inicio": "start", "fim": "end", "tipo": "type_id", "situacao": "status", "observacao": "note"},
+    "event": {"titulo": "title", "inicio": "start", "fim": "end", "tipo": "type_id", "recorrencia": "yearly", "situacao": "status", "observacao": "note"},
     "item": {"titulo": "title", "inicio": "start", "prazo": "end", "situacao": "status", "observacao": "note"},
     "sub": {"titulo": "title", "inicio": "start", "prazo": "end", "feito": "done"},
 }
@@ -97,6 +99,7 @@ def _rows(store: Store, what: str, new: dict, old: Optional[dict]) -> list[dict]
     texts = {
         "title": ("Título", str),
         "type_id": ("Tipo", lambda v: types.get(v, "sem tipo")),
+        "yearly": ("Repete", lambda v: "todo ano" if v else "não"),
         "status": ("Situação", lambda v: STATUS[what][v]),
         "note": ("Observação", lambda v: v or "vazia"),
         "done": ("Feito", lambda v: "sim" if v else "não"),
@@ -107,6 +110,8 @@ def _rows(store: Store, what: str, new: dict, old: Optional[dict]) -> list[dict]
             out.append(_row(None, PLAN_STATUS[new.get("status", "todo")]))
         if new.get("start"):
             out.append(_row(None, _period(new["start"], new["end"])))
+        if new.get("yearly"):
+            out.append(_row(None, "todo ano"))
         out += [_row(texts[k][0], texts[k][1](new[k])) for k in ("type_id", "status", "note", "done")
                 if new.get(k) and not (what == "item" and k == "status")]
         if new.get("subitems"):
@@ -143,6 +148,10 @@ def _fields(store: Store, what: str, args: dict, extra: tuple = ()) -> dict:
             raise BadArgument(f"'{name}' precisa ser um texto.")
         elif field in ("start", "end"):
             value = m._iso(value)
+        elif field == "yearly":
+            if value not in REPEATS:
+                raise BadArgument(f"'recorrencia' precisa ser uma destas: {', '.join(REPEATS)}.")
+            value = REPEATS[value]
         elif field == "status":
             value = next((k for k, label in STATUS[what].items() if label.casefold() == value.strip().casefold()), None)
             if value is None:
@@ -275,6 +284,9 @@ def _prepare(store: Store, action: str, args: dict, this_year: int) -> tuple:
             new["title"] = _title(args)
         if "note" in new:
             new["note"] = new["note"].strip()
+        if what == "event" and old["yearly"] and new.get("yearly", True):  # o agente vê o dia no ano consultado; a repetição guarda o da primeira vez
+            back = int((new.get("start") or new.get("end") or old["start"])[:4]) - int(old["start" if new.get("start") else "end"][:4])
+            new = {k: in_year(v, int(v[:4]) - back) if k in ("start", "end") and v else v for k, v in new.items()}
         _moved_dates(what, new, old)
         new = {k: v for k, v in new.items() if v != old[k]}
         if not new:
@@ -288,6 +300,9 @@ def _prepare(store: Store, action: str, args: dict, this_year: int) -> tuple:
     if action == "event.new":
         new = _fields(store, what, args)
         _new_dates(what, new)
+        birthday = next((t["name"] for t in store.types() if t["id"] == new.get("type_id")), "").casefold().startswith("aniversário")
+        if birthday:  # aniversário se repete e está certo, a não ser que o agente diga outra coisa
+            new = {"yearly": True, "status": "ok", **new}
         body = m.EventIn(**new).model_dump(exclude_unset=True)
         return None, body, {}, "Nova data", title, _rows(store, what, body, None)
     if action == "sub.new":
@@ -347,8 +362,28 @@ def _decide(conn: sqlite3.Connection, row_id: int, status: str, now: str, result
                  (status, now, json.dumps(result) if result else None, row_id))
 
 
+def approve_all(conn: sqlite3.Connection, owner: str, ids: list[int], now: str) -> dict:
+    """Aprova uma a uma: a que não puder ser gravada fica esperando, com o motivo, e não impede as outras."""
+    conn.execute("BEGIN IMMEDIATE")
+    approved, failed = [], []
+    for row_id in dict.fromkeys(ids):
+        conn.execute("SAVEPOINT one")
+        try:
+            _approve(conn, owner, row_id, now)
+            approved.append(row_id)
+        except (NotFound, Conflict, sqlite3.IntegrityError) as exc:
+            conn.execute("ROLLBACK TO one")
+            failed.append({"id": row_id, "message": str(exc) if isinstance(exc, Conflict) else GONE})
+        conn.execute("RELEASE one")
+    return {"approved": approved, "failed": failed}
+
+
 def approve(conn: sqlite3.Connection, owner: str, row_id: int, now: str) -> None:
     conn.execute("BEGIN IMMEDIATE")
+    _approve(conn, owner, row_id, now)
+
+
+def _approve(conn: sqlite3.Connection, owner: str, row_id: int, now: str) -> None:
     row, store = _take(conn, owner, row_id, "pending"), Store(conn, owner)
     stale = _stale(store, row)
     if stale:

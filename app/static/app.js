@@ -38,7 +38,7 @@ const I = {
   plus: icon('<path d="M12 6v12M6 12h12"/>'),
 };
 const EV_LABEL = { start: "Início", pause: "Pausa", resume: "Retorno", stop: "Fim" };
-const APP_VERSION = "1.7.10";  // igual a APP_VERSION em main.py
+const APP_VERSION = "1.7.11";  // igual a APP_VERSION em main.py
 
 const ST_LABEL = { idle: "Fora da jornada", working: "Trabalhando", paused: "Em pausa", closed: "Jornada encerrada" };
 
@@ -237,12 +237,13 @@ function sugSheet() {
   const title = agents.size > 1 ? `${list.length} sugestões dos agentes` : `${esc(list[0].agent)} sugeriu ${many ? `${list.length} alterações` : "uma alteração"}`;
   sheet(title, `<p class="pt-n">Nada muda até você aprovar.</p>
     ${list.map((s) => `<div class="sgi" data-s="${s.id}"><span><small>${agents.size > 1 ? `${esc(s.agent)}: ` : ""}${esc(s.kind)}</small><b>${esc(s.title)}</b>${sugRowsHTML(s.rows)}${s.stale ? `<small class="err">${SUG_STALE[s.stale]}</small>` : ""}</span><span class="ac"><button type="button" class="pt-l" data-do="refuse">Recusar</button>${s.stale ? "" : '<button type="button" class="btn go" data-do="approve">Aprovar</button>'}</span></div>`).join("")}
-    <div class="row sg-f">${many ? '<button type="button" class="btn" id="sg-all">Recusar todas</button>' : ""}<span class="grow"></span><button type="button" class="btn" data-close>Decidir depois</button></div>`, (el) => {
+    <div class="row sg-f">${many ? '<button type="button" class="btn" id="sg-all">Recusar todas</button>' : ""}<span class="grow"></span><button type="button" class="btn" data-close>Decidir depois</button>${list.filter((s) => !s.stale).length > 1 ? '<button type="button" class="btn go" id="sug-ok">Aprovar todas</button>' : ""}</div>`, (el) => {
     el.classList.add("sgd");
     const left = () => list.filter((s) => S.sug.includes(s));
     const decided = (ids) => {
       S.sug = S.sug.filter((s) => !ids.includes(s.id)); paintSug();
       if (left().length < 2) $("#sg-all", el)?.remove();
+      if (left().filter((s) => !s.stale).length < 2) $("#sug-ok", el)?.remove();
       if (!left().length) $("[data-close]", el).textContent = "Fechar";
     };
     const show = (id, text, undo) => {
@@ -253,11 +254,22 @@ function sugSheet() {
     // o Planner aberto atrás da janela mostra o resultado na hora
     const refresh = async () => { if (closePlanner) (await import("/planner/planner.js")).refreshOpen(); };
     el.addEventListener("click", async (e) => {
-      const b = e.target.closest("[data-do], #sg-all"); if (!b) return;
+      const b = e.target.closest("[data-do], #sg-all, #sug-ok"); if (!b) return;
       if (b.id === "sg-all") {
         if (b.dataset.armed !== "1") { b.dataset.armed = "1"; b.textContent = "Confirmar recusa"; return; }
         const ids = left().map((s) => s.id); b.disabled = true;
         try { await post("refuse", { ids }); ids.forEach((id) => show(id, "Recusada")); decided(ids); } catch (err) { b.disabled = false; $(".sg-f", el).insertAdjacentHTML("beforebegin", `<p class="err" role="alert">${esc(err.message)}</p>`); }
+        return;
+      }
+      if (b.id === "sug-ok") {
+        $$(".err[role]", el).forEach((x) => x.remove()); $$("button", el).forEach((x) => (x.disabled = true));
+        try {
+          const { approved, failed } = await post("approve", { ids: left().filter((s) => !s.stale).map((s) => s.id) });
+          approved.forEach((id) => show(id, "Aprovada", true)); decided(approved);
+          failed.forEach((f) => $(`[data-s="${f.id}"] span`, el).insertAdjacentHTML("beforeend", `<small class="err" role="alert">${esc(f.message)}</small>`));
+          refresh();
+        } catch (err) { $(".sg-f", el).insertAdjacentHTML("beforebegin", `<p class="err" role="alert">${esc(err.message)}</p>`); }
+        $$("button", el).forEach((x) => (x.disabled = false)); $("[data-close]", el).focus();
         return;
       }
       const row = b.closest("[data-s]"), id = +row.dataset.s, act = b.dataset.do, buttons = $$("button", row);

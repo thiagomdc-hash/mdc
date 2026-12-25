@@ -165,14 +165,14 @@ chave como `Authorization: Bearer orb_…` (ou `X-API-Key`). O servidor precisa 
 | `consultar_planos` (`ano`) | Planner | Planos por categoria, com situação, prazos e subitens |
 | `consultar_ponto_do_dia` (`data`) | Ponto | Marcações, horas, saldo e saída prevista |
 | `consultar_horas` (`inicio`, `fim`) | Ponto | Horas, média e banco de horas; sem argumentos, o mês até hoje |
-| `propor_nova_data`, `propor_mudar_data` | Planner, com permissão de propor | Sugere criar ou mudar uma data |
+| `propor_nova_data`, `propor_mudar_data` | Planner, com permissão de propor | Sugere criar ou mudar uma data (`recorrencia`: `nenhuma` ou `anual`) |
 | `propor_novo_plano`, `propor_mudar_plano` | idem | Sugere criar ou mudar um plano |
 | `propor_novo_subitem`, `propor_mudar_subitem` | idem | Sugere criar ou mudar um subitem |
 | `consultar_sugestoes` | idem | O que a pessoa decidiu sobre as sugestões deste agente |
 
 Propor é uma permissão à parte, desligada por padrão. **Nada muda no Planner até a pessoa aprovar:** um círculo amarelo no
 topo do app mostra quantas sugestões esperam, e a lista mostra o que muda em cada uma. Se o item mudou depois da
-sugestão, ela não grava por cima. O agente nunca apaga e não altera o Ponto. O que ele consultar é enviado à empresa que o
+sugestão, ela não grava por cima. **Aprovar todas** aprova de uma vez as que ainda valem, e cada uma pode ser desfeita. O agente nunca apaga e não altera o Ponto. O que ele consultar é enviado à empresa que o
 opera. Para mudar as permissões de um agente, remova-o e ligue de novo.
 
 ---

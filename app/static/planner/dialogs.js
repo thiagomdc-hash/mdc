@@ -1,5 +1,5 @@
 /* Janelas de edição do Planner. `ctx` = { state, commit, fail }: ver planner.js. */
-import { MONTHS, WEEKDAYS, addDays, eventsOn, period, plural, shortDate, shortPeriod, weekday } from "./calendar.js";
+import { MONTHS, WEEKDAYS, addDays, eventsOn, inYear, period, plural, shortDate, shortPeriod, weekday } from "./calendar.js";
 import { $, EVENT_STATUS, PLAN_COLORS, PLAN_STATUS, allPlans, check, esc, typeOf } from "./dom.js";
 import { hm, targetIn } from "./hours.js";
 import { remainingText, subState } from "./weeks.js";
@@ -74,41 +74,57 @@ const erase = async (path, parent, before, message) => {
 const pick = (o, keys) => Object.fromEntries(keys.map((k) => [k, o[k]]));
 
 // ------------------------------------------------------------ datas
-const EVENT = ["title", "note", "type_id", "start", "end", "status", "no_target"];
+const EVENT = ["title", "note", "type_id", "start", "end", "status", "no_target", "yearly"];
 export function openEvent(ctx, { event, start, end = start }) {
   const { data, hidden } = ctx.state, named = (name) => data.types.find((t) => t.name === name && !t.kind);
-  const e = event || { title: "", note: "", start, end, status: "tbd", no_target: null, type_id: ((start !== end && named("Férias")) || named("Passeio") || data.types.find((t) => !t.kind) || data.types[0])?.id ?? null };
+  const e = event || { title: "", note: "", start, end, status: "tbd", no_target: null, yearly: false, type_id: ((start !== end && named("Férias")) || named("Passeio") || data.types.find((t) => !t.kind) || data.types[0])?.id ?? null };
   const types = data.types.map((t) => [t.id, t.name]);
   if (e.type_id === null) types.push(["", "Sem tipo"]);
+  // a data anual aparece com o ano da tela, mas guarda o da primeira vez
+  const firstTime = (d) => {
+    if (d.start === e.start && d.end === e.end) return e.first;
+    const back = +e.start.slice(0, 4) - +e.first.start.slice(0, 4);
+    return { start: inYear(d.start, +d.start.slice(0, 4) - back), end: inYear(d.end, +d.end.slice(0, 4) - back) };
+  };
+  const before = { ...pick(e, EVENT), ...e.first };
   const read = () => {
     const title = text("#ft", "Dê um título."), dates = range("A data final não pode ser antes da inicial.");
     if (!dates.start) stop("Escolha a data.");
-    const type_id = +$("#fk").value || null;
-    return { title, note: $("#fn").value.trim(), ...dates, type_id, status: $("#fz").value, no_target: $("#fo").checked };
+    const type_id = +$("#fk").value || null, yearly = $("#fy").checked;
+    return { title, note: $("#fn").value.trim(), ...(yearly && e.first ? firstTime(dates) : dates), type_id, status: $("#fz").value, no_target: $("#fo").checked, yearly };
   };
   // uma data gravada num tipo escondido pela legenda não apareceria
   const done = (result, body) => { if (hidden.has(body.type_id)) ctx.state.unhide(body.type_id); return result; };
-  show(ctx, event ? "Editar data" : "Incluir data", `${field("ft", "Título", e.title)}${field("fn", "Detalhe", e.note, 300)}<div class="two2">${dateField("fs", "De", e.start)}${dateField("fe", "Até", e.end)}<label>Tipo<select id="fk">${options(types, e.type_id ?? "")}</select></label><label>Situação<select id="fz">${options(Object.entries(EVENT_STATUS).map(([k, v]) => [k, v[0]]), e.status)}</select></label></div><label class="p-cc fo"><input type="checkbox" id="fo"><span>Sem meta no Ponto nestes dias<small id="fo-n"></small></span></label>`, {
-    save: async () => { const body = read(); return done(event ? await change(`/events/${e.id}`, body, pick(e, EVENT), "Data alterada.") : await create("/events", body, "Data incluída."), body); },
-    remove: event && (() => erase(`/events/${e.id}`, "/events", pick(e, EVENT), "Data excluída.")),
+  show(ctx, event ? "Editar data" : "Incluir data", `${field("ft", "Título", e.title)}${field("fn", "Detalhe", e.note, 300)}<div class="two2">${dateField("fs", "De", e.start)}${dateField("fe", "Até", e.end)}<label>Tipo<select id="fk">${options(types, e.type_id ?? "")}</select></label><label>Situação<select id="fz">${options(Object.entries(EVENT_STATUS).map(([k, v]) => [k, v[0]]), e.status)}</select></label></div><label class="p-cc fo"><input type="checkbox" id="fy"><span>Repete todo ano<small id="fy-n"></small></span></label><label class="p-cc fo"><input type="checkbox" id="fo"><span>Sem meta no Ponto nestes dias<small id="fo-n"></small></span></label>`, {
+    save: async () => { const body = read(); return done(event ? await change(`/events/${e.id}`, body, before, "Data alterada.") : await create("/events", body, "Data incluída."), body); },
+    remove: event && (() => erase(`/events/${e.id}`, "/events", before, "Data excluída.")),
   });
   // numa data nova, férias e folga já vêm marcadas; depois do primeiro toque vale a escolha da pessoa
   const off = $("#fo"), restful = () => /^(férias|folga)/i.test($("#fk").selectedOptions[0]?.text || "");
-  let chosen = !!event;
+  const year = $("#fy"), birthday = () => /^aniversário/i.test($("#fk").selectedOptions[0]?.text || "");
+  let chosen = !!event, chosenYear = !!event, chosenStatus = !!event;
   const paint = () => {
     if (!chosen) off.checked = restful();
+    if (!chosenYear) year.checked = birthday();
+    if (!chosenStatus) $("#fz").value = birthday() ? "ok" : e.status;
+    $("#fy-n").textContent = year.checked ? "No mesmo dia e mês, daqui para a frente" : "";
     const from = $("#fs").value, { days, minutes } = from ? targetIn(data, from, $("#fe").value || from) : { days: 0, minutes: 0 };
     $("#fo-n").textContent = !off.checked ? "" : days ? `${plural(days, "dia", "dias")} com meta, menos ${hm(minutes * 60)}` : "Nenhum desses dias tem meta";
   };
-  off.checked = !!e.no_target;
-  $("#f").onchange = (x) => { if (x.target === off) chosen = true; paint(); };
+  off.checked = !!e.no_target; year.checked = !!e.yearly;
+  $("#f").onchange = (x) => {
+    if (x.target === off) chosen = true;
+    if (x.target === year) chosenYear = true;
+    if (x.target.id === "fz") chosenStatus = true;
+    paint();
+  };
   paint();
 }
 
 export function openDay(ctx, date) {
   const { state } = ctx, events = eventsOn(state.events, date), holiday = state.holidays.find((h) => h.date === date);
   if (!events.length && !holiday) return openEvent(ctx, { start: date });
-  const row = (e) => `<button type="button" class="nx" style="--c:${typeOf(state.data, e.type_id).color}" data-a="event" data-v="${e.id}"><i class="dot"></i><span><b>${esc(e.title)}</b><small>${esc([period(e), e.note].filter(Boolean).join(", "))}</small></span></button>`;
+  const row = (e) => `<button type="button" class="nx" style="--c:${typeOf(state.data, e.type_id).color}" data-a="event" data-v="${e.id}"><i class="dot"></i><span><b>${esc(e.title)}</b><small>${esc([period(e), e.yearly ? "todo ano" : "", e.note].filter(Boolean).join(", "))}</small></span></button>`;
   show(ctx, `${+date.slice(8)} de ${MONTHS[+date.slice(5, 7) - 1]}`, `<p class="mut">${WEEKDAYS[weekday(date)]}${holiday ? `, ${esc(holiday.name)}` : ""}</p>${events.map(row).join("")}<button type="button" class="lk" data-a="new" data-v="${date}">+ Incluir neste dia</button>`);
 }
 

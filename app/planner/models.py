@@ -78,6 +78,7 @@ class EventIn(Period):
     type_id: Optional[int] = None
     status: EventStatus = "tbd"
     no_target: Optional[bool] = None  # folga no Ponto; quem não envia mantém o que está gravado
+    yearly: Optional[bool] = None  # repete todo ano, a partir de `start`; quem não envia mantém
 
 
 class WorkPeriodIn(Period):
@@ -152,6 +153,7 @@ class TransferEvent(Period):
     type: Optional[Name] = None
     status: EventStatus = "tbd"
     no_target: bool = False
+    yearly: bool = False
 
 
 class Transfer(BaseModel):

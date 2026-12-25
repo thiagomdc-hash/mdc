@@ -42,6 +42,13 @@ export function businessDays(start, end, holidays) {
 export const eventsOn = (events, date) => events.filter((e) => between(date, e))
   .sort((a, b) => daysBetween(a.start, a.end) - daysBetween(b.start, b.end));
 
+/** O mesmo dia e mês em outro ano; 29 de fevereiro vira 28 quando o ano não é bissexto. */
+export const inYear = (date, year) => (date.slice(5) === "02-29" && daysInMonth(year, 2) < 29 ? `${year}-02-28` : `${year}${date.slice(4)}`);
+/** Com o ano começando em outro mês, uma data anual pode vir duas vezes, com o mesmo id: vale a do mês aberto. */
+export const eventOf = (events, id, month = "") => {
+  const same = events.filter((e) => e.id === +id);
+  return same.find((e) => e.start.slice(0, 7) <= month && e.end.slice(0, 7) >= month) || same[0];
+};
 export const eventsInMonth = (events, year, month) =>
   events.filter((e) => e.start <= iso(year, month, daysInMonth(year, month)) && e.end >= iso(year, month, 1));
 

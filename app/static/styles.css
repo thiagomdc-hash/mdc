@@ -406,6 +406,9 @@ dialog.sgd { width: min(560px,calc(100vw - 32px)); background: #f4f3ee; -webkit-
 .sgi .r { font-size: 11.5px; color: #5d5d58; }
 .sgi .r.ok { font-weight: 600; color: #456a56; }
 .sg-f { border-top: 1px solid #c4c2b7; margin-top: 6px; padding-top: 12px; }
+/* os botões de todas ficam à vista, por mais longa que seja a lista */
+.sgd .sg-f { position: sticky; bottom: -18px; margin-bottom: -18px; padding-bottom: 18px; background: #f4f3ee; }
+@media (max-width: 799px) { .sg-f #sug-ok { order: -1; flex: 1 0 100%; } }
 .sgi button:disabled { opacity: .5; }
 
 /* topo fixo, do ícone à linha do tempo; numa tela baixa (celular deitado) ele rola junto */

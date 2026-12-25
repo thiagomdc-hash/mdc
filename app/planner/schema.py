@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import sqlite3
 
+BIRTHDAY = ("Aniversário", "#a3557a")
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS planner_settings (
     owner        TEXT PRIMARY KEY,                    -- mesmo dono usado no Ponto: 'pin' ou 'google:email'
@@ -30,6 +32,7 @@ CREATE TABLE IF NOT EXISTS planner_events (
     end_date    TEXT NOT NULL,
     status      TEXT NOT NULL DEFAULT 'tbd' CHECK (status IN ('tbd', 'ok', 'cancelled', 'unsure')),
     no_target   INTEGER NOT NULL DEFAULT 0 CHECK (no_target IN (0, 1)),  -- folga: dias sem meta no Ponto
+    yearly      INTEGER NOT NULL DEFAULT 0 CHECK (yearly IN (0, 1)),     -- repete todo ano; as datas são as da primeira vez
     CHECK (end_date >= start_date)
 );
 CREATE INDEX IF NOT EXISTS planner_idx_events ON planner_events(owner, start_date, end_date);
@@ -90,6 +93,11 @@ def init(conn: sqlite3.Connection) -> None:
     conn.executescript(SCHEMA)
     if "no_target" not in {c[1] for c in conn.execute("PRAGMA table_info(planner_events)")}:  # banco da 1.7.3 ou anterior
         conn.execute("ALTER TABLE planner_events ADD COLUMN no_target INTEGER NOT NULL DEFAULT 0 CHECK (no_target IN (0, 1))")
+    if "yearly" not in {c[1] for c in conn.execute("PRAGMA table_info(planner_events)")}:  # banco da 1.7.10 ou anterior
+        conn.execute("ALTER TABLE planner_events ADD COLUMN yearly INTEGER NOT NULL DEFAULT 0 CHECK (yearly IN (0, 1))")
+        # o tipo novo entra uma vez nas contas que já existem; quem excluir não o recebe de volta
+        conn.execute("INSERT OR IGNORE INTO planner_types (owner, name, color, position) SELECT s.owner, ?, ?, "
+                     "(SELECT COALESCE(MAX(position), -1) + 1 FROM planner_types t WHERE t.owner = s.owner) FROM planner_settings s", BIRTHDAY)
     if "personal" not in {c[1] for c in conn.execute("PRAGMA table_info(planner_plan_items)")}:  # banco da 1.7.6 ou anterior
         conn.execute("ALTER TABLE planner_plan_items ADD COLUMN personal INTEGER NOT NULL DEFAULT 0 CHECK (personal IN (0, 1))")
         if "personal" in {c[1] for c in conn.execute("PRAGMA table_info(planner_plan_categories)")}:  # 1.7.5 e 1.7.6: era da categoria
