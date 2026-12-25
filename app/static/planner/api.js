@@ -19,6 +19,7 @@ export async function request(method, path, body) {
   if (res.ok) return data;
   if (res.status === 401) throw new ApiError(401, "Sua sessão expirou. Entre de novo para continuar.");
   let message = data?.detail ?? `Erro ${res.status}`;
-  if (Array.isArray(message)) message = [...new Set(message.map((d) => String(d.msg).replace(/^Value error, /, "")))].join(" ");
+  // as mensagens nossas chegam com "Value error, "; as da biblioteca vêm em inglês
+  if (Array.isArray(message)) message = [...new Set(message.map((d) => (/^Value error, /.test(d.msg) ? d.msg.slice(13) : `Confira o campo ${d.loc.slice(1).join(" › ") || "enviado"}.`)))].slice(0, 3).join(" ");
   throw new ApiError(res.status, message);
 }

@@ -6,7 +6,7 @@ const SHELL = ["/", "/index.html", "/styles.css", "/app.js", "/outbox.js", "/man
   "/icons/icon.svg", "/icons/icon-192.png", "/icons/icon-512.png"];
 // Guardados um a um: se algum faltar, o Ponto instala e funciona do mesmo jeito.
 const EXTRA = ["/fonts/hanken-grotesk-latin.woff2", "/fonts/hanken-grotesk-latin-ext.woff2",
-  ...["planner.css", "planner.js", "api.js", "calendar.js", "dom.js", "ruler.js", "timeline.js", "weeks.js", "wheel.js", "year.js"].map((f) => `/planner/${f}`)];
+  ...["planner.css", "planner.js", "api.js", "calendar.js", "dialogs.js", "dom.js", "plans.js", "ruler.js", "settings.js", "timeline.js", "weeks.js", "wheel.js", "year.js"].map((f) => `/planner/${f}`)];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => Promise.all([

@@ -72,8 +72,7 @@ def create_router(db: Callable, identity: Callable, now_local: Callable) -> APIR
     @router.delete("/types/{row_id}")
     def delete_type(row_id: RowId, who: Owner):
         with store(who) as s:
-            s.delete_type(row_id)
-        return {"ok": True}
+            return {"event_ids": s.delete_type(row_id)}
 
     # ---------------------------------------------------------------- datas
     @router.post("/events", status_code=201)

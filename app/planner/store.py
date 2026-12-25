@@ -102,10 +102,13 @@ class Store:
         self._update("planner_types", type_id, name=body.name, color=body.color)
         return self._type(self._own("planner_types", type_id))
 
-    def delete_type(self, type_id: int) -> None:
+    def delete_type(self, type_id: int) -> list[int]:
+        """Exclui o tipo e devolve as datas que ficaram sem ele, para poder desfazer."""
         if self._own("planner_types", type_id)["kind"]:
             raise Conflict("Este tipo controla os feriados e não pode ser excluído.")
+        event_ids = [r["id"] for r in self._all("planner_events", "type_id = ?", (type_id,), "id")]
         self.delete("planner_types", type_id)
+        return event_ids
 
     # ------------------------------------------------------------ datas e períodos
     @staticmethod

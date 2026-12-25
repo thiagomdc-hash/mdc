@@ -26,7 +26,7 @@ let browser;
 export async function start({ now = "2026-12-24T12:00:00", data } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "ponto-ui-")), port = await freePort(), base = `http://127.0.0.1:${port}`;
   const server = spawn("python3", [join(here, "serve.py"), port, join(dir, "ponto.db"), now], { cwd: repo, env: { ...process.env, PYTHONPATH: repo }, stdio: ["ignore", "pipe", "inherit"] });
-  const admin = await new Promise((ok, no) => { server.stdout.once("data", (d) => ok(String(d).trim().split(" ")[1])); server.once("exit", () => no(new Error("o servidor não subiu"))); });
+  const admin = await new Promise((ok, no) => { let out = ""; server.stdout.on("data", (d) => { out += d; const line = /cookie (\S+)\n/.exec(out); if (line) ok(line[1]); }); server.once("exit", () => no(new Error("o servidor não subiu"))); });
   for (let i = 0; ; i++) { try { if ((await fetch(`${base}/api/health`)).ok) break; } catch { if (i > 100) throw new Error("sem resposta do servidor"); } await new Promise((r) => setTimeout(r, 50)); }
   const login = await fetch(`${base}/api/login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: '{"pin":"1234"}' });
   const pin = login.headers.get("set-cookie").match(/ponto_session=([^;]+)/)[1];
