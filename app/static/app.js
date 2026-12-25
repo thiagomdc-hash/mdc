@@ -34,10 +34,11 @@ const I = {
   left: icon('<path d="m14.5 18-6-6 6-6"/>'),
   right: icon('<path d="m9.5 18 6-6-6-6"/>'),
   gear: icon('<path d="M10.2 4.9L10.5 2.3L13.5 2.3L13.8 4.9L15.8 5.7L17.8 4.1L19.9 6.2L18.3 8.2L19.1 10.2L21.7 10.5L21.7 13.5L19.1 13.8L18.3 15.8L19.9 17.8L17.8 19.9L15.8 18.3L13.8 19.1L13.5 21.7L10.5 21.7L10.2 19.1L8.2 18.3L6.2 19.9L4.1 17.8L5.7 15.8L4.9 13.8L2.3 13.5L2.3 10.5L4.9 10.2L5.7 8.2L4.1 6.2L6.2 4.1L8.2 5.7Z"/><circle cx="12" cy="12" r="3"/>'),
+  refresh: icon('<path d="M19.8 12a7.8 7.8 0 1 1-2.3-5.5L20 9M20 4v5h-5"/>'),
   plus: icon('<path d="M12 6v12M6 12h12"/>'),
 };
 const EV_LABEL = { start: "Início", pause: "Pausa", resume: "Retorno", stop: "Fim" };
-const APP_VERSION = "1.6.0";  // igual a APP_VERSION em main.py
+const APP_VERSION = "1.7.0";  // igual a APP_VERSION em main.py
 
 const ST_LABEL = { idle: "Fora da jornada", working: "Trabalhando", paused: "Em pausa", closed: "Jornada encerrada" };
 
@@ -139,7 +140,7 @@ function shell(content, route, { title = "", line = "", add = "", settings = "#/
       <nav id="esp" aria-label="Espaço"><img class="mk-l" src="/icons/logo-small.svg" alt="" width="28" height="28">${spaces}</nav>
       <header class="row"><img class="mk-s" src="/icons/logo-small.svg" alt="" width="26" height="26">${planner ? '<button class="btn sq" data-a="year" data-v="-1" aria-label="Ano anterior">‹</button>' : ""}<h1 id="yl">${title}</h1>${planner ? '<button class="btn sq" data-a="year" data-v="1" aria-label="Próximo ano">›</button>' : ""}<span class="grow"></span>
         <nav class="tabs" id="tabs" aria-label="Telas">${tabs.map((t) => `${link(t)}${t[2]}</a>`).join("")}</nav><span class="grow"></span>
-        ${sugHTML()}${planner ? `<button class="gr" data-a="settings" aria-label="Ajustes" title="Ajustes">${I.gear}</button>` : `<a class="gr" href="${settings}" ${route === "settings" ? 'aria-current="page"' : ""} aria-label="Ajustes" title="Ajustes">${I.gear}</a>`}${add}</header>
+        ${sugHTML()}<button class="gr" id="upd" aria-label="Atualizar" title="Atualizar">${I.refresh}</button>${planner ? `<button class="gr" data-a="settings" aria-label="Ajustes" title="Ajustes">${I.gear}</button>` : `<a class="gr" href="${settings}" ${route === "settings" ? 'aria-current="page"' : ""} aria-label="Ajustes" title="Ajustes">${I.gear}</a>`}${add}</header>
       <div id="hd">${line}</div>
     </div><main id="v">${content}</main></div>
     <nav id="pb" aria-label="Menu"><div>${Object.values(SPACES).flatMap((s) => s.tabs).map((t) => `${link(t)}<svg viewBox="0 0 24 24" aria-hidden="true">${MENU_ICONS[t[0]]}</svg><span>${t[3]}</span></a>`).join("")}</div></nav>`;
@@ -215,7 +216,7 @@ const plannerToast = (msg, { error = false, undo } = {}) => toast(msg, error, un
 const sugHTML = () => { const n = S.sug.length; return n ? `<button class="sg-b" id="sug" aria-label="${n} ${n > 1 ? "sugestões" : "sugestão"} para aprovar" title="Sugestões para aprovar"><i>${n}</i></button>` : ""; };
 function paintSug() {
   $("#sug")?.remove();
-  $("header.row .gr")?.insertAdjacentHTML("beforebegin", sugHTML());
+  $("#upd")?.insertAdjacentHTML("beforebegin", sugHTML());
 }
 async function loadSug() {
   if (document.hidden || S.offline || $(".login")) return;
@@ -818,7 +819,7 @@ const userRowHTML = (u) => listRow(esc(u.email), u.admin ? "administrador" : `co
 function agentRowHTML(a) {
   const sees = [a.planner && "o Planner", a.ponto && "o Ponto"].filter(Boolean).join(" e ") + (a.propose ? " e propõe mudanças" : "");
   const when = a.last_used && whenText(a.last_used), used = !when ? "ainda não usado" : when.startsWith("hoje") ? `usado ${when}` : `usado em ${when}`;
-  return listRow(esc(a.name), `vê ${sees}, ${used}`, `<span class="ag-b">${a.propose ? `<button class="pt-l" data-aghist="${a.id}" data-name="${esc(a.name)}" aria-label="Histórico do ${esc(a.name)}">Histórico</button>` : ""}<button class="pt-l" data-agdel="${a.id}" aria-label="Desligar ${esc(a.name)}">Desligar</button></span>`);
+  return listRow(esc(a.name), `vê ${sees}, ${used}`, `<span class="ag-b">${a.propose ? `<button class="pt-l" data-aghist="${a.id}" data-name="${esc(a.name)}" aria-label="Histórico do ${esc(a.name)}">Histórico</button>` : ""}<button class="pt-l" data-agdel="${a.id}" aria-label="Remover ${esc(a.name)}">Remover</button></span>`);
 }
 /** Liga um agente: nome e o que ele vê; depois mostra a chave, uma única vez. */
 function agentSheet() {
@@ -895,7 +896,7 @@ async function renderSettings() {
   fetch("/api/health", { cache: "no-store" }).then((r) => r.json()).then((h) => {
     const el = $("#app-version"); if (!el || !h.version) return;
     el.textContent = h.version === APP_VERSION ? `Orbita v${APP_VERSION}` : `App v${APP_VERSION} · servidor v${h.version}`;
-    if (h.version !== APP_VERSION) el.append(". Feche e abra o app para carregar a versão nova.");
+    if (h.version !== APP_VERSION) el.append(". Toque em Atualizar, no topo, para carregar a versão nova.");
   }).catch(() => { const el = $("#app-version"); if (el) el.textContent = `Orbita v${APP_VERSION} · offline`; });
 
   const save = async (patch, msg = "Salvo") => {
@@ -931,8 +932,8 @@ async function renderSettings() {
   $("#agent-add").onclick = agentSheet;
   $$("[data-aghist]").forEach((b) => b.onclick = () => historySheet(b.dataset.aghist, b.dataset.name));
   $$("[data-agdel]").forEach((b) => b.onclick = async () => {
-    if (b.dataset.armed !== "1") { b.dataset.armed = "1"; b.textContent = "Confirmar"; return; }
-    try { await api(`/api/agents/${b.dataset.agdel}`, { method: "DELETE" }); toast("Agente desligado"); renderSettings(); loadSug(); } catch (e) { fail(e); }
+    if (b.dataset.armed !== "1") { b.dataset.armed = "1"; b.textContent = "Confirmar"; b.removeAttribute("aria-label"); return; }
+    try { await api(`/api/agents/${b.dataset.agdel}`, { method: "DELETE" }); toast("Agente removido. A chave dele parou de funcionar."); renderSettings(); loadSug(); } catch (e) { fail(e); }
   });
   $("#exp-csv").onclick = () => { const m = $("#exp-month").value; if (m) location.href = `/api/export/csv?month=${m}`; };
   $("#me").textContent = me.via === "google" ? `Conectado como ${me.email}` : me.via === "pin" ? "Conectado com PIN" : "";
@@ -960,6 +961,37 @@ async function renderSettings() {
       try { await api(`/api/users/${encodeURIComponent(b.dataset.udel)}`, { method: "DELETE" }); toast("Acesso removido"); renderSettings(); } catch (e) { fail(e); }
     });
   }
+}
+
+// ---------------------------------------------------------------- atualizar
+/** Espera a cópia nova do app ficar pronta no aparelho, para a página já abrir com ela. */
+async function newCopy() {
+  const reg = await navigator.serviceWorker?.getRegistration();
+  if (!reg) return;
+  const wait = new Promise((done) => setTimeout(done, 15000));
+  await Promise.race([wait, (async () => {
+    await reg.update();
+    const worker = reg.installing || reg.waiting;
+    if (worker) await new Promise((done) => { const check = () => /activated|redundant/.test(worker.state) && done(); worker.addEventListener("statechange", check); check(); });
+  })().catch(() => {})]);
+}
+/** Botão do topo: envia o que está na fila e traz os dados; com versão nova no servidor, recarrega o app. */
+async function refreshApp() {
+  const busy = (on) => { const b = $("#upd"); if (b) { b.disabled = on; b.classList.toggle("spin", on); } };
+  if (refreshApp.busy) return;
+  refreshApp.busy = true; busy(true);
+  try {
+    const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), 8000);
+    let health;
+    try { health = await (await fetch("/api/health", { cache: "no-store", signal: ctrl.signal })).json(); }
+    catch { return toast("Sem conexão. Tente de novo com internet.", true); }
+    finally { clearTimeout(timer); }
+    await syncNow();
+    if (health.version && health.version !== APP_VERSION) { toast("Carregando a versão nova"); await newCopy(); return location.reload(); }
+    if ($(".login")) return;  // o acesso venceu: a tela de entrada já está aberta
+    if (closePlanner) { await (await import("/planner/planner.js")).refreshOpen(); loadSug(); } else await route();
+    if (!$(".login")) toast("Atualizado");
+  } finally { refreshApp.busy = false; busy(false); }
 }
 
 // ---------------------------------------------------------------- router
@@ -1022,6 +1054,6 @@ window.addEventListener("hashchange", () => { scrollTo(0, 0); route(); });
 document.addEventListener("visibilitychange", () => { if (!document.hidden && $("#timer")) refreshHome(true); });
 document.addEventListener("visibilitychange", loadSug);
 setInterval(loadSug, 60000);
-document.addEventListener("click", (e) => { if (e.target.closest("#sug")) sugSheet(); });
+document.addEventListener("click", (e) => { if (e.target.closest("#sug")) sugSheet(); else if (e.target.closest("#upd")) refreshApp(); });
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
 route();

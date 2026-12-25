@@ -259,7 +259,7 @@ def create_router(db: Callable, identity: Callable, allowed: Callable[[str], Any
         with db() as conn:
             conn.execute("BEGIN IMMEDIATE")
             if conn.execute("SELECT COUNT(*) FROM agent_keys WHERE owner = ?", (owner,)).fetchone()[0] >= MAX_KEYS:
-                raise HTTPException(409, f"O limite é de {MAX_KEYS} agentes. Desligue um para ligar outro.")
+                raise HTTPException(409, f"O limite é de {MAX_KEYS} agentes. Remova um para ligar outro.")
             row_id = conn.execute("INSERT INTO agent_keys (owner, name, key_hash, planner, ponto, propose, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
                                   (owner, body.name, _hash(key), body.planner, body.ponto, body.propose, now_local().isoformat(timespec="seconds"))).lastrowid
             return {**public(conn.execute("SELECT * FROM agent_keys WHERE id = ?", (row_id,)).fetchone()), "key": key}
@@ -332,7 +332,7 @@ def create_router(db: Callable, identity: Callable, allowed: Callable[[str], Any
             if len(recent) >= MAX_WRONG:
                 raise HTTPException(429, "Muitas chaves erradas. Aguarde alguns minutos.")
             wrong[ip] = [*recent, clock]
-        raise HTTPException(401, "Chave inválida ou desligada.", headers={"WWW-Authenticate": "Bearer"})
+        raise HTTPException(401, "Chave inválida ou removida.", headers={"WWW-Authenticate": "Bearer"})
 
     def answer(agent: dict, method: str, params: Any) -> dict:
         """Resultado ou erro de um pedido JSON-RPC."""
