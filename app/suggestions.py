@@ -307,7 +307,7 @@ def _prepare(store: Store, action: str, args: dict, this_year: int) -> tuple:
     name = found["name"] if found else name.strip()
     new = _fields(store, what, args, ("categoria", "ano", "subitens"))
     new["subitems"] = [{**_fields(store, "sub", s), "title": _title(s)} for s in subs]
-    body = m.ItemIn(**new).model_dump(exclude={"position": True, "subitems": {"__all__": {"position"}}})
+    body = m.ItemIn(**new).model_dump(exclude={"position": True, "personal": True, "subitems": {"__all__": {"position"}}})
     kind = f"Novo plano em {name}" + ("" if found else ", categoria nova")
     return None, {"year": year, "category": name, "item": body}, {}, kind, title, _rows(store, what, body, None)
 

@@ -49,7 +49,7 @@ def _text(moment: datetime) -> str:
 # ---------------------------------------------------------------- planos
 def _items(conn: sqlite3.Connection, owner: str) -> list[dict]:
     return [dict(r) for r in conn.execute(
-        "SELECT i.id, i.title, i.status, i.start_date, i.end_date, c.name AS category, c.color, c.personal, c.year"
+        "SELECT i.id, i.title, i.status, i.start_date, i.end_date, c.name AS category, c.color, i.personal, c.year"
         " FROM planner_plan_items i JOIN planner_plan_categories c ON c.id = i.category_id"
         " WHERE i.owner = ? ORDER BY c.year, c.position, c.id, i.position, i.id", (owner,))]
 
@@ -214,6 +214,14 @@ def add(conn: sqlite3.Connection, owner: str, ts: str, kind: str, item_id: Optio
     title = pick["title"] if pick else "Projeto pessoal" if kind == "personal" else None  # excluído antes do envio: o tempo não se perde
     conn.execute("INSERT INTO time_tasks (owner, ts, kind, item_id, title, category, color, created_at, client_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                  (owner, ts, kind, pick and pick["id"], title, pick and pick["category"], pick and pick["color"], _text(now), client_id))
+
+
+def release(conn: sqlite3.Connection, owner: str, item_id: int, now: datetime) -> None:
+    """O item virou pessoal: se era o plano da empresa neste momento, as próximas horas ficam sem plano. As já feitas não mudam."""
+    last = conn.execute("SELECT item_id FROM time_tasks WHERE owner = ? AND kind = 'company' AND ts <= ? ORDER BY ts DESC, id DESC LIMIT 1",
+                        (owner, _text(now))).fetchone()
+    if last and last["item_id"] == item_id:
+        add(conn, owner, _text(now), "company", None, now)
 
 
 def close_personal(conn: sqlite3.Connection, owner: str, ts: str, now: datetime) -> None:

@@ -102,6 +102,7 @@ class ItemIn(Deadline):
     title: Title
     note: Note = ""
     status: PlanStatus = "todo"
+    personal: Optional[bool] = None  # trabalho ou pessoal, no Ponto; quem não envia segue o último item da categoria
     position: Optional[Position] = None
     subitems: list[SubitemIn] = Field(default_factory=list, max_length=200)
 
@@ -116,6 +117,7 @@ class ItemPatch(Deadline):
     title: Title
     note: Note = ""
     status: PlanStatus = "todo"
+    personal: Optional[bool] = None  # quem não envia mantém o que está gravado
     plan_id: Optional[int] = None
     position: Optional[Position] = None
     shift_subitems: bool = False
@@ -125,7 +127,7 @@ class PlanIn(BaseModel):
     year: Year
     name: Name
     color: Optional[Color] = None
-    personal: bool = False
+    personal: bool = False  # arquivos da 1.7.5 e 1.7.6: vale para os itens que não dizem
     position: Optional[Position] = None
     items: list[ItemIn] = Field(default_factory=list, max_length=500)
 
@@ -133,7 +135,6 @@ class PlanIn(BaseModel):
 class PlanPatch(BaseModel):
     name: Name
     color: Optional[Color] = None
-    personal: Optional[bool] = None
 
 
 class CarryIn(BaseModel):

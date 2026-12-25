@@ -189,7 +189,7 @@ class Store:
 
     def _item(self, row: sqlite3.Row) -> dict:
         subs = self._all("planner_plan_subitems", "item_id = ?", (row["id"],))
-        return {"id": row["id"], "title": row["title"], "note": row["note"], "status": row["status"],
+        return {"id": row["id"], "title": row["title"], "note": row["note"], "status": row["status"], "personal": bool(row["personal"]),
                 "start": row["start_date"], "end": row["end_date"], "subitems": [self._subitem(s) for s in subs]}
 
     def item(self, item_id: int) -> dict:
@@ -200,7 +200,7 @@ class Store:
 
     def _plan(self, row: sqlite3.Row) -> dict:
         rows = self._all("planner_plan_items", "category_id = ?", (row["id"],))
-        return {"id": row["id"], "name": row["name"], "color": row["color"], "personal": bool(row["personal"]),
+        return {"id": row["id"], "name": row["name"], "color": row["color"],
                 "items": [self._item(r) for r in rows]}
 
     def plans(self, year: int) -> list[dict]:
@@ -222,21 +222,24 @@ class Store:
 
     def add_plan(self, body: m.PlanIn) -> dict:
         plan_id = self._insert("planner_plan_categories", year=body.year, name=body.name,
-                               color=body.color or self._free_color(body.year), personal=int(body.personal))
+                               color=body.color or self._free_color(body.year))
         self._place("planner_plan_categories", "year", body.year, plan_id, body.position)
         for item in body.items:
-            self.add_item(plan_id, item.model_copy(update={"position": None}))
+            self.add_item(plan_id, item.model_copy(update={"position": None, "personal": body.personal if item.personal is None else item.personal}))
         return self._plan(self._own("planner_plan_categories", plan_id))
 
     def save_plan(self, plan_id: int, body: m.PlanPatch) -> dict:
         row = self._own("planner_plan_categories", plan_id)
-        self._update("planner_plan_categories", plan_id, name=body.name, color=body.color or row["color"],
-                     personal=row["personal"] if body.personal is None else int(body.personal))
+        self._update("planner_plan_categories", plan_id, name=body.name, color=body.color or row["color"])
         return self._plan(self._own("planner_plan_categories", plan_id))
 
     def add_item(self, plan_id: int, body: m.ItemIn) -> dict:
         self._own("planner_plan_categories", plan_id)
-        item_id = self._insert("planner_plan_items", category_id=plan_id, title=body.title, note=body.note,
+        personal = body.personal
+        if personal is None:
+            siblings = self._all("planner_plan_items", "category_id = ?", (plan_id,))
+            personal = bool(siblings and siblings[-1]["personal"])
+        item_id = self._insert("planner_plan_items", category_id=plan_id, title=body.title, note=body.note, personal=int(personal),
                                status=body.status, start_date=body.start, end_date=body.end)
         self._place("planner_plan_items", "category_id", plan_id, item_id, body.position)
         for sub in body.subitems:
@@ -255,7 +258,7 @@ class Store:
                 m.check_inside(s["title"], start, end, body.start, body.end)
                 self._update("planner_plan_subitems", s["id"], start_date=start, end_date=end)
         self._update("planner_plan_items", item_id, title=body.title, note=body.note, status=body.status,
-                     start_date=body.start, end_date=body.end)
+                     personal=row["personal"] if body.personal is None else int(body.personal), start_date=body.start, end_date=body.end)
         plan_id = row["category_id"]
         if body.plan_id not in (None, plan_id):
             target = self._own("planner_plan_categories", body.plan_id)
@@ -297,12 +300,12 @@ class Store:
         if not self.can_carry(year):
             raise Conflict("Este ano já tem planos ou não há pendências no ano anterior.")
         for plan in self.plans(year - 1):
-            items = [m.ItemIn(title=i["title"], note=i["note"], status=i["status"],
+            items = [m.ItemIn(title=i["title"], note=i["note"], status=i["status"], personal=i["personal"],
                               subitems=[m.SubitemIn(title=s["title"], note=s["note"], checks=[c for c in s["checks"] if not c["done"]])
                                         for s in i["subitems"] if not s["done"]])
                      for i in plan["items"] if i["status"] != "done"]
             if items:
-                self.add_plan(m.PlanIn(year=year, name=plan["name"], color=plan["color"], personal=plan["personal"], items=items))
+                self.add_plan(m.PlanIn(year=year, name=plan["name"], color=plan["color"], items=items))
         return self.plans(year)
 
     # ------------------------------------------------------------ o ano

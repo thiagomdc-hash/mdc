@@ -21,8 +21,8 @@ def clock(monkeypatch):
 
 @pytest.fixture
 def work(client):
-    company, own = plan(client, name="Trabalho"), plan(client, name="Projetos", color="#2f7480", personal=True)
-    return {"a": item(client, company, title="Relatório"), "b": item(client, company, title="Curso"), "me": item(client, own, title="Meu site")}
+    company, own = plan(client, name="Trabalho"), plan(client, name="Projetos", color="#2f7480")
+    return {"a": item(client, company, title="Relatório"), "b": item(client, company, title="Curso"), "me": item(client, own, title="Meu site", personal=True)}
 
 
 def tap(c, action, time, item_id=None, day=DAY, n=[0]):
@@ -37,16 +37,35 @@ def plans(c, start=DAY, end=DAY):
     return {(p["title"], p["personal"]): p["seconds"] // 60 for p in r["plans"]}, r
 
 
-def test_category_is_company_or_personal(client):
+def test_each_item_is_work_or_personal(client):
     p = plan(client)
-    assert p["personal"] is False
-    save = lambda **kw: ok(client.put(f"{API}/plans/{p['id']}", json={"name": "Estudos", **kw}))
-    assert save(personal=True)["personal"] is True
-    assert save(name="Estudos II")["personal"] is True  # app antigo no aparelho não apaga
-    item(client, p)
+    a = item(client, p, title="Curso")
+    b = item(client, p, title="Violão", personal=True)
+    c = item(client, p, title="Escalas")  # quem não diz segue o último da categoria
+    assert [x["personal"] for x in (a, b, c)] == [False, True, True]
+    save = lambda **kw: ok(client.put(f"{API}/plan-items/{b['id']}", json={"title": "Violão", **kw}))
+    assert save(note="app antigo no aparelho não apaga")["personal"] is True
+    assert save(personal=False)["personal"] is False and save(personal=True)["personal"] is True
     data = ok(client.get(f"{API}/export"))
-    assert data["plans"][0]["personal"] is True
-    assert ok(client.post(f"{API}/plans/carry", json={"year": 2027}), 201)[0]["personal"] is True
+    assert [i["personal"] for i in data["plans"][0]["items"]] == [False, True, True]
+    assert [i["personal"] for i in ok(client.post(f"{API}/plans/carry", json={"year": 2027}), 201)[0]["items"]] == [False, True, True]
+
+
+def test_file_from_when_the_flag_was_on_the_category(client):
+    items = [{"title": "Violão"}, {"title": "Aula", "personal": False}]
+    made = ok(client.post(f"{API}/plans", json={"year": 2026, "name": "Meus", "personal": True, "items": items}), 201)
+    assert [i["personal"] for i in made["items"]] == [True, False]
+
+
+def test_item_turned_personal_leaves_the_company(client, work, clock):
+    clock("12:00")
+    tap(client, "company", "08:00", work["a"]["id"]); tap(client, "play", "08:00")
+    ok(client.put(f"{API}/plan-items/{work['b']['id']}", json={"title": "Curso", "personal": True}))  # não é o de agora: nada muda
+    clock("13:00")
+    ok(client.put(f"{API}/plan-items/{work['a']['id']}", json={"title": "Relatório", "personal": True}))
+    ok(client.put(f"{API}/plan-items/{work['a']['id']}", json={"title": "Relatório", "personal": True}))
+    clock("15:00")
+    assert plans(client)[0] == {("Relatório", False): 300, (None, False): 120}
 
 
 def test_hours_go_to_the_chosen_plan(client, other, work, clock):
@@ -179,13 +198,24 @@ def test_agents_do_not_see_it(client, work, clock):
         assert r.status_code == 200 and "Meu site" not in r.text and "essoal" not in r.text
 
 
-def test_old_database_gains_the_flag(tmp_path):
+@pytest.mark.parametrize("had_category_flag", [False, True])
+def test_old_database_gains_the_flag(tmp_path, had_category_flag):
     from app import planner
     from app.planner.schema import SCHEMA
     conn = sqlite3.connect(tmp_path / "old.db")
     conn.row_factory = sqlite3.Row
     line = next(x for x in SCHEMA.splitlines() if x.strip().startswith("personal "))
     conn.executescript(SCHEMA.replace(line + "\n", ""))
-    conn.execute("INSERT INTO planner_plan_categories (owner, year, name, color) VALUES ('pin', 2026, 'X', '#111111')")
-    planner.init(conn); planner.init(conn)
-    assert conn.execute("SELECT personal FROM planner_plan_categories").fetchone()[0] == 0
+    if had_category_flag:  # 1.7.5 e 1.7.6
+        conn.execute("ALTER TABLE planner_plan_categories ADD COLUMN personal INTEGER NOT NULL DEFAULT 0")
+    for n, name in enumerate(("Trabalho", "Meus"), 1):
+        conn.execute("INSERT INTO planner_plan_categories (id, owner, year, name, color) VALUES (?, 'pin', 2026, ?, '#111111')", (n, name))
+        conn.execute("INSERT INTO planner_plan_items (owner, category_id, title) VALUES ('pin', ?, 'X')", (n,))
+    if had_category_flag:
+        conn.execute("UPDATE planner_plan_categories SET personal = 1 WHERE id = 2")
+    planner.init(conn)
+    read = lambda: [r[0] for r in conn.execute("SELECT personal FROM planner_plan_items ORDER BY id")]
+    assert read() == [0, int(had_category_flag)]
+    conn.execute("UPDATE planner_plan_items SET personal = 0")
+    planner.init(conn)  # ao reiniciar, não volta a copiar da categoria
+    assert read() == [0, 0]

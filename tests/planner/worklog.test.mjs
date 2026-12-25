@@ -1,4 +1,4 @@
-/* Empresa ou pessoal, e em qual plano: conta (tasks.js) e telas do Ponto e do Planner. */
+/* Trabalho ou pessoal, e em qual plano: conta (tasks.js) e telas do Ponto e do Planner. */
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import "../../app/static/tasks.js";
@@ -32,8 +32,8 @@ const PLANS = [["Trabalho", "#7a5577", false, ["Relatório anual", "Treinamento"
 export async function plans(app, year = 2026) {
   const ids = {};
   for (const [name, color, personal, items] of PLANS) {
-    const p = await app.call("POST", "/api/planner/plans", { year, name, color, personal });
-    for (const title of items) ids[title] = (await app.call("POST", `/api/planner/plans/${p.id}/items`, { title, status: "doing", start: `${year}-12-01`, end: `${year}-12-30` })).id;
+    const p = await app.call("POST", "/api/planner/plans", { year, name, color });
+    for (const title of items) ids[title] = (await app.call("POST", `/api/planner/plans/${p.id}/items`, { title, personal, status: "doing", start: `${year}-12-01`, end: `${year}-12-30` })).id;
   }
   return ids;
 }
@@ -52,7 +52,7 @@ for (const width of [1280, 390]) {
       await page.waitForSelector(".wk");
       assert.match(await txt(page, ".wk"), /Trabalhando em\s+Sem plano/);
       await page.click("#swap"); await page.waitForSelector(".wop [data-id]:not([data-id=''])");
-      assert.match(await txt(page, ".wop"), /Empresa\s+Relatório anual\s+Treinamento\s+Sem plano\s+agora\s+Pessoal, não conta para a empresa\s+Meu site/);
+      assert.match(await txt(page, ".wop"), /Trabalho\s+Relatório anual\s+Treinamento\s+Sem plano\s+agora\s+Pessoal, não conta para a empresa\s+Meu site/);
       await page.click("text=Relatório anual");
       await page.waitForFunction(() => document.querySelector(".wk b").textContent === "Relatório anual");
       await page.clock.runFor(120000);
@@ -65,7 +65,7 @@ for (const width of [1280, 390]) {
       assert.equal(await txt(page, "#s-worked"), worked);
       assert.equal(await txt(page, "#s-pause"), "01:00");  // só o almoço
       assert.match(await txt(page, "#s-own"), /Projeto pessoal\s+00:0[45]/);
-      assert.match(await txt(page, ".co"), /Empresa em pausa, 07:2\d\s+Voltar/);
+      assert.match(await txt(page, ".co"), /Trabalho em pausa, 07:2\d\s+Voltar/);
       assert.equal(await page.isDisabled("#b-play"), true);
       await page.click("#b-pause");
       await page.waitForFunction(() => document.querySelector("#st-label").textContent === "Projeto pessoal em pausa");
@@ -123,7 +123,7 @@ test("corrigir, incluir e excluir trechos; dia e Relatórios", opts, async () =>
     await page.waitForFunction(() => document.querySelector(".pt-o").textContent.includes("00:30 no projeto pessoal"));
     await page.goto(`${app.base}/#/reports`);
     await page.waitForSelector(".hp");
-    assert.match(await txt(page, ".hp"), /Horas por plano\s+Empresa\s+07:00\s+Relatório anual\s+06:00\s+Sem plano\s+01:00\s+Pessoal\s+00:30\s+Meu site\s+00:30/);
+    assert.match(await txt(page, ".hp"), /Horas por plano\s+Trabalho\s+07:00\s+Relatório anual\s+06:00\s+Sem plano\s+01:00\s+Pessoal\s+00:30\s+Meu site\s+00:30/);
     assert.equal(await page.locator(".pt-ch i.p").count(), 1);
     await page.goto(`${app.base}/#/day/${D}`);
     await page.click(".o-pe button"); await page.click("#tk-del"); await page.click("#tk-del");
@@ -132,7 +132,7 @@ test("corrigir, incluir e excluir trechos; dia e Relatórios", opts, async () =>
   } finally { await app.stop(); }
 });
 
-test("Planner: categoria pessoal e horas no mês", opts, async () => {
+test("Planner: item de trabalho ou pessoal e horas no mês", opts, async () => {
   const app = await start({ now: at("18:00") });
   try {
     const ids = await plans(app);
@@ -143,12 +143,24 @@ test("Planner: categoria pessoal e horas no mês", opts, async () => {
     const rows = await page.locator(".pms button").allInnerTexts();
     assert.ok(rows.some((r) => /Relatório anual\s*4:00/.test(r)) && rows.some((r) => /Meu site\s*1:15 pessoal/.test(r)), rows.join("|"));
     await page.goto(`${app.base}/#/planos`); await page.waitForSelector(".kp");
-    await page.click(".kp >> text=Trabalho"); await page.click("text=Editar categoria");
-    assert.equal(await page.isChecked("[name=pe][value='0']"), true);
-    await page.check("[name=pe][value='1']", { force: true }); await page.click("#f button.go, #f [type=submit]");
-    await page.waitForFunction(() => !document.querySelector("dialog[open]"));
-    assert.equal((await app.call("GET", "/api/planner/year/2026")).plans[0].personal, true);
-    assert.equal((await app.call("GET", "/api/tasks/options")).every((o) => o.personal), true);
+    const saved = () => page.waitForFunction(() => !document.querySelector("dialog[open]"));
+    const chosen = () => page.$eval("[name=pe]:checked", (e) => e.value), options = async () => Object.fromEntries((await app.call("GET", "/api/tasks/options")).map((o) => [o.title, o.personal]));
+    await page.click("text=Treinamento"); await page.waitForSelector("dialog[open] .se");
+    assert.equal(await chosen(), "0");
+    await page.check("[name=pe][value='1']", { force: true }); await page.click("#f button.go"); await saved();
+    assert.deepEqual(await options(), { "Relatório anual": false, Treinamento: true, "Meu site": true });
+    // novo: começa como o último da categoria, muda com ela e respeita o que a pessoa marcou
+    await app.call("POST", "/api/planner/plans", { year: 2026, name: "Vazia", color: "#73753a" });
+    await page.reload(); await page.waitForSelector(".kp");
+    await page.click('[data-a="new-item"]'); await page.waitForSelector("dialog[open] .se");
+    assert.equal(await chosen(), "1");
+    await page.selectOption("#fc", { label: "Vazia" }); assert.equal(await chosen(), "0");
+    await page.selectOption("#fc", { label: "Projetos" }); assert.equal(await chosen(), "1");
+    await page.check("[name=pe][value='0']", { force: true });
+    await page.selectOption("#fc", { label: "Trabalho" }); assert.equal(await chosen(), "0");
+    await page.fill("#ft", "Proposta"); await page.click("#f button.go"); await saved();
+    assert.equal((await options()).Proposta, false);
+    assert.deepEqual(page.errors, []);
   } finally { await app.stop(); }
 });
 
