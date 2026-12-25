@@ -51,13 +51,13 @@ for (const width of [1280, 390]) {
       await page.clock.setSystemTime(new Date(`${at("16:24")}-03:00`));  // o servidor está adiante: os toques valem na hora do aparelho
       await page.waitForSelector(".wk");
       assert.match(await txt(page, ".wk"), /Trabalhando em\s+Sem plano/);
-      await page.click("#swap"); await page.waitForSelector(".wl [data-id]:not([data-id=''])");
-      assert.match(await txt(page, ".wl"), /Empresa\s+Relatório anual\s+Treinamento\s+Sem plano\s+agora\s+Pessoal, não conta para a empresa\s+Meu site/);
+      await page.click("#swap"); await page.waitForSelector(".wop [data-id]:not([data-id=''])");
+      assert.match(await txt(page, ".wop"), /Empresa\s+Relatório anual\s+Treinamento\s+Sem plano\s+agora\s+Pessoal, não conta para a empresa\s+Meu site/);
       await page.click("text=Relatório anual");
       await page.waitForFunction(() => document.querySelector(".wk b").textContent === "Relatório anual");
       await page.clock.runFor(120000);
       const worked = await txt(page, "#s-worked");
-      await page.click("#swap"); await page.click(".wl >> text=Meu site");
+      await page.click("#swap"); await page.click(".wop >> text=Meu site");
       await page.waitForFunction(() => document.querySelector("#st-label").textContent === "Projeto pessoal");
       await page.clock.runFor(5 * 60000);
       assert.match(await txt(page, "#timer"), /^00:0[45]/);
@@ -91,7 +91,7 @@ test("sem internet: a troca fica na fila e é enviada depois", opts, async () =>
     const page = await app.open("#/");
     await page.click("#swap"); await page.click("[data-close]");
     await page.route("**/api/**", (r) => r.abort());
-    await page.click("#swap"); await page.click(".wl >> text=Meu site");
+    await page.click("#swap"); await page.click(".wop >> text=Meu site");
     await page.waitForFunction(() => document.querySelector("#st-label").textContent === "Projeto pessoal" && S.pending.length === 2);
     await page.click("#b-stop");
     await page.waitForFunction(() => document.querySelector("#st-label").textContent.startsWith("Em pausa"));
@@ -151,3 +151,33 @@ test("Planner: categoria pessoal e horas no mês", opts, async () => {
     assert.equal((await app.call("GET", "/api/tasks/options")).every((o) => o.personal), true);
   } finally { await app.stop(); }
 });
+
+/* planner.css só carrega ao abrir o Planner e fica na página: nada do Ponto pode mudar depois disso. */
+for (const width of [1280, 390]) {
+  test(`o Ponto fica igual depois de passar pelo Planner (${width})`, opts, async () => {
+    const app = await start({ now: at("16:24") });
+    try {
+      const ids = await plans(app);
+      await workday(app, D, "start 08:04, pause 12:02, resume 13:01, pause 15:12", "Presencial");
+      await app.call("POST", `/api/day/${D}/tasks`, { item_id: ids["Relatório anual"], time: "08:04" });
+      await app.call("POST", `/api/day/${D}/tasks`, { item_id: ids["Meu site"], time: "15:12" });
+      const looks = (page, sel) => page.$$eval(`${sel}, ${sel} *`, (all) => all.map((e) => {
+        const b = e.getBoundingClientRect(), c = getComputedStyle(e);
+        return [e.tagName, e.className?.baseVal ?? e.className, Math.round(b.left), Math.round(b.width), Math.round(b.height), c.display, c.color, c.backgroundColor, c.fontSize, c.fontWeight, c.margin, c.padding].join("|");
+      }));
+      const tour = async (planner) => {
+        const page = await app.open(planner ? "#/planos" : "#/", { width }), out = {};
+        if (planner) { await page.waitForSelector(".kp"); await page.evaluate(() => { location.hash = "#/"; }); }
+        await page.waitForSelector("#swap"); assert.equal(await page.locator("#planner-css").count(), planner ? 1 : 0);
+        out.hoje = await looks(page, ".wk");
+        await page.click("#swap"); await page.waitForSelector("dialog[open]"); out.trocar = await looks(page, "dialog[open]"); await page.click("[data-close]");
+        await page.click(".o-pe button"); await page.waitForSelector("#tk-form"); out.corrigir = await looks(page, "dialog[open]"); await page.click("[data-close]");
+        await page.evaluate(() => { location.hash = "#/reports"; }); await page.waitForSelector(".hp"); out.relatorios = await looks(page, ".hp");
+        assert.deepEqual(page.errors, []);
+        return out;
+      };
+      const direct = await tour(false), after = await tour(true);
+      for (const k of Object.keys(direct)) assert.deepEqual(after[k], direct[k], k);
+    } finally { await app.stop(); }
+  });
+}

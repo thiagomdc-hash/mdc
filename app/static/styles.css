@@ -429,16 +429,16 @@ dialog.sgd { width: min(560px,calc(100vw - 32px)); background: #f4f3ee; -webkit-
 .wk .pt-l { margin-left: auto; flex: none; }
 .pt-h .wk .co { font-size: 13px; color: #4c4c47; }
 .wk .co b { color: #111; font-weight: 600; font-variant-numeric: tabular-nums; }
-.wk i, .wl i, .hp i { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--c,#77776f); }
-.wk i.no, .wl i.no, .hp i.no { background: none; box-shadow: inset 0 0 0 1px #77776f; }
-.wl { max-height: min(56vh,460px); overflow-y: auto; margin-top: 6px; }
-.wl h3 { font-size: 12px; line-height: 18px; font-weight: 600; color: #4c4c47; margin: 16px 0 2px; }
-.wl button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; border-top: 1px solid var(--sp); font-size: 14px; text-align: left; cursor: pointer; }
-.wl h3+button { border-top: 0; }
-.wl button span { min-width: 0; overflow-wrap: anywhere; }
-.wl button:hover span { text-decoration: underline; text-underline-offset: 3px; }
-.wl .on { font-weight: 600; }
-.wl em { margin-left: auto; font-style: normal; font-weight: 400; font-size: 13px; color: #4c4c47; }
+.wk i, .wop i, .hp i { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--c,#77776f); }
+.wk i.no, .wop i.no, .hp i.no { background: none; box-shadow: inset 0 0 0 1px #77776f; }
+.wop { outline: 0; max-height: min(56vh,460px); overflow-y: auto; margin-top: 6px; }
+.wop h3 { font-size: 12px; line-height: 18px; font-weight: 600; color: #4c4c47; margin: 16px 0 2px; }
+.wop button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; border-top: 1px solid var(--sp); font-size: 14px; text-align: left; cursor: pointer; }
+.wop h3+button { border-top: 0; }
+.wop button span { min-width: 0; overflow-wrap: anywhere; }
+.wop button:hover span { text-decoration: underline; text-underline-offset: 3px; }
+.wop .on { font-weight: 600; }
+.wop em { margin-left: auto; font-style: normal; font-weight: 400; font-size: 13px; color: #4c4c47; }
 .hp { margin-top: 18px; }
 .hp h4 { display: flex; justify-content: space-between; font-size: 13px; line-height: 20px; font-weight: 600; margin: 10px 0 0; padding-top: 10px; border-top: 1px solid var(--sp); font-variant-numeric: tabular-nums; }
 .hp p { display: flex; align-items: center; gap: 8px; margin: 6px 0 0; font-size: 13px; line-height: 20px; color: #4c4c47; }
