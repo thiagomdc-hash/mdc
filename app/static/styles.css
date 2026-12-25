@@ -240,6 +240,11 @@ dialog .err { font-size: 11.5px; color: #7d2216; }
 .pt-o .o-fi::before { display: none; }
 .pt-o li:last-child::before { bottom: 6px; background: linear-gradient(currentColor,transparent); color: #567d68; }
 .pt-o li.o-pa:last-child::before { color: #a57d2f; }
+.pt-o .o-pe i, .pt-o .o-pe::before { background: var(--c,#2f7480); }
+.pt-o .o-pp i, .pt-o .o-pp::before { background: #a57d2f; }
+.pt-o .o-tr i { background: #fff; box-shadow: inset 0 0 0 2px var(--c,#77776f); }
+.pt-o li.o-pe:last-child::before { color: var(--c,#2f7480); }
+.pt-o li.o-pp:last-child::before { color: #a57d2f; }
 .pt-o b { font-weight: 600; }
 .pt-o time { font-variant-numeric: tabular-nums; }
 .pt-o small { grid-column: 1/-1; font-size: 12px; line-height: 18px; color: #4c4c47; }
@@ -414,3 +419,34 @@ dialog.sgd { width: min(560px,calc(100vw - 32px)); background: #f4f3ee; -webkit-
   .fld::before { content: ""; position: absolute; inset: -18px 0 8.5px; z-index: -1; border-image: linear-gradient(#fff,#fff) 0 fill / 0 / 0 100vmax; }
 }
 @media (min-height:481px) and (max-width:640px) { html { scroll-padding-top: 124px; } }
+
+/* ---- plano de agora, projeto pessoal e horas por plano */
+.pt-s.s-own i { background: var(--c); }
+.pt-h .wk { box-sizing: border-box; width: 100%; max-width: 330px; border-top: 1px solid var(--sp); margin: 26px auto 0; padding-top: 12px; text-align: left; }
+.wk>small { display: block; font-size: 12px; line-height: 18px; color: #4c4c47; }
+.pt-h .wk p { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 14px; line-height: 24px; }
+.wk p>b { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wk .pt-l { margin-left: auto; flex: none; }
+.pt-h .wk .co { font-size: 13px; color: #4c4c47; }
+.wk .co b { color: #111; font-weight: 600; font-variant-numeric: tabular-nums; }
+.wk i, .wl i, .hp i { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--c,#77776f); }
+.wk i.no, .wl i.no, .hp i.no { background: none; box-shadow: inset 0 0 0 1px #77776f; }
+.wl { max-height: min(56vh,460px); overflow-y: auto; margin-top: 6px; }
+.wl h3 { font-size: 12px; line-height: 18px; font-weight: 600; color: #4c4c47; margin: 16px 0 2px; }
+.wl button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; border-top: 1px solid var(--sp); font-size: 14px; text-align: left; cursor: pointer; }
+.wl h3+button { border-top: 0; }
+.wl button span { min-width: 0; overflow-wrap: anywhere; }
+.wl button:hover span { text-decoration: underline; text-underline-offset: 3px; }
+.wl .on { font-weight: 600; }
+.wl em { margin-left: auto; font-style: normal; font-weight: 400; font-size: 13px; color: #4c4c47; }
+.hp { margin-top: 18px; }
+.hp h4 { display: flex; justify-content: space-between; font-size: 13px; line-height: 20px; font-weight: 600; margin: 10px 0 0; padding-top: 10px; border-top: 1px solid var(--sp); font-variant-numeric: tabular-nums; }
+.hp p { display: flex; align-items: center; gap: 8px; margin: 6px 0 0; font-size: 13px; line-height: 20px; color: #4c4c47; }
+.hp p span { min-width: 0; overflow-wrap: anywhere; }
+.hp em { margin-left: auto; font-style: normal; color: #111; font-variant-numeric: tabular-nums; }
+.ck .pt-g header p .p { background: #2f7480; }
+.pt-ch div i.p { width: 12%; margin-left: 3px; background: #2f7480; box-shadow: none; }
+#ev-plan[hidden], #ev-note[hidden], #ev-end[hidden] { display: none; }
+.pt-r.hs small { white-space: normal; }
+.pt-g header h3 { white-space: nowrap; }
+@media (max-width: 640px) { .pt-g header p { font-size: 11.5px; } .ck .pt-g header p i { width: 9px; height: 9px; margin: 0 4px 0 9px; } }

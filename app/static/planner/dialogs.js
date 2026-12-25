@@ -139,19 +139,26 @@ export function openType(ctx, type) {
 }
 
 // ------------------------------------------------------------ planos
-const colorField = (value) => `<fieldset class="cf"><legend>Marcador</legend>${PLAN_COLORS.map(([c, name]) => `<label title="${name}"><input type="radio" name="co" value="${c}" aria-label="${name}" ${c === value ? "checked" : ""}><i style="--c:${c}"></i></label>`).join("")}</fieldset>`;
+/** Última bolinha: abre o seletor de cor do aparelho. Já escolhida, mostra a cor; senão, um +. */
+const otherColor = (value) => {
+  const own = !PLAN_COLORS.some(([c]) => c === value);
+  return `<label title="Outra cor" class="oc ${own ? "" : "em"}"><input type="radio" name="co" value="${own ? value : ""}" tabindex="-1" aria-hidden="true" ${own ? "checked" : ""}><i style="--c:${own ? value : "transparent"}"></i><input type="color" id="co" value="${own ? value : "#4b678c"}" aria-label="Outra cor"></label>`;
+};
+const colorField = (value) => `<fieldset class="cf"><legend>Cor</legend>${PLAN_COLORS.map(([c, name]) => `<label title="${name}"><input type="radio" name="co" value="${c}" aria-label="${name}" ${c === value ? "checked" : ""}><i style="--c:${c}"></i></label>`).join("")}${otherColor(value)}</fieldset>`;
 const SUB = ["title", "start", "end", "done"], SUB_ALL = [...SUB, "note", "checks"];  // sem os dois últimos, o servidor mantém os gravados
 const itemFields = (i) => pick(i, ["title", "note", "status", "start", "end"]);
 export const findItem = (data, id) => { for (const plan of allPlans(data)) for (const item of plan.items) if (item.id === +id) return { plan, item, partial: !data.plans.includes(plan) }; return {}; };
 export const findSubitem = (data, id) => { for (const plan of allPlans(data)) for (const item of plan.items) for (const sub of item.subitems) if (sub.id === +id) return { plan, item, sub }; return {}; };
 
+const ownerField = (personal) => `<fieldset class="se"><legend>As horas contam para</legend><div>${[["0", "Empresa"], ["1", "Pessoal"]].map(([v, name]) => `<label><input type="radio" name="pe" value="${v}" ${(v === "1") === personal ? "checked" : ""}><span>${name}</span></label>`).join("")}</div><small>Fora da meta, do saldo e do espelho de ponto</small></fieldset>`;
+
 export function openPlan(ctx, plan) {
   const { data, year } = ctx.state, used = data.plans.map((p) => p.color);
   const free = PLAN_COLORS.map((c) => c[0]).find((c) => !used.includes(c)) || PLAN_COLORS[used.length % PLAN_COLORS.length][0];
-  const read = () => ({ name: text("#ft", "Preencha o nome."), color: $(".cf input:checked").value });
+  const read = () => ({ name: text("#ft", "Preencha o nome."), color: $(".cf input:checked").value, personal: $("[name=pe]:checked").value === "1" });
   let confirmed = !plan?.items.length;
-  show(ctx, plan ? "Editar categoria" : "Nova categoria", field("ft", "Nome", plan?.name || "", 60) + colorField(plan?.color || free), {
-    save: () => (plan ? change(`/plans/${plan.id}`, read(), pick(plan, ["name", "color"]), "Categoria alterada.") : create("/plans", { ...read(), year }, "Categoria criada.")),
+  show(ctx, plan ? "Editar categoria" : "Nova categoria", field("ft", "Nome", plan?.name || "", 60) + colorField(plan?.color || free) + ownerField(!!plan?.personal), {
+    save: () => (plan ? change(`/plans/${plan.id}`, read(), pick(plan, ["name", "color", "personal"]), "Categoria alterada.") : create("/plans", { ...read(), year }, "Categoria criada.")),
     remove: plan && (async () => {
       const n = plan.items.length;
       if (!confirmed) {
@@ -161,9 +168,14 @@ export function openPlan(ctx, plan) {
         return null;
       }
       const items = plan.items.map((i) => ({ ...itemFields(i), subitems: i.subitems.map((s) => pick(s, SUB_ALL)) }));
-      return erase(`/plans/${plan.id}`, "/plans", { year, name: plan.name, color: plan.color, position: data.plans.indexOf(plan), items }, "Categoria excluída.");
+      return erase(`/plans/${plan.id}`, "/plans", { year, name: plan.name, color: plan.color, personal: plan.personal, position: data.plans.indexOf(plan), items }, "Categoria excluída.");
     }),
   });
+  $("#co").oninput = $("#co").onclick = ({ target }) => {
+    const box = target.closest("label"), radio = box.querySelector("[type=radio]");
+    box.classList.remove("em"); radio.checked = true; radio.value = target.value;
+    box.querySelector("i").style.setProperty("--c", target.value);
+  };
 }
 
 export function openItem(ctx, { plan, item, partial, status }) {

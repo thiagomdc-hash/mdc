@@ -36,7 +36,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 from starlette.background import BackgroundTask
 
-from app import agents, planner
+from app import agents, planner, worklog
 
 # ---------------------------------------------------------------------------
 # Configuração
@@ -95,7 +95,7 @@ TRANSITIONS: dict[str, dict[str, str]] = {
     "closed": {"resume": "working"},
 }
 # Versão do app. Ao mudar, atualize também APP_VERSION em static/app.js e o CACHE em static/sw.js.
-APP_VERSION = "1.7.4"
+APP_VERSION = "1.7.5"
 
 WEEKDAYS_PT = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"]
 
@@ -328,6 +328,7 @@ def init_db() -> None:
         conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_events_client ON time_events(client_id)")
         _seed_invited_emails(conn)
         planner.init(conn)
+        worklog.init(conn)
         agents.init(conn)
 
 
@@ -577,6 +578,9 @@ def day_payload(conn: sqlite3.Connection, owner: str, session: dict, now: Option
     target = target_minutes_for(d, settings, hol, off)
     evs = session_events(conn, session["id"]) if session.get("id") else []
     calc = compute_day(evs, now, target, settings)
+    active = worklog.running(conn, owner, fmt_ts(now))
+    if active and active["kind"] == "personal":  # a pausa da empresa é de propósito
+        calc["alerts"] = [a for a in calc["alerts"] if a["kind"] != "pause_too_long"]
     last = evs[-1] if evs else None
     return {
         "work_date": session["work_date"],
@@ -587,6 +591,7 @@ def day_payload(conn: sqlite3.Connection, owner: str, session: dict, now: Option
         "holiday": hol.get(d.isoformat()),
         "day_off": off.get(d.isoformat()),
         **calc,
+        "tasks": worklog.around(conn, owner, session["work_date"]),
         "worked_hms": hms(calc["worked_seconds"]),
         "pause_hms": hms(calc["pause_seconds"]),
         "balance_hms": hms(calc["balance_seconds"], signed=True),
@@ -674,8 +679,18 @@ def sync_event(conn: sqlite3.Connection, owner: str, client_id: str, action: str
         " VALUES (?, ?, ?, ?, ?, ?, ?)",
         (session["id"], ev_type, fmt_ts(ts), source, note, fmt_ts(now), client_id),
     )
+    if ev_type in ("start", "resume"):
+        worklog.close_personal(conn, owner, fmt_ts(ts), now)
     refresh_status(conn, session["id"])
     return {"client_id": client_id, "status": "applied", "event_type": ev_type, "ts": fmt_ts(ts)}
+
+
+def sync_task(conn: sqlite3.Connection, owner: str, client_id: str, kind: str, ts_str: str, item_id: Optional[int], now: datetime) -> dict:
+    """Troca de plano ou projeto pessoal. Não mexe na jornada: a pausa da empresa vem como marcação própria."""
+    if conn.execute("SELECT 1 FROM time_tasks WHERE client_id = ?", (client_id,)).fetchone():
+        return {"client_id": client_id, "status": "duplicate"}
+    worklog.add(conn, owner, fmt_ts(min(parse_ts(ts_str), now)), kind, item_id, now, client_id)
+    return {"client_id": client_id, "status": "applied"}
 
 
 def apply_action(conn: sqlite3.Connection, owner: str, action: str, source: str, note: Optional[str] = None) -> dict:
@@ -694,6 +709,8 @@ def apply_action(conn: sqlite3.Connection, owner: str, action: str, source: str,
         "INSERT INTO time_events (session_id, event_type, ts, source, note, created_at) VALUES (?, ?, ?, ?, ?, ?)",
         (session["id"], ev_type, fmt_ts(ts), source, note, fmt_ts(now)),
     )
+    if ev_type in ("start", "resume"):
+        worklog.close_personal(conn, owner, fmt_ts(ts), now)
     refresh_status(conn, session["id"])
     session = dict(conn.execute("SELECT * FROM daily_sessions WHERE id = ?", (session["id"],)).fetchone())
     return day_payload(conn, owner, session, now)
@@ -1002,7 +1019,8 @@ class LoginIn(BaseModel):
 
 class SyncItem(BaseModel):
     client_id: str = Field(min_length=8, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
-    action: Literal["play", "pause", "stop_end", "stop_pause"]
+    action: Literal["play", "pause", "stop_end", "stop_pause", "company", "personal", "personal_pause", "personal_stop"]
+    item_id: Optional[int] = None  # plano escolhido, em "company" e "personal"
     ts: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$")
     note: Optional[str] = Field(None, max_length=500)
 
@@ -1015,6 +1033,12 @@ class EventIn(BaseModel):
     event_type: Literal["start", "pause", "resume", "stop"]
     time: str = Field(description="HH:MM ou HH:MM:SS, ou timestamp ISO completo")
     note: Optional[str] = None
+
+
+class TaskIn(BaseModel):
+    item_id: Optional[int] = None  # vazio: "Sem plano"
+    time: str = Field(description="HH:MM ou HH:MM:SS")
+    end: Optional[str] = None      # só nos projetos pessoais
 
 
 class EventPatch(BaseModel):
@@ -1343,6 +1367,9 @@ def sync(body: SyncIn, ident: tuple[str, str] = Depends(identity)):
             except ValueError:
                 results.append({"client_id": item.client_id, "status": "invalid", "reason": "Horário inválido"})
                 continue
+            if item.action not in ACTION_MAP:
+                results.append(sync_task(conn, owner, item.client_id, item.action, item.ts, item.item_id, now))
+                continue
             results.append(sync_event(conn, owner, item.client_id, item.action, item.ts, item.note, now))
         status_payload = day_payload(conn, owner, active_session(conn, owner, now), now)
     return {"results": results, "status": status_payload}
@@ -1445,6 +1472,8 @@ def add_event(work_date: str, body: EventIn, ident: tuple[str, str] = Depends(id
             " VALUES (?, ?, ?, 'manual', ?, NULL, ?, ?)",
             (s["id"], body.event_type, ts, body.note, fmt_ts(n), fmt_ts(n)),
         )
+        if body.event_type in ("start", "resume"):
+            worklog.close_personal(conn, owner, ts, n)
         refresh_status(conn, s["id"])
         return day_payload(conn, owner, _session_by_date(conn, owner, work_date))
 
@@ -1480,6 +1509,7 @@ def clear_day(work_date: str, ident: tuple[str, str] = Depends(identity)):
     _, owner = ident
     with db() as conn:
         s = _session_by_date(conn, owner, work_date)
+        worklog.clear_day(conn, owner, work_date)
         if not s:
             return day_payload(conn, owner, {"work_date": work_date, "id": None, "tag": None, "note": None})
         conn.execute("DELETE FROM time_events WHERE session_id = ?", (s["id"],))
@@ -1497,6 +1527,90 @@ def delete_event(event_id: int, ident: tuple[str, str] = Depends(identity)):
         conn.execute("DELETE FROM time_events WHERE id = ?", (event_id,))
         refresh_status(conn, s["id"])
         return day_payload(conn, owner, _session_by_date(conn, owner, s["work_date"]))
+
+
+# ---------------------------------------------------------------------------
+# Em que plano estou trabalhando (app/worklog.py)
+# ---------------------------------------------------------------------------
+@app.get("/api/tasks/options")
+def task_options(ident: tuple[str, str] = Depends(identity)):
+    with db() as conn:
+        return worklog.options(conn, ident[1], now_local().date())
+
+
+def _task_times(conn: sqlite3.Connection, owner: str, day: str, body: TaskIn, personal: bool) -> tuple[str, Optional[str]]:
+    now, start = now_local(), resolve_ts(day, body.time)
+    end = resolve_ts(day, body.end) if body.end and personal else None
+    if end and end <= start:  # passou da meia-noite
+        end = fmt_ts(parse_ts(end) + timedelta(days=1))
+    if parse_ts(end or start) > now + timedelta(minutes=1):
+        raise HTTPException(422, "Não é possível registrar um horário no futuro.")
+    if personal:
+        low = (date.fromisoformat(start[:10]) - timedelta(days=1)).isoformat()
+        for s in conn.execute("SELECT id FROM daily_sessions WHERE owner = ? AND work_date BETWEEN ? AND ?", (owner, low, (end or start)[:10])).fetchall():
+            for state, a, b in worklog.intervals(session_events(conn, s["id"]), now):
+                if state == "working" and a < parse_ts(end or start) + timedelta(seconds=not end) and parse_ts(start) < b:
+                    raise HTTPException(422, f"A jornada estava em andamento das {a:%H:%M} às {b:%H:%M}. Marque a pausa da empresa antes.")
+    return start, end
+
+
+@app.post("/api/day/{work_date}/tasks", status_code=201)
+def add_task(work_date: str, body: TaskIn, ident: tuple[str, str] = Depends(identity)):
+    _, owner = ident
+    with db() as conn:
+        pick = worklog.item(conn, owner, body.item_id)
+        if body.item_id is not None and not pick:
+            raise HTTPException(404, "Plano não encontrado")
+        personal = bool(pick and pick["personal"])
+        if personal and not body.end and work_date != now_local().date().isoformat():
+            raise HTTPException(422, "Informe até que horas foi o projeto pessoal.")
+        start, end = _task_times(conn, owner, work_date, body, personal)
+        now = now_local()
+        worklog.add(conn, owner, start, "personal" if personal else "company", body.item_id, now)
+        if end:
+            worklog.add(conn, owner, end, "personal_stop", None, now)
+    return {"ok": True}
+
+
+def _task_or_404(conn: sqlite3.Connection, owner: str, task_id: int) -> sqlite3.Row:
+    row = conn.execute("SELECT * FROM time_tasks WHERE id = ? AND owner = ?", (task_id, owner)).fetchone()
+    if not row:
+        raise HTTPException(404, "Registro não encontrado")
+    return row
+
+
+@app.put("/api/tasks/{task_id}")
+def save_task(task_id: int, body: TaskIn, ident: tuple[str, str] = Depends(identity)):
+    """Corrige o plano e os horários. Empresa e pessoal não se misturam: para trocar, exclua e inclua."""
+    _, owner = ident
+    with db() as conn:
+        row = _task_or_404(conn, owner, task_id)
+        personal, same = row["kind"] == "personal", body.item_id == row["item_id"]
+        pick = worklog.item(conn, owner, body.item_id)
+        if not same and (row["kind"] not in ("company", "personal") or (body.item_id is not None and not pick)
+                         or bool(pick and pick["personal"]) != personal):
+            raise HTTPException(422, "Escolha um plano do mesmo grupo.")
+        start, end = _task_times(conn, owner, row["ts"][:10], body, personal)
+        closing = worklog.end_row(conn, owner, row) if end else None
+        conn.execute("UPDATE time_tasks SET ts = ? WHERE id = ?", (start, task_id))
+        if not same:
+            conn.execute("UPDATE time_tasks SET item_id = ?, title = ?, category = ?, color = ? WHERE id = ?",
+                         (pick and pick["id"], pick and pick["title"], pick and pick["category"], pick and pick["color"], task_id))
+        if closing:
+            conn.execute("UPDATE time_tasks SET ts = ? WHERE id = ?", (end, closing["id"]))
+        elif end:
+            worklog.add(conn, owner, end, "personal_stop", None, now_local())
+    return {"ok": True}
+
+
+@app.delete("/api/tasks/{task_id}")
+def delete_task(task_id: int, ident: tuple[str, str] = Depends(identity)):
+    _, owner = ident
+    with db() as conn:
+        row = _task_or_404(conn, owner, task_id)
+        closing = worklog.end_row(conn, owner, row) if row["kind"] == "personal" else None
+        conn.execute("DELETE FROM time_tasks WHERE id IN (?, ?)", (task_id, closing["id"] if closing else task_id))
+    return {"ok": True}
 
 
 # ---------------------------------------------------------------------------
@@ -1556,6 +1670,10 @@ def build_report(conn: sqlite3.Connection, owner: str, start: date, end: date, t
         })
         d += timedelta(days=1)
 
+    work = worklog.summary(conn, owner, start.isoformat(), end.isoformat(), now, {x["date"] for x in days if x["included"]} if tag else None)
+    for x in days:
+        x["personal_seconds"], x["personal_pause_seconds"] = work["days"].get(x["date"], [0, 0])
+
     inc = [x for x in days if x["included"] and not x["future"]]
     worked_days = [x for x in inc if x["worked_seconds"] > 0]
     total_worked = sum(x["worked_seconds"] for x in inc)
@@ -1580,6 +1698,7 @@ def build_report(conn: sqlite3.Connection, owner: str, start: date, end: date, t
             "expected_seconds": sum(x["target_minutes"] * 60 for x in inc),
         },
         "days": days,
+        "plans": work["plans"],
     }
 
 
@@ -1792,12 +1911,14 @@ def delete_holiday(holiday_id: int, _: str = Depends(require_auth)):
 # Planner (app/planner): mesmas contas, mesmo banco, tabelas próprias
 # ---------------------------------------------------------------------------
 def planner_hours(conn: sqlite3.Connection, owner: str, start: str, end: str) -> dict:
-    """Por dia, [segundos trabalhados, segundos da meta]; vazio se não houve trabalho no período."""
+    """Por dia, [segundos trabalhados, segundos da meta], vazio se não houve trabalho no período;
+    por plano, [segundos da empresa, segundos pessoais] desde o começo."""
     days = build_report(conn, owner, date.fromisoformat(start), date.fromisoformat(end), None)["days"]
     rows = {d["date"]: [d["worked_seconds"], d["target_minutes"] * 60] for d in days}
     used = any(worked for worked, _ in rows.values())
     return {"targets": get_settings(conn, owner)["weekday_targets"],
-            "days": {k: v for k, v in rows.items() if any(v)} if used else {}}
+            "days": {k: v for k, v in rows.items() if any(v)} if used else {},
+            "plans": worklog.item_totals(conn, owner, now_local())}
 
 
 app.include_router(planner.create_router(db, identity, lambda: now_local(), planner_hours), prefix="/api/planner")

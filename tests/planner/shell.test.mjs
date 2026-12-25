@@ -58,6 +58,9 @@ test("trocar de ano e filtrar pela legenda", opts, async () => {
   assert.match(await page.textContent("#hd"), /Começa em 8 dias/);
   assert.equal(await page.textContent(".mt0 h2"), "Janeiro");
   assert.match(await page.textContent(".pz title"), /31 de março, termina: Aprender a usar planilhas/);
+  // seta de base larga virada para o dia, sem encostar no centro (raio 60) nem na marca do dia (raio 74)
+  const radii = await page.evaluate(() => document.querySelector(".pz path").getAttribute("d").match(/-?[\d.]+ -?[\d.]+/g).map((p) => Math.hypot(...p.split(" ").map(Number))));
+  assert.ok(Math.max(...radii) < 73 && Math.min(...radii) > 64, `raios ${radii}`);
 });
 
 test("mês ampliado abre com dois cliques e volta sem mudar a altura", opts, async () => {
@@ -119,4 +122,26 @@ test("o app se chama Orbita; Ponto e Planner são as áreas dele", opts, async (
   for (const [hash, title] of [["#/", /Orbita$/], ["#/reports", /^Orbita$/], ["#/ano", /Orbita$/]]) { const page = await app.open(hash); await page.waitForSelector("#hd .ln0"); await page.waitForTimeout(200); assert.match(await page.title(), title); await page.close(); }
   let page = await app.open("#/settings"); await page.waitForSelector('#app-version:has-text("Orbita v")'); await page.close();
   page = await app.open("", { cookie: null }); assert.equal(await page.textContent(".login h1"), "Orbita");
+});
+
+test("dia com mais de uma data divide a marca em partes iguais", opts, async () => {
+  const own = await start({ now: "2027-01-12T12:00:00" });
+  try {
+    const { types } = await own.call("GET", "/api/planner/year/2027"), id = (name) => types.find((x) => x.name === name).id;
+    const add = (title, start, end, type) => own.call("POST", "/api/planner/events", { title, start, end, note: "", type_id: id(type), status: "ok" });
+    await add("Férias", "2027-01-01", "2027-01-08", "Férias");
+    await add("Visita", "2027-01-05", "2027-01-05", "Visita");
+    await add("Outra visita", "2027-01-05", "2027-01-05", "Visita");
+    await add("Prazo", "2027-01-06", "2027-01-06", "Prazo");
+    await add("Passeio", "2027-01-06", "2027-01-06", "Passeio");
+    const page = await own.open("#/ano");
+    const stops = (day) => page.$$eval(`#dc2027-01-${day} stop`, (s) => s.map((x) => +x.getAttribute("offset")));
+    assert.deepEqual(await stops("01"), [0, 0.5, 0.5, 1], "férias e feriado");
+    assert.deepEqual(await stops("05"), [0, 0.5, 0.5, 1], "duas visitas contam uma cor");
+    assert.deepEqual(await stops("06"), [0, 0.3333, 0.3333, 0.6667, 0.6667, 1]);
+    assert.deepEqual(await stops("07"), [], "uma data só, uma cor só");
+    const mark = (day) => page.$eval(`.st0 [data-d="2027-01-${day}"] .mk`, (e) => getComputedStyle(e).backgroundImage);
+    assert.match(await mark("06"), /linear-gradient/); assert.equal(await mark("07"), "none");
+    assert.deepEqual(page.errors, []);
+  } finally { await own.stop(); }
 });

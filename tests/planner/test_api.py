@@ -275,7 +275,8 @@ def test_move_and_order(client):
 def test_category_color(client):
     made = [plan(client, name=str(n)) for n in range(8)]
     assert [p["color"] for p in made] == COLORS + [COLORS[0]]
-    assert client.post(f"{API}/plans", json={"year": 2026, "name": "x", "color": "#123456"}).status_code == 422
+    assert client.post(f"{API}/plans", json={"year": 2026, "name": "x", "color": "azul"}).status_code == 422
+    assert plan(client, name="Livre", color="#12ab56")["color"] == "#12ab56"
     c = ok(client.put(f"{API}/plans/{made[1]['id']}", json={"name": "Trocada", "color": COLORS[5]}))
     assert (c["name"], c["color"]) == ("Trocada", COLORS[5])
     item(client, made[1])

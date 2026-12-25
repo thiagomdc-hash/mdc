@@ -7,6 +7,7 @@ from typing import Annotated, Literal, Optional
 
 from pydantic import AfterValidator, BaseModel, Field, StringConstraints, model_validator
 
+# sugeridas às categorias novas; a pessoa pode escolher qualquer outra
 PLAN_COLORS = ("#7a5577", "#2f7480", "#73753a", "#a3557a", "#6a63a0", "#7d5f48", "#4a4a46")
 MIN_YEAR, MAX_YEAR = 1970, 2100
 
@@ -23,12 +24,6 @@ def _iso(value: str) -> str:
     return value
 
 
-def _plan_color(value: str) -> str:
-    if value not in PLAN_COLORS:
-        raise ValueError("Escolha uma das cores da lista.")
-    return value
-
-
 IsoDate = Annotated[str, AfterValidator(_iso)]
 Year = Annotated[int, Field(ge=MIN_YEAR, le=MAX_YEAR)]
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
@@ -37,7 +32,6 @@ Note = Annotated[str, StringConstraints(strip_whitespace=True, max_length=300)]
 LongNote = Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)]
 Task = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 Color = Annotated[str, StringConstraints(pattern=r"^#[0-9a-f]{6}$", to_lower=True)]
-PlanColor = Annotated[str, AfterValidator(_plan_color)]
 EventStatus = Literal["tbd", "ok", "cancelled", "unsure"]
 PlanStatus = Literal["todo", "doing", "partial", "stopped", "done"]
 Position = Annotated[int, Field(ge=0, le=10_000)]
@@ -130,14 +124,16 @@ class ItemPatch(Deadline):
 class PlanIn(BaseModel):
     year: Year
     name: Name
-    color: Optional[PlanColor] = None
+    color: Optional[Color] = None
+    personal: bool = False
     position: Optional[Position] = None
     items: list[ItemIn] = Field(default_factory=list, max_length=500)
 
 
 class PlanPatch(BaseModel):
     name: Name
-    color: Optional[PlanColor] = None
+    color: Optional[Color] = None
+    personal: Optional[bool] = None
 
 
 class CarryIn(BaseModel):

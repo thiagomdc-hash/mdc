@@ -3,7 +3,7 @@
 Um app, dois espaços:
 
 - **Ponto:** registra a jornada com Iniciar, Pausa e Encerrar, prevê a hora de ir embora e gera relatórios com linha de
-  meta, banco de horas e CSV. Funciona sem internet e tem endpoints prontos para widgets no Android.
+  meta, banco de horas e CSV. Em “Trabalhando em” se escolhe o plano do momento, da empresa ou pessoal. Funciona sem internet e tem endpoints prontos para widgets no Android.
 - **Planner:** o ano em doze rodas, com datas por tipo, períodos de trabalho, feriados e as horas do Ponto por dia. Os planos do ano ficam por
   categoria, em quadro, cronograma ou checklist, com subitens e prazos. Cada subitem tem checklist próprio e observações.
 
@@ -32,6 +32,7 @@ Os dois usam o mesmo login, o mesmo banco e o mesmo backup. Cada conta vê só o
 .
 ├── app/
 │   ├── main.py                  # backend do Ponto (API, regras, alertas, CSV, backup)
+│   ├── worklog.py               # plano em que se trabalha e tempo em projetos pessoais
 │   ├── agents.py                # agentes de IA: chaves por pessoa e o endereço /mcp
 │   ├── suggestions.py           # sugestões dos agentes, que a pessoa aprova
 │   ├── planner/                 # backend do Planner: tabelas planner_*, rotas em /api/planner
@@ -39,6 +40,7 @@ Os dois usam o mesmo login, o mesmo banco e o mesmo backup. Cada conta vê só o
 │       ├── index.html
 │       ├── app.js               # moldura dos dois espaços e telas Hoje / Dia / Relatórios / Ajustes
 │       ├── dayline.js           # linha do dia: da entrada até a saída prevista
+│       ├── tasks.js             # a mesma conta de worklog.py, no aparelho
 │       ├── planner/             # telas Ano e Planos, carregadas só quando abertas
 │       ├── fonts/               # Hanken Grotesk (licença OFL)
 │       ├── styles.css           # estilos comuns e do Ponto
@@ -90,6 +92,10 @@ Máquina de estados: `idle → start → working ⇄ (pause/resume) paused → s
 - **Hora de ir embora** = agora + (meta − trabalhado). Como só o tempo líquido conta, as pausas já
   feitas ficam automaticamente descontadas. Se ainda não houve pausa, também é mostrada a previsão
   *com almoço*, usando a meta de almoço configurada.
+- **Planos e projetos pessoais:** cada categoria do Planner conta para a empresa ou é pessoal. As horas trabalhadas vão para
+  o plano escolhido em “Trabalhando em”, que vale até a próxima troca. Iniciar um projeto pessoal pausa a jornada, e retomar a
+  jornada encerra o projeto. O tempo pessoal fica fora do trabalhado, da meta, do saldo e do espelho em CSV (onde aparece só a
+  pausa) e não é enviado aos agentes de IA.
 - Uma jornada que passa da meia-noite continua pertencendo ao dia em que começou.
 - Edições manuais são validadas: a sequência de eventos tem que continuar coerente (ex.: não
   existe "retorno" antes do "início") e não se registra nada no futuro.
