@@ -6,6 +6,7 @@ services:
   ponto:
     build: .
     image: ponto:latest
+    container_name: orbita-app
     restart: unless-stopped
     environment:
       APP_PIN: ${APP_PIN:-}
@@ -43,6 +44,7 @@ services:
 
   caddy:
     image: caddy:2-alpine
+    container_name: orbita-caddy
     restart: unless-stopped
     depends_on: [ponto]
     command:
