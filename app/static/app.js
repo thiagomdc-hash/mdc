@@ -38,7 +38,7 @@ const I = {
   plus: icon('<path d="M12 6v12M6 12h12"/>'),
 };
 const EV_LABEL = { start: "Início", pause: "Pausa", resume: "Retorno", stop: "Fim" };
-const APP_VERSION = "1.7.8";  // igual a APP_VERSION em main.py
+const APP_VERSION = "1.7.11";  // igual a APP_VERSION em main.py
 
 const ST_LABEL = { idle: "Fora da jornada", working: "Trabalhando", paused: "Em pausa", closed: "Jornada encerrada" };
 
@@ -237,12 +237,13 @@ function sugSheet() {
   const title = agents.size > 1 ? `${list.length} sugestões dos agentes` : `${esc(list[0].agent)} sugeriu ${many ? `${list.length} alterações` : "uma alteração"}`;
   sheet(title, `<p class="pt-n">Nada muda até você aprovar.</p>
     ${list.map((s) => `<div class="sgi" data-s="${s.id}"><span><small>${agents.size > 1 ? `${esc(s.agent)}: ` : ""}${esc(s.kind)}</small><b>${esc(s.title)}</b>${sugRowsHTML(s.rows)}${s.stale ? `<small class="err">${SUG_STALE[s.stale]}</small>` : ""}</span><span class="ac"><button type="button" class="pt-l" data-do="refuse">Recusar</button>${s.stale ? "" : '<button type="button" class="btn go" data-do="approve">Aprovar</button>'}</span></div>`).join("")}
-    <div class="row sg-f">${many ? '<button type="button" class="btn" id="sg-all">Recusar todas</button>' : ""}<span class="grow"></span><button type="button" class="btn" data-close>Decidir depois</button></div>`, (el) => {
+    <div class="row sg-f">${many ? '<button type="button" class="btn" id="sg-all">Recusar todas</button>' : ""}<span class="grow"></span><button type="button" class="btn" data-close>Decidir depois</button>${list.filter((s) => !s.stale).length > 1 ? '<button type="button" class="btn go" id="sug-ok">Aprovar todas</button>' : ""}</div>`, (el) => {
     el.classList.add("sgd");
     const left = () => list.filter((s) => S.sug.includes(s));
     const decided = (ids) => {
       S.sug = S.sug.filter((s) => !ids.includes(s.id)); paintSug();
       if (left().length < 2) $("#sg-all", el)?.remove();
+      if (left().filter((s) => !s.stale).length < 2) $("#sug-ok", el)?.remove();
       if (!left().length) $("[data-close]", el).textContent = "Fechar";
     };
     const show = (id, text, undo) => {
@@ -253,11 +254,22 @@ function sugSheet() {
     // o Planner aberto atrás da janela mostra o resultado na hora
     const refresh = async () => { if (closePlanner) (await import("/planner/planner.js")).refreshOpen(); };
     el.addEventListener("click", async (e) => {
-      const b = e.target.closest("[data-do], #sg-all"); if (!b) return;
+      const b = e.target.closest("[data-do], #sg-all, #sug-ok"); if (!b) return;
       if (b.id === "sg-all") {
         if (b.dataset.armed !== "1") { b.dataset.armed = "1"; b.textContent = "Confirmar recusa"; return; }
         const ids = left().map((s) => s.id); b.disabled = true;
         try { await post("refuse", { ids }); ids.forEach((id) => show(id, "Recusada")); decided(ids); } catch (err) { b.disabled = false; $(".sg-f", el).insertAdjacentHTML("beforebegin", `<p class="err" role="alert">${esc(err.message)}</p>`); }
+        return;
+      }
+      if (b.id === "sug-ok") {
+        $$(".err[role]", el).forEach((x) => x.remove()); $$("button", el).forEach((x) => (x.disabled = true));
+        try {
+          const { approved, failed } = await post("approve", { ids: left().filter((s) => !s.stale).map((s) => s.id) });
+          approved.forEach((id) => show(id, "Aprovada", true)); decided(approved);
+          failed.forEach((f) => $(`[data-s="${f.id}"] span`, el).insertAdjacentHTML("beforeend", `<small class="err" role="alert">${esc(f.message)}</small>`));
+          refresh();
+        } catch (err) { $(".sg-f", el).insertAdjacentHTML("beforebegin", `<p class="err" role="alert">${esc(err.message)}</p>`); }
+        $$("button", el).forEach((x) => (x.disabled = false)); $("[data-close]", el).focus();
         return;
       }
       const row = b.closest("[data-s]"), id = +row.dataset.s, act = b.dataset.do, buttons = $$("button", row);
@@ -519,6 +531,7 @@ async function loadBank(date) {
 }
 
 function renderHome() {
+  if (!atHome()) return;
   const p = viewDay(), w = tasksOf(p), own = w.personal;
   const st = p.state, today = p.work_date === isoDate(new Date()), on = own?.paused ? "paused" : own ? "working" : st;  // o que está na tela: o projeto pessoal ou a jornada
   const button = (id, ic, label, on, cls = "") => `<button class="pt-b ${cls}" id="${id}" ${on ? "" : "disabled"}><span>${I[ic]}</span>${label}</button>`;
@@ -802,6 +815,7 @@ async function renderDay(dateStr) {
   stopTimers();
   try {
     const p = await api(`/api/day/${dateStr}`), d = parseDate(dateStr), w = tasksOf(p);
+    if (at() !== `/day/${dateStr}`) return;
     loadOptions();
     shell(area(`<button class="pt-ar" id="day-back" aria-label="Voltar">${I.left}</button><h2>${longDate(d)}${d.getFullYear() === new Date().getFullYear() ? "" : ` de ${d.getFullYear()}`}</h2>${dayOff(p)}${tagsHTML(p)}`, `
       <div class="ck pt-c">
@@ -841,6 +855,7 @@ function periodLabel([s, e]) {
 }
 
 async function renderReports() {
+  if (at() !== "/reports") return;
   stopTimers();
   const [s, e] = periodRange(), week = S.rep.mode === "week", tags = S.settings?.tags || [], turn = renderReports.turn = (renderReports.turn || 0) + 1;
   shell(area(`<button class="pt-ar" id="prev" aria-label="Período anterior">${I.left}</button><h2>${periodLabel([s, e])}</h2><button class="pt-ar" id="next" aria-label="Próximo período">${I.right}</button><span class="grow"></span>
@@ -986,6 +1001,7 @@ async function renderSettings() {
   let users = [];
   if (isAdmin) { try { users = await api("/api/users"); } catch (e) { /* lista fica vazia; seção some se der erro */ } }
   const agents = await api("/api/agents").catch(() => null);  // nulo: não deu para carregar
+  if (at() !== "/settings") return;
   const y = new Date().getFullYear();
   const notifyOn = localStorage.getItem("ponto-notify") === "1";
   const block = (title, body, action = "") => `<header><h3>${title}</h3>${action}</header><div class="pt-bk">${body}</div>`;
@@ -1113,10 +1129,14 @@ async function refreshApp() {
 }
 
 // ---------------------------------------------------------------- router
+/** Uma resposta pode chegar depois de a pessoa mudar de tela: cada tela só se desenha se o endereço ainda for o dela. */
+const at = () => location.hash.replace(/^#/, "") || "/";
+const atHome = () => !/^\/(day\/|reports|settings$|ano$|planos$)/.test(at());
+
 async function route() {
   leavePlanner();
   closeSheet();
-  const h = location.hash.replace(/^#/, "") || "/";
+  const h = at();
   await loadPending();
   try {
     // com cópia guardada, abre na hora com ela e atualiza em segundo plano
@@ -1130,6 +1150,7 @@ async function route() {
     if (e.status === 0) return renderOfflineFirstRun();
     return fail(e);
   }
+  if (h !== at()) return;
   loadSug();
   if (h.startsWith("/day/")) return renderDay(h.slice(5));
   const month = /^\/reports\/(\d{4})-(\d{2})$/.exec(h);  // atalho do Planner: abre no mês pedido

@@ -1,5 +1,5 @@
 /* Tela Ano: linha do ano, caixa de planos, doze rodas, régua do mês e mês ampliado. */
-import { INITIALS, MONTHS, addDays, businessDays, daysBetween, daysInMonth, eventsInMonth, eventsOn, iso, monthName, weekday, between, dayMonth, period, plural, shortDate, shortPeriod, yearProgress } from "./calendar.js";
+import { INITIALS, MONTHS, addDays, businessDays, daysBetween, daysInMonth, eventOf, eventsInMonth, eventsOn, iso, monthName, weekday, between, dayMonth, period, plural, shortDate, shortPeriod, yearProgress } from "./calendar.js";
 import { $, $$, EVENT_STATUS, PLAN_STATUS, SEGMENT_ORDER, allPlans, carryButton, doneCount, esc, kindType, reducedMotion, typeOf, visibleEvents, visibleHolidays } from "./dom.js";
 import { dayHours, itemHours, monthHours } from "./hours.js";
 import { rulerRows } from "./ruler.js";
@@ -122,7 +122,7 @@ function monthTimeline(state, key) {
     if (r.kind === "free") return `<div class="ng ${side(r.to)}"><i></i><span>${plural(r.days, "dia livre", "dias livres")}<small>${r.from === r.to ? r.from : `${r.from} a ${r.to}`}</small></span></div>`;
     const e = r.event, old = iso(year, month, r.to) < today && key === today.slice(0, 7) ? "old" : "";
     const color = e ? typeColor(state, e.type_id) : kindType(state.data, r.optional ? "optional" : "holiday").color;
-    const notes = e ? [e.end > e.start ? `${period(e)}, ${daysBetween(e.start, e.end) + 1} dias` : "", r.holiday !== e.title ? r.holiday : "", e.note] : [r.optional ? "Facultativo" : "Feriado"];
+    const notes = e ? [e.end > e.start ? `${period(e)}, ${daysBetween(e.start, e.end) + 1} dias` : "", r.holiday !== e.title ? r.holiday : "", e.yearly ? "todo ano" : "", e.note] : [r.optional ? "Facultativo" : "Feriado"];
     return `<button class="ci ni ${side(r.from)} ${old}" style="--c:${color}" ${e ? `data-h="${e.id}" data-a="event" data-v="${e.id}"` : `data-a="new" data-v="${r.date}"`}><i></i><b class="cd">${r.from}${r.to > r.from ? `<small>a ${r.to}</small>` : ""}</b><span><b>${esc(e ? e.title : r.name)}</b><small>${esc(notes.filter(Boolean).join(", "))}</small></span>${
       e ? `<em class="es ${EVENT_STATUS[e.status][1]}">${EVENT_STATUS[e.status][0]}</em>` : ""}${strip("sq9")}<u class="bd" style="--f:${r.from};--t:${r.to}"></u></button>`;
   }).join("");
@@ -308,11 +308,11 @@ export function yearGestures(root, state, { redraw, onDay, onRange }) {
     const day = root.contains(e.target) && e.target.closest(".d");
     if (drag && day) { drag[1] = day.dataset.d; paintRange(root, ...order(...drag)); }
     // a linha da data destaca os dias, e o dia da roda grande destaca a linha
-    const row = root.contains(e.target) && e.target.closest("[data-h]"), event = row && state.data.events.find((x) => x.id === +row.dataset.h);
+    const row = root.contains(e.target) && e.target.closest("[data-h]"), event = row && eventOf(state.data.events, row.dataset.h, state.month);
     $$(".d.hi", root).forEach((d) => event && between(d.dataset.d, event) || d.classList.remove("hi"));
     if (event) $$(".d", root).forEach((d) => between(d.dataset.d, event) && d.classList.add("hi"));
     const over = day && day.closest(".bw") ? day.dataset.d : "";
-    $$(".cr [data-h]", root).forEach((b) => { const x = state.data.events.find((v) => v.id === +b.dataset.h); b.classList.toggle("hv", !!over && between(over, x)); });
+    $$(".cr [data-h]", root).forEach((b) => { const x = eventOf(state.data.events, b.dataset.h, state.month); b.classList.toggle("hv", !!over && between(over, x)); });
   });
   on("pointerup", () => {
     if (!drag) return;

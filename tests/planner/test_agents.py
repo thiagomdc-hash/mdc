@@ -109,7 +109,7 @@ def test_dates(client, agent):
     ok(client.post("/api/planner/work-periods", json={"name": "Projeto", "start": "2026-12-01", "end": "2026-12-31"}), 201)
     out = call(agent, key, "consultar_datas")["structuredContent"]
     assert (out["hoje"], out["inicio"], out["fim"]) == ("2026-12-24", "2026-12-24", "2027-03-24")
-    assert out["datas"] == [{"titulo": "Viagem", "tipo": None, "inicio": "2026-12-28", "fim": "2027-01-05",
+    assert out["datas"] == [{"titulo": "Viagem", "tipo": None, "inicio": "2026-12-28", "fim": "2027-01-05", "recorrencia": "nenhuma",
                              "situacao": "Em dúvida", "observacao": "de carro"}]
     assert out["periodos_de_trabalho"][0]["nome"] == "Projeto"
     assert {"data": "2026-12-25", "nome": "Natal", "facultativo": False} in out["feriados"]

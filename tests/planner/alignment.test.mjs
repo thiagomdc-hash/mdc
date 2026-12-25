@@ -44,3 +44,17 @@ test("sem planos e sem datas, o texto começa na linha do título", { skip, time
     }
   } finally { await empty.stop(); }
 });
+
+for (const width of [1440, 1000, 390]) test(`cronograma do mês: barra e hoje no meio da linha, títulos na mesma coluna (${width})`, opts, async () => {
+  const page = await app.open("#/ano", { width });
+  if (!await page.locator(".tw.bw").count()) await page.locator(".sg.on").dblclick();
+  await page.waitForSelector(".cr .ci .bd");
+  const rows = await page.$$eval(".cr .ci", (l) => l.map((e) => {
+    const box = (s, p) => { const r = e.querySelector(s).getBoundingClientRect(), c = getComputedStyle(e.querySelector(s), p); return p ? r.top + parseFloat(c.top) + parseFloat(c.height) / 2 : r.top + r.height / 2; };
+    return { bar: box(".bd"), line: box(".sq9", "::before"), today: e.querySelector(".sq9 .td") && box(".sq9 .td", "::after"), left: Math.round(e.querySelector("span b").getBoundingClientRect().left) };
+  }));
+  assert.ok(rows.length > 1);
+  for (const r of rows) { assert.ok(Math.abs(r.bar - r.line) <= 1, `barra ${JSON.stringify(r)}`); if (r.today) assert.ok(Math.abs(r.today - r.line) <= 1, `hoje ${JSON.stringify(r)}`); }
+  assert.equal(new Set(rows.map((r) => r.left)).size, 1, "títulos na mesma coluna");
+  await page.close();
+});

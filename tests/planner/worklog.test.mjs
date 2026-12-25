@@ -217,3 +217,24 @@ test("nenhuma tela tem barra de rolagem horizontal", opts, async () => {
     }));
   } finally { await app.stop(); }
 });
+
+/* a resposta de uma tela pode chegar depois de a pessoa já ter ido para outra */
+test("resposta atrasada não troca a tela em que a pessoa está", opts, async () => {
+  const app = await start({ now: at("18:00") });
+  try {
+    await workday(app, D, "start 08:00, pause 12:00");
+    for (const [from, slow, to, mark] of [["#/", "**/api/status*", "#/reports", ".pt-ch"], ["#/settings", "**/api/holidays", "#/", "#timer"], [`#/day/${D}`, `**/api/day/${D}`, "#/reports", ".pt-ch"]]) {
+      const page = await app.open("#/reports"); await page.waitForSelector(".pt-ch");
+      if (from === "#/") { await page.evaluate(() => { location.hash = "#/"; }); await page.waitForSelector("#timer"); await page.evaluate(() => { location.hash = "#/reports"; }); await page.waitForSelector(".pt-ch"); }
+      let held = 0, hold = true; const free = [];
+      await page.route(slow, async (r) => { if (hold) { held++; await new Promise((ok) => free.push(ok)); } await r.continue().catch(() => {}); });
+      await page.evaluate((h) => { location.hash = h; }, from);
+      for (let i = 0; i < 100 && !held; i++) await new Promise((r) => setTimeout(r, 30));
+      assert.ok(held, `${from} pediu dados`);
+      hold = false; await page.evaluate((h) => { location.hash = h; }, to); await page.waitForSelector(mark);
+      free.forEach((ok) => ok()); await new Promise((r) => setTimeout(r, 500));
+      assert.equal(await page.locator(mark).count(), 1, `${from} voltou por cima de ${to}`);
+      assert.deepEqual(page.errors, []); await page.close();
+    }
+  } finally { await app.stop(); }
+});

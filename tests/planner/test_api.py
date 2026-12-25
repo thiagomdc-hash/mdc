@@ -4,7 +4,7 @@ import pytest
 
 API = "/api/planner"
 TYPES = [("Feriado", "#a84a39"), ("Férias", "#111111"), ("Passeio", "#4b678c"), ("Prazo", "#a57d2f"),
-         ("Visita", "#43766c"), ("Facultativo", "#847060")]
+         ("Visita", "#43766c"), ("Facultativo", "#847060"), ("Aniversário", "#a3557a")]
 COLORS = ["#7a5577", "#2f7480", "#73753a", "#a3557a", "#6a63a0", "#7d5f48", "#4a4a46"]
 
 
@@ -41,7 +41,7 @@ def items(c, y=2026):
 def test_new_account(client):
     y = year(client)
     assert [(t["name"], t["color"]) for t in y["types"]] == TYPES
-    assert [t["kind"] for t in y["types"]] == ["holiday", None, None, None, None, "optional"]
+    assert [t["kind"] for t in y["types"]] == ["holiday", None, None, None, None, "optional", None]
     assert y["events"] == y["plans"] == y["work_periods"] == [] and y["can_carry"] is False
     assert y["settings"] == {"first_month": 1, "week_start": 0}
     assert (y["year"], y["today"], y["start"], y["end"]) == (2026, "2026-12-24", "2026-01-01", "2026-12-31")
@@ -87,7 +87,7 @@ def test_edit_event(client):
     e = event(client)
     t = year(client)["types"][4]["id"]
     new = ok(client.put(f"{API}/events/{e['id']}", json={"title": " Dentista ", "start": "2026-03-10", "end": "2026-03-12", "type_id": t}))
-    assert new == {"id": e["id"], "title": "Dentista", "note": "", "type_id": t, "start": "2026-03-10", "end": "2026-03-12", "status": "tbd", "no_target": False}
+    assert new == {"id": e["id"], "title": "Dentista", "note": "", "type_id": t, "start": "2026-03-10", "end": "2026-03-12", "status": "tbd", "no_target": False, "yearly": False}
     ok(client.delete(f"{API}/events/{e['id']}"))
     assert year(client)["events"] == [] and client.delete(f"{API}/events/{e['id']}").status_code == 404
 

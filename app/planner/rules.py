@@ -1,6 +1,7 @@
 """Feriados nacionais e dias úteis. Módulo puro: não acessa banco nem relógio."""
 from __future__ import annotations
 
+from calendar import isleap
 from collections.abc import Collection
 from datetime import date, timedelta
 
@@ -56,3 +57,19 @@ def business_days(start: date, end: date, local: Collection[str] = frozenset()) 
         off.update(h["date"] for h in holidays_br(year) if not h["optional"])
     days = (start + timedelta(days=n) for n in range((end - start).days + 1))
     return sum(d.weekday() < 5 and d.isoformat() not in off for d in days)
+
+
+def in_year(iso: str, year: int) -> str:
+    """O mesmo dia e mês em outro ano; 29 de fevereiro vira 28 quando o ano não é bissexto."""
+    return f"{year}-02-28" if iso[5:] == "02-29" and not isleap(year) else f"{year:04}{iso[4:]}"
+
+
+def next_year(iso: str) -> str:
+    return in_year(iso, int(iso[:4]) + 1)
+
+
+def occurrences(start: str, end: str, low: str, high: str) -> list[tuple[str, str]]:
+    """As repetições anuais de um período, a partir da primeira, que passam pelo intervalo."""
+    first, span = int(start[:4]), int(end[:4]) - int(start[:4])
+    every = ((in_year(start, y), in_year(end, y + span)) for y in range(max(first, int(low[:4]) - span), int(high[:4]) + 1))
+    return [(s, e) for s, e in every if s <= high and e >= low]

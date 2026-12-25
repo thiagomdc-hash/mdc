@@ -7,7 +7,8 @@ from datetime import date, timedelta
 from typing import Any, Optional
 
 from . import models as m
-from .rules import business_days, holidays_br
+from .rules import business_days, holidays_br, next_year, occurrences
+from .schema import BIRTHDAY
 
 DEFAULT_TYPES = (
     ("Feriado", "#a84a39", "holiday"),
@@ -16,6 +17,7 @@ DEFAULT_TYPES = (
     ("Prazo", "#a57d2f", None),
     ("Visita", "#43766c", None),
     ("Facultativo", "#847060", "optional"),
+    (*BIRTHDAY, None),
 )
 
 
@@ -34,13 +36,14 @@ def shift(iso: str, days: int) -> str:
 def days_off(conn: sqlite3.Connection, owner: str, start: date, end: date) -> dict[str, str]:
     """Dias marcados como folga, com o título da data. Data cancelada não vale."""
     rows = conn.execute(
-        "SELECT title, start_date, end_date FROM planner_events WHERE owner = ? AND no_target = 1"
-        " AND status <> 'cancelled' AND start_date <= ? AND end_date >= ? ORDER BY start_date DESC, id DESC",
+        "SELECT title, start_date, end_date, yearly FROM planner_events WHERE owner = ? AND no_target = 1"
+        " AND status <> 'cancelled' AND start_date <= ? AND (end_date >= ? OR yearly = 1) ORDER BY start_date DESC, id DESC",
         (owner, end.isoformat(), start.isoformat()))
     out = {}
     for r in rows:
-        first, last = max(start, date.fromisoformat(r["start_date"])), min(end, date.fromisoformat(r["end_date"]))
-        out.update({(first + timedelta(days=n)).isoformat(): r["title"] for n in range((last - first).days + 1)})
+        for low, high in occurrences(r["start_date"], r["end_date"], start.isoformat(), end.isoformat()) if r["yearly"] else [(r["start_date"], r["end_date"])]:
+            first, last = max(start, date.fromisoformat(low)), min(end, date.fromisoformat(high))
+            out.update({(first + timedelta(days=n)).isoformat(): r["title"] for n in range((last - first).days + 1)})
     return out
 
 
@@ -130,7 +133,7 @@ class Store:
     def _event(row: sqlite3.Row) -> dict:
         return {"id": row["id"], "title": row["title"], "note": row["note"], "type_id": row["type_id"],
                 "start": row["start_date"], "end": row["end_date"], "status": row["status"],
-                "no_target": bool(row["no_target"])}
+                "no_target": bool(row["no_target"]), "yearly": bool(row["yearly"])}
 
     def event(self, event_id: int) -> dict:
         return self._event(self._own("planner_events", event_id))
@@ -142,6 +145,10 @@ class Store:
                   "start_date": body.start, "end_date": body.end}
         if body.no_target is not None:
             values["no_target"] = int(body.no_target)
+        yearly = body.yearly if body.yearly is not None else bool(event_id and self._own("planner_events", event_id)["yearly"])
+        if yearly and body.end >= next_year(body.start):
+            raise ValueError("Uma data que se repete todo ano precisa durar menos de um ano.")
+        values["yearly"] = int(yearly)
         event_id = self._save("planner_events", event_id, values)
         return self._event(self._own("planner_events", event_id))
 
@@ -310,9 +317,15 @@ class Store:
 
     # ------------------------------------------------------------ o ano
     def between(self, low: str, high: str) -> tuple[list[dict], list[dict]]:
-        """Datas e períodos de trabalho que passam pelo intervalo."""
+        """Datas e períodos de trabalho que passam pelo intervalo. A data que se repete vem uma vez por ano, com o mesmo id
+        e as datas daquele ano; `first` traz as da primeira vez, que são as gravadas."""
         crosses = ("start_date <= ? AND end_date >= ?", (high, low), "start_date, end_date, id")
-        return ([self._event(r) for r in self._all("planner_events", *crosses)],
+        events = [self._event(r) for r in self._all("planner_events", "yearly = 0 AND " + crosses[0], *crosses[1:])]
+        for row in self._all("planner_events", "yearly = 1 AND start_date <= ?", (high,), "id"):
+            event = self._event(row)
+            events += [{**event, "start": start, "end": end, "first": {"start": event["start"], "end": event["end"]}}
+                       for start, end in occurrences(event["start"], event["end"], low, high)]
+        return (sorted(events, key=lambda e: (e["start"], e["end"], e["id"])),
                 [self._period(r) for r in self._all("planner_work_periods", *crosses)])
 
     def year(self, year: int, today: str) -> dict:

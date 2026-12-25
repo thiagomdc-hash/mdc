@@ -1,7 +1,7 @@
 /* Entrada do Planner: guarda o estado, desenha a tela pedida e trata os cliques. Carregado por app.js só quando aberto. */
 import { ApiError, bestCopy, copyOf, request, saveCopy } from "./api.js";
 import { closeDialog, findItem, findSubitem, openDay, openEvent, openItem, openPlan, openSubitem, openType, openWorkPeriod, toggleItem, toggleSubitem } from "./dialogs.js";
-import { iso } from "./calendar.js";
+import { iso, eventOf } from "./calendar.js";
 import { $, $$, esc } from "./dom.js";
 import { planGestures, plansHTML } from "./plans.js";
 import { openSettings } from "./settings.js";
@@ -135,7 +135,7 @@ export async function mount(root, { screen, me, app }) {
     filter: (v) => { state.toggleType(+v); draw(); },
     plans: (v) => showPlans(+v),
     new: (v) => { const start = v || inYear(); openEvent(ctx, { start }); },
-    event: (v) => openEvent(ctx, { event: byId(state.data.events, v) }),
+    event: (v) => openEvent(ctx, { event: eventOf(state.data.events, v, state.month) }),
     work: (v) => openWorkPeriod(ctx, byId(state.data.work_periods, v)),
     "new-work": () => openWorkPeriod(ctx),
     type: (v) => openType(ctx, byId(state.data.types, v)),
