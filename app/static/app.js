@@ -35,7 +35,7 @@ const I = {
   right: icon('<path d="m9.5 18 6-6-6-6"/>'),
 };
 const EV_LABEL = { start: "Início", pause: "Pausa", resume: "Retorno", stop: "Fim" };
-const APP_VERSION = "1.4.2";  // igual a APP_VERSION em main.py
+const APP_VERSION = "1.4.3";  // igual a APP_VERSION em main.py
 
 const ST_LABEL = { idle: "Fora da jornada", working: "Trabalhando", paused: "Em pausa", closed: "Jornada encerrada" };
 

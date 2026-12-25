@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { closeBrowser, example, skip, start } from "./browser.mjs";
+import { closeBrowser, example, skip, start, twelve } from "./browser.mjs";
 
 const opts = { skip, timeout: 60000 };
 let app;
@@ -83,7 +83,7 @@ test("mês ampliado abre com dois cliques e volta sem mudar a altura", opts, asy
 
 test("rodas por linha e largura mínima", opts, async () => {
   for (const [width, columns, overflow] of [[1280, 6, false], [1024, 6, false], [800, 6, true], [640, 2, false], [390, 2, false]]) {
-    const page = await app.open("#/ano", { width });
+    const page = await app.open("#/ano", { width }); await twelve(page);
     const r = await page.evaluate(() => ({ columns: new Set([...document.querySelectorAll(".tw article")].map((a) => Math.round(a.getBoundingClientRect().left))).size, over: document.documentElement.scrollWidth > innerWidth }));
     assert.deepEqual(r, { columns, over: overflow }, `${width} px`);
     await page.close();
@@ -96,4 +96,18 @@ test("no celular, a régua abre em hoje e volta ao começo em outro mês", opts,
   const today = await at();
   await page.click('.key button:has-text("Prazo")'); assert.equal(await at(), today);
   await page.click('[aria-label="Mês anterior"]'); assert.equal(await at(), 0);
+});
+
+test("no celular, Ano abre sempre na roda do mês de hoje; no computador, nas doze", opts, async () => {
+  const page = await app.open("#/ano", { width: 390 }), month = () => page.textContent(".cr h3"), wheels = () => page.locator(".tw article").count();
+  await page.waitForSelector(".bw"); assert.match(await month(), /dezembro/); assert.equal(await page.evaluate(() => scrollY), 0);
+  await page.click('.cr [aria-label="Mês anterior"]'); assert.match(await month(), /novembro/);
+  await page.click(".bk0"); assert.equal(await wheels(), 12);
+  await page.click('.key button:has-text("Visita")'); assert.equal(await wheels(), 12); // redesenhar não reabre
+  await page.click('.key button:has-text("Visita")');
+  await page.click('#pb a:has-text("Planos")'); await page.waitForSelector(".kb");
+  await page.click('#pb a:has-text("Ano")'); await page.waitForSelector(".bw"); assert.match(await month(), /dezembro/);
+  await page.click('[aria-label="Próximo ano"]'); await titled(page, "2027"); assert.match(await month(), /janeiro/);
+  assert.deepEqual(page.errors, []);
+  const wide = await app.open("#/ano"); assert.equal(await wide.locator(".tw article").count(), 12);
 });

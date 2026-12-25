@@ -31,6 +31,8 @@ export async function mount(root, { screen, me, app }) {
   const owner = me?.email || me?.via || "";
   if (state.owner !== owner) state = fresh(owner);
   state.screen = screen;
+  // no celular, doze rodas pedem muita rolagem: Ano abre sempre na roda do mês de hoje
+  if (screen === "ano" && matchMedia("(max-width:640px)").matches) Object.assign(state, { zoom: true, month: null });
   const ctrl = new AbortController(), title = $("#yl"), line = $("#hd");
   let alive = true, drawnMonth = null;
 

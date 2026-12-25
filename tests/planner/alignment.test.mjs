@@ -1,7 +1,7 @@
 /* Alinhamentos da especificação, com tolerância de 1 px. */
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { closeBrowser, example, skip, start } from "./browser.mjs";
+import { closeBrowser, example, skip, start, twelve } from "./browser.mjs";
 
 const opts = { skip, timeout: 60000 };
 let app;
@@ -9,7 +9,7 @@ before(async () => { if (!skip) app = await start({ data: example() }); });
 after(async () => { await app?.stop(); await closeBrowser(); });
 
 for (const width of [1280, 1024, 390]) test(`régua, linhas e rodas em ${width} px`, opts, async () => {
-  const page = await app.open("#/ano", { width });
+  const page = await app.open("#/ano", { width }); await twelve(page);
   await page.evaluate(() => document.fonts.ready);
   const bad = await page.evaluate(() => {
     const out = [], c = (e) => { const r = e.getBoundingClientRect(); return r.left + r.width / 2; }, near = (a, b, what) => Math.abs(a - b) > 1 && out.push(`${what}: ${a.toFixed(1)} e ${b.toFixed(1)}`);
