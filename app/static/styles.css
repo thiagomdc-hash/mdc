@@ -6,6 +6,7 @@
 :root { color-scheme: light !important; --bg: #fff; --card: #fff; --soft: #ecece8; --ink: #111; --mut: #565652; --line: #d4d4cf; --go: #111; --goi: #fff; --ac: #edc662; --aci: #111; --hol: #a03f2f; --run: #1f5fa8; --stop: #b3261e; --num: #6c6c67; --day: #a3a39d; --wk: #111; --r: 0px; --f: "Hanken Grotesk",system-ui,sans-serif; }
 * { box-sizing: border-box; min-width: 0; }
 [hidden] { display: none !important; }
+html { -webkit-tap-highlight-color: transparent; }
 body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.45 var(--f); overflow-x: clip; }
 h1, h2, h3, p { margin: 0; }
 h1 { line-height: 1.1; }

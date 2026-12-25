@@ -315,3 +315,15 @@ test("topo fixo: do ícone à linha do tempo, com o resto rolando por baixo", op
   page = await a.open("#/", { width: 844, height: 390 }); await page.waitForSelector("#hd .ln0"); await page.evaluate(() => scrollTo(0, 200));
   assert.ok(await page.evaluate(() => document.querySelector("header.row").getBoundingClientRect().bottom) < 0);
 }));
+
+test("celular: tocar não deixa marca azul do navegador; o foco do teclado continua", opts, async () => {
+  for (const hash of ["#/", "#/reports", "#/settings", "#/ano", "#/planos"]) {
+    const page = await app.open(hash, { width: 390 }); await page.waitForSelector("#hd .ln0");
+    if (hash === "#/ano") { await page.locator("header.row .ad").tap(); await page.waitForSelector("dialog[open]"); }
+    const colors = await page.evaluate(() => [...new Set([...document.querySelectorAll("*")].map((e) => getComputedStyle(e).webkitTapHighlightColor))]);
+    assert.deepEqual(colors, ["rgba(0, 0, 0, 0)"], hash);
+    await page.close();
+  }
+  const page = await app.open("#/"); await page.waitForSelector("#hd .ln0"); await page.keyboard.press("Tab");
+  assert.equal(await page.evaluate(() => getComputedStyle(document.activeElement).outlineStyle), "solid");
+});
