@@ -204,7 +204,7 @@ const pencil = (edit) => `<button type="button" class="pn ${edit ? "on" : ""}" d
 const task = (c, edit) => `<div class="ci">${check("tick", "", c.done, c.text)}${edit ? `<input maxlength="200" autocomplete="off" aria-label="Tarefa" value="${esc(c.text)}"><button type="button" class="x" data-a="drop" aria-label="Tirar ${esc(c.text)}">×</button>` : `<span>${esc(c.text)}</span>`}</div>`;
 const isOn = (row) => row.querySelector(".ckb").getAttribute("aria-checked") === "true";
 
-/** Subitem que já existe abre bloqueado: marcar, adicionar e concluir gravam na hora; o que está escrito, só depois do lápis.
+/** Subitem que já existe abre bloqueado: marcar e concluir gravam na hora; escrever qualquer coisa, só depois do lápis.
     `dirty`: já gravou algo na hora e, ao fechar, a tela de trás precisa ser atualizada. */
 export function openSubitem(ctx, { item, sub }, edit = !sub, dirty = false) {
   const { data: { today }, year } = ctx.state;
@@ -212,7 +212,7 @@ export function openSubitem(ctx, { item, sub }, edit = !sub, dirty = false) {
   const start = sub ? sub.start : item.start && (item.start > today || item.end < today ? item.start : today), week = start && addDays(start, 6);
   const end = sub ? sub.end : start && (week < item.end ? week : item.end), limits = `min="${item.start || ""}" max="${item.end || ""}"`;
   const due = () => { const kind = subState(item, sub, today); return `<b class="${kind === "late" ? "at" : ""}">${remainingText(kind, sub.start, sub.end, today, year)}</b>`; };
-  const noted = !edit && sub.note, typed = () => $("#fa").value.trim(), rows = () => [...document.querySelectorAll("#f .ci")];
+  const typed = () => $("#fa").value.trim(), rows = () => [...document.querySelectorAll("#f .ci")];
   const read = () => {
     const title = text("#ft", "Preencha o nome."), dates = range("O fim precisa ser depois do início.");
     if (dates.start && !item.start) stop("Defina antes o prazo do plano.");
@@ -246,44 +246,35 @@ export function openSubitem(ctx, { item, sub }, edit = !sub, dirty = false) {
   const append = () => {
     const c = { text: typed(), done: false }; if (!c.text) return;
     if (rows().length >= 100) { showError("O checklist vai até 100 tarefas."); return; }
-    $("#f .cl").insertAdjacentHTML("beforeend", task(c, edit)); $("#fa").value = ""; paint();
-    const row = rows().at(-1);
-    if (!edit) quick(() => ({ checks: [...sub.checks, c] }), () => { row.remove(); $("#fa").value ||= c.text; });
+    $("#f .cl").insertAdjacentHTML("beforeend", task(c, true)); $("#fa").value = ""; paint();
   };
   const tick = (box) => {
     const on = box.getAttribute("aria-checked") !== "true", at = rows().indexOf(box.closest(".ci"));
     box.setAttribute("aria-checked", on); paint();
     if (!edit) quick(() => ({ checks: sub.checks.map((c, n) => (n === at ? { ...c, done: on } : c)) }), () => box.setAttribute("aria-checked", !on));
   };
-  const turn = async (editing) => { if (editing) append(); await sent; if (!closed) openSubitem(ctx, { item, sub }, editing, dirty); };
+  const turn = async (editing) => { await sent; if (!closed) openSubitem(ctx, { item, sub }, editing, dirty); };
 
   show(ctx, sub ? "Editar subitem" : "Novo subitem", `${edit
     ? `<div class="two2">${dateField("fs", "Início", start, limits)}${dateField("fe", "Fim", end, limits)}</div><p class="p-hp">${item.start ? `Dentro do prazo de ${esc(item.title)}: ${shortPeriod(item, year)}` : `${esc(item.title)} ainda não tem prazo.`}</p>`
     : `<p class="sb">${sub.start ? `<span>${shortPeriod(sub, year)}</span>${due()}` : "Sem prazo"}</p>`}
     <h3>Checklist</h3><div class="pg" role="status"></div><div class="cl">${(sub?.checks || []).map((c) => task(c, edit)).join("")}</div>
-    <div class="cn"><i aria-hidden="true">+</i><input id="fa" class="nf" maxlength="200" autocomplete="off" enterkeyhint="done" aria-label="Adicionar ao checklist" placeholder="Adicionar"></div>
-    <h3>Observações</h3>${noted ? `<p class="nt">${esc(sub.note)}</p>` : `<textarea id="fn" rows="${edit ? 3 : 2}" maxlength="2000" aria-label="Observações" placeholder="Escreva um comentário">${esc(sub?.note || "")}</textarea>`}`, {
+    ${edit ? '<div class="cn"><i aria-hidden="true">+</i><input id="fa" class="nf" maxlength="200" autocomplete="off" enterkeyhint="done" aria-label="Adicionar ao checklist" placeholder="Adicionar"></div>' : sub.checks.length ? "" : '<p class="nt no">Nenhuma tarefa</p>'}
+    <h3>Observações</h3>${!edit ? (sub.note ? `<p class="nt">${esc(sub.note)}</p>` : '<p class="nt no">Nenhuma observação</p>') : `<textarea id="fn" rows="3" maxlength="2000" aria-label="Observações" placeholder="Escreva um comentário">${esc(sub?.note || "")}</textarea>`}`, {
     kind: "sbd",
     head: `<div class="hd">${edit ? `<h2 id="dt" class="vh">${sub ? "Editar subitem" : "Novo subitem"}</h2><input id="ft" class="big" maxlength="120" autocomplete="off" aria-label="Subitem" placeholder="Nome do subitem" value="${esc(sub?.title || "")}">` : `<h2 id="dt">${esc(sub.title)}</h2>`}${sub ? pencil(edit) : ""}</div>`,
     left: edit ? "" : `<label class="p-cc"><input type="checkbox" id="fk" class="nf" ${sub.done ? "checked" : ""}> Concluído</label>`,
-    save: noted ? undefined : async () => {
-      if (!sub) return create(`/plan-items/${item.id}/subitems`, read(), "Subitem incluído.");
-      if (edit) return change(`/plan-subitems/${sub.id}`, read(), pick(sub, SUB_ALL), "Subitem alterado.");
-      append(); await sent;
-      return change(`/plan-subitems/${sub.id}`, { ...pick(sub, SUB), note: $("#fn").value.trim() }, { ...pick(sub, SUB), note: "" }, "Observação incluída.");
-    },
+    save: !edit ? undefined : () => (sub ? change(`/plan-subitems/${sub.id}`, read(), pick(sub, SUB_ALL), "Subitem alterado.") : create(`/plan-items/${item.id}/subitems`, read(), "Subitem incluído.")),
     remove: sub && edit && (() => erase(`/plan-subitems/${sub.id}`, `/plan-items/${item.id}/subitems`, { ...pick(sub, SUB_ALL), position: item.subitems.findIndex((s) => s.id === sub.id) }, "Subitem excluído.")),
-    onclose: (done) => { closed = true; if (done) return; if (!edit) append(); sent.then(reload); },
+    onclose: (done) => { closed = true; if (!done) sent.then(reload); },
   });
   paint();
-  const form = $("#f"), base = form.onclick, footer = () => { if (edit || noted) return; const on = !!$("#fn").value.trim(); $("#f .btn.go").hidden = !on; $("#f [data-a=close]").textContent = on ? "Cancelar" : "Fechar"; };
-  footer();
+  const form = $("#f"), base = form.onclick;
   if (sub && edit) { const b = $("#f .row [data-a=close]"); b.dataset.a = "lock"; } else if (sub) $("#f .pn").focus({ preventScroll: true });
   form.onclick = (e) => {
     const b = e.target.closest("[data-a]"), a = b?.dataset.a;
     if (a === "tick") tick(b); else if (a === "drop") { b.closest(".ci").remove(); paint(); $("#fa").focus(); } else if (a === "unlock") turn(true); else if (a === "lock") turn(false); else base(e);
   };
-  form.oninput = footer;
   form.onchange = (e) => { if (e.target.id === "fk") { const box = e.target, on = box.checked; quick(() => ({ done: on }), () => { box.checked = !on; }); } };
   form.onkeydown = (e) => {
     if (e.key !== "Enter" || e.isComposing || !e.target.matches(".cn input, .ci input")) return;

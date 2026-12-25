@@ -573,6 +573,7 @@ dialog.sbd { background: #efeee8; -webkit-backdrop-filter: none; backdrop-filter
 .cn i { flex: none; width: 16px; text-align: center; font-size: 18px; font-style: normal; font-weight: 300; color: #4c4c47; }
 .sbd ::placeholder { color: #5d5d58; opacity: 1; }
 .ci .x { flex: none; width: 32px; height: 36px; margin-right: -8px; font-size: 18px; font-weight: 300; color: #4c4c47; cursor: pointer; }
+.sbd .nt.no { color: #5d5d58; }
 .sbd .nt { margin: 2px 0 0; font-size: 13px; line-height: 20px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .sbd .row .p-cc { margin: 0; min-height: 36px; }
 .sbd .btn[hidden] { display: none; }
