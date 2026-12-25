@@ -169,13 +169,25 @@ do ano, área `#f1f0ea` e degradê de 150 px até o branco.
   `#7d5f48`, `#4a4a46`. Categoria nova recebe a primeira livre do ano; troca-se em "Editar categoria". A cor
   acompanha a categoria ao trazer pendências para o ano seguinte.
 - *Incluir.* "+ Item" em cada coluna já traz a situação dela e a categoria filtrada.
-- *Quadro | Cronograma.* Alternância na faixa, ao lado do título; abre no Quadro e o filtro vale nos dois.
-- *Cronograma.* Doze meses na horizontal, com largura proporcional aos dias, e um grupo por categoria. Uma
-  barra por item com prazo, na cor da situação (fundo a 21%, base de 3 px), com nome e período dentro ou, se
-  não couber, ao lado. Fio mostarda em hoje. "Prazo passou" em vermelho quando o fim já passou e o item não
-  está feito. Com o mouse, arrastar a barra muda o período e puxar a ponta muda início ou fim, com "Desfazer".
-  "Sem prazo", embaixo, guarda os demais: arrastar um deles para um mês cria um prazo de 30 dias. No toque,
-  as datas mudam na janela do item.
+- *Quadro | Cronograma | Checklist.* Alternância na faixa, ao lado do título; abre no Quadro e o filtro vale nos três.
+- *Subitens.* Cada item pode ter subitens com nome, início, fim e concluído. Os prazos ficam **sempre dentro do
+  prazo do item**: subitem com prazo exige item com prazo, e o item não pode encolher a ponto de deixar um
+  subitem de fora ("O subitem … ficaria fora deste prazo."). Mover o item leva os subitens junto. Trazer
+  pendências para o ano seguinte leva os subitens não concluídos, sem prazo.
+- *Cronograma.* Um quadradinho por semana do ano (53 ou 54, conforme o início da semana), 3 px entre eles,
+  meses em cima. Uma linha por item com prazo, em ordem de início, com os feitos no fim; à esquerda (262 px), seta,
+  nome, bolinha da categoria e resumo ("3 de 5, 1 atrasado", "Faltam 7 dias", "146 dias de atraso").
+  Cores da semana: concluído `#567d68`, atrasado `#a3523f`, em andamento `#4b678c`, ainda vem (branco com contorno
+  `#77776f`), fora do prazo `#e3e1d8`, esta semana mostarda `#edc662`. Em item com subitens, a cor da semana vem deles,
+  na ordem atrasado, em andamento, ainda vem, concluído; semana sem subitem usa a do item. A seta abre os
+  subitens embaixo, com caixa de concluir, fim e blocos mais baixos (9 px), "+ Subitem" e "Editar plano". Com
+  todos concluídos, aparece "Marcar plano como feito"; o item não fecha sozinho.
+- *Arrastar no Cronograma.* Com o mouse, mover ou puxar a ponta anda de semana em semana, para no limite do item ou
+  dos subitens e tem "Desfazer". "Sem prazo", embaixo, guarda os demais: arrastar um deles para uma semana
+  cria um prazo de 30 dias. Clicar nos blocos abre a edição, que aceita qualquer dia. No toque, as datas mudam
+  na janela. No celular, os blocos ocupam a largura toda, embaixo do nome.
+- *Checklist.* Três colunas: Atrasado, Em aberto e Concluído, com quantidade. Entram os subitens e os itens que
+  não têm subitens. Atrasado = fim antes de hoje e não concluído. Marcar a caixa muda de coluna, com "Desfazer".
 - *Ligação.* Na aba Ano, clicar numa categoria abre o quadro filtrado nela; "Ver tudo" abre com todas.
 **Ajustes.** Primeiro mês do ano, início da semana, períodos de trabalho, tipos de data, feriados
 locais, exportar e importar meus dados, sair; para administradores, backup do banco.
