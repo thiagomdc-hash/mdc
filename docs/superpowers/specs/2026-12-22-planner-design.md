@@ -153,8 +153,12 @@ do ano, área `#f1f0ea` e degradê de 150 px até o branco.
   escolhida, a contagem é só dela e aparece "Editar categoria". No celular, o filtro rola na horizontal.
 - *Colunas.* A fazer, Andamento, Parcial, Parado e Feito, nas mesmas posições das cinco divisões da aba Ano
   (36 px entre elas, divisória no meio), com cor e quantidade. No celular, uma embaixo da outra.
-- *Cartões.* Brancos, com categoria (some quando há filtro), nome e detalhe. Arrastar com o mouse muda a
+- *Cartões.* Brancos, com marcador da categoria, nome e detalhe. Arrastar com o mouse muda a
   situação, com "Desfazer"; clicar abre a edição, com categoria, situação e posição.
+- *Marcador.* Bolinha de 8 px e nome da categoria sobre a mesma cor bem clara (13%); a bolinha se repete no
+  filtro. Sete cores, diferentes das de situação: `#7a5577`, `#2f7480`, `#73753a`, `#a3557a`, `#6a63a0`,
+  `#7d5f48`, `#4a4a46`. Categoria nova recebe a primeira livre do ano; troca-se em "Editar categoria". A cor
+  acompanha a categoria ao trazer pendências para o ano seguinte.
 - *Incluir.* "+ Item" em cada coluna já traz a situação dela e a categoria filtrada.
 - *Ligação.* Na aba Ano, clicar numa categoria abre o quadro filtrado nela; "Ver tudo" abre com todas.
 **Ajustes.** Primeiro mês do ano, início da semana, períodos de trabalho, tipos de data, feriados
