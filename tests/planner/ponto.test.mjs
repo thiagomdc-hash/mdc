@@ -287,3 +287,31 @@ test("cabeçalho: engrenagem abre Ajustes e o botão de adicionar encolhe no cel
     await page.close();
   }
 });
+
+test("topo fixo: do ícone à linha do tempo, com o resto rolando por baixo", opts, () => alone(async (a) => {
+  await workday(a, "2026-12-24", "start 08:04");
+  for (const [width, height] of [[1280, 640], [390, 700]]) for (const hash of ["#/", "#/reports", "#/settings", "#/ano", "#/planos"]) {
+    const page = await a.open(hash, { width, height }), at = `${width} ${hash}`; await page.waitForSelector("#hd .ln0");
+    await page.evaluate(() => { document.querySelector("#v").style.minHeight = "2400px"; }); // tela curta também precisa rolar
+    const box = () => page.evaluate(() => { const q = (s) => Math.round(document.querySelector(s).getBoundingClientRect().top * 10) / 10; return [q("header.row"), q("#yl"), q("#hd .ln0")]; });
+    const before = await box(); await page.evaluate(() => scrollTo(0, 500));
+    assert.deepEqual(await box(), before, `${at}: topo ficou no lugar`);
+    // nada do conteúdo aparece nem recebe clique acima da linha, de ponta a ponta
+    const leaks = await page.evaluate((y) => { const out = []; for (let i = 2; i < innerWidth; i += 16) for (let j = 2; j < y; j += 8) { const e = document.elementFromPoint(i, j); if (e?.closest("#v")) out.push(`${i},${j}`); } return out; }, before[2] + 7);
+    assert.deepEqual(leaks, [], at);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+    await page.close();
+  }
+  // trocar de tela começa do alto
+  let page = await a.open("#/planos", { width: 1280, height: 500 }); await page.evaluate(() => scrollTo(0, 300));
+  await page.click('#tabs a:has-text("Ano")'); await page.waitForSelector(".mp"); assert.equal(await page.evaluate(() => scrollY), 0); await page.close();
+  // o que o app rola até a vista não para atrás do topo
+  page = await a.open("#/ano", { width: 1280, height: 640 });
+  const top = (s) => page.evaluate((q) => document.querySelector(q).getBoundingClientRect().top - document.querySelector("#hd .ln0").getBoundingClientRect().bottom, s);
+  await page.evaluate(() => document.querySelector(".mp").scrollIntoView({ block: "start" })); assert.ok(await top(".mp") >= 0);
+  await page.dblclick('.tw .sg[data-v="2026-01"]').catch(() => page.dblclick(".tw .sg >> nth=0")); await page.waitForSelector(".bw .v"); await page.waitForTimeout(450); assert.ok(await top(".bw") >= -1, "roda grande abaixo do topo");
+  await page.close();
+  // celular deitado: sobra pouca altura, o topo rola junto
+  page = await a.open("#/", { width: 844, height: 390 }); await page.waitForSelector("#hd .ln0"); await page.evaluate(() => scrollTo(0, 200));
+  assert.ok(await page.evaluate(() => document.querySelector("header.row").getBoundingClientRect().bottom) < 0);
+}));

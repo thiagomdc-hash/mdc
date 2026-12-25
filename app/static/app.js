@@ -37,7 +37,7 @@ const I = {
   plus: icon('<path d="M12 6v12M6 12h12"/>'),
 };
 const EV_LABEL = { start: "Início", pause: "Pausa", resume: "Retorno", stop: "Fim" };
-const APP_VERSION = "1.4.5";  // igual a APP_VERSION em main.py
+const APP_VERSION = "1.4.6";  // igual a APP_VERSION em main.py
 
 const ST_LABEL = { idle: "Fora da jornada", working: "Trabalhando", paused: "Em pausa", closed: "Jornada encerrada" };
 
@@ -895,7 +895,7 @@ window.addEventListener("offline", () => setOffline(true));
 navigator.serviceWorker?.addEventListener("message", (e) => { if (e.data?.type === "synced") loadPending().then(() => $("#timer") && refreshHome(true)); });
 
 if (S.authError) history.replaceState(null, "", "/" + location.hash);
-window.addEventListener("hashchange", route);
+window.addEventListener("hashchange", () => { scrollTo(0, 0); route(); });
 document.addEventListener("visibilitychange", () => { if (!document.hidden && $("#timer")) refreshHome(true); });
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
 route();
