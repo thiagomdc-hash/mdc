@@ -38,7 +38,7 @@ const I = {
   plus: icon('<path d="M12 6v12M6 12h12"/>'),
 };
 const EV_LABEL = { start: "Início", pause: "Pausa", resume: "Retorno", stop: "Fim" };
-const APP_VERSION = "1.7.5";  // igual a APP_VERSION em main.py
+const APP_VERSION = "1.7.6";  // igual a APP_VERSION em main.py
 
 const ST_LABEL = { idle: "Fora da jornada", working: "Trabalhando", paused: "Em pausa", closed: "Jornada encerrada" };
 
@@ -699,7 +699,7 @@ async function taskSheet() {
   const p = viewDay(), w = tasksOf(p), own = w.personal, cur = own?.task || w.company, at = own ? "personal" : "company";
   const line = (o, kind) => { const now = kind === at && (o?.id ?? null) === (cur?.item_id ?? null) && !(kind === "company" && !o && cur); return `<button type="button" class="${now ? "on" : ""}" data-kind="${kind}" data-id="${o?.id ?? ""}">${planDot(o)}<span>${esc(o?.title || "Sem plano")}</span>${now ? "<em>agora</em>" : ""}</button>`; };
   const of = (own0) => S.options.filter((o) => o.personal === own0), mine = of(true);
-  sheet("Trabalhando em", `<div class="wl"><h3>Empresa</h3>${of(false).map((o) => line(o, "company")).join("")}${line(null, "company")}
+  sheet("Trabalhando em", `<div class="wop" tabindex="-1" autofocus><h3>Empresa</h3>${of(false).map((o) => line(o, "company")).join("")}${line(null, "company")}
     <h3>Pessoal, não conta para a empresa</h3>${mine.map((o) => line(o, "personal")).join("") || '<p class="mut">Nenhum projeto pessoal. No Planner, em Planos, crie ou edite uma categoria e marque “Pessoal”.</p>'}</div>
     <div class="row" style="margin-top:14px"><span class="grow"></span><button class="btn" data-close>Fechar</button></div>`, (el, close) => {
     $$("[data-kind]", el).forEach((b) => b.onclick = async () => {
