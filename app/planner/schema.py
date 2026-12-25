@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS planner_events (
     start_date  TEXT NOT NULL,                        -- YYYY-MM-DD
     end_date    TEXT NOT NULL,
     status      TEXT NOT NULL DEFAULT 'tbd' CHECK (status IN ('tbd', 'ok', 'cancelled', 'unsure')),
+    no_target   INTEGER NOT NULL DEFAULT 0 CHECK (no_target IN (0, 1)),  -- folga: dias sem meta no Ponto
     CHECK (end_date >= start_date)
 );
 CREATE INDEX IF NOT EXISTS planner_idx_events ON planner_events(owner, start_date, end_date);
@@ -86,6 +87,8 @@ CREATE INDEX IF NOT EXISTS planner_idx_subitems ON planner_plan_subitems(item_id
 def init(conn: sqlite3.Connection) -> None:
     """Cria o que falta. Só acrescenta tabelas e colunas: nunca toca nas do Ponto."""
     conn.executescript(SCHEMA)
+    if "no_target" not in {c[1] for c in conn.execute("PRAGMA table_info(planner_events)")}:  # banco da 1.7.3 ou anterior
+        conn.execute("ALTER TABLE planner_events ADD COLUMN no_target INTEGER NOT NULL DEFAULT 0 CHECK (no_target IN (0, 1))")
     have = {c[1] for c in conn.execute("PRAGMA table_info(planner_plan_subitems)")}
     for name, default in (("note", "''"), ("checks", "'[]'")):  # banco da 1.7.1 ou anterior
         if name not in have:

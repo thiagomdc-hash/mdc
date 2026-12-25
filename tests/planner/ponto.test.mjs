@@ -148,6 +148,7 @@ test("sem a linha do dia, o Ponto registra do mesmo jeito", opts, () => alone(as
 
 test("convites só para administrador", opts, async () => {
   const page = await app.open("#/settings", { cookie: app.admin });
+  await page.waitForSelector("#logout"); assert.deepEqual((await page.$$eval(".pt-bk", (l) => l.map((e) => e.previousElementSibling.textContent.trim()))).slice(-3), ["Acesso ao app", "Agentes de IA", "Sessão"]);
   await page.waitForSelector("#inv-add");
   await page.fill("#inv-email", "nova@example.com"); await page.click("#inv-add");
   const remove = page.locator('[data-udel="nova@example.com"]');

@@ -4,7 +4,7 @@ Um app, dois espaços:
 
 - **Ponto:** registra a jornada com Iniciar, Pausa e Encerrar, prevê a hora de ir embora e gera relatórios com linha de
   meta, banco de horas e CSV. Funciona sem internet e tem endpoints prontos para widgets no Android.
-- **Planner:** o ano em doze rodas, com datas por tipo, períodos de trabalho e feriados. Os planos do ano ficam por
+- **Planner:** o ano em doze rodas, com datas por tipo, períodos de trabalho, feriados e as horas do Ponto por dia. Os planos do ano ficam por
   categoria, em quadro, cronograma ou checklist, com subitens e prazos. Cada subitem tem checklist próprio e observações.
 
 Os dois usam o mesmo login, o mesmo banco e o mesmo backup. Cada conta vê só os próprios dados.
@@ -84,7 +84,9 @@ Máquina de estados: `idle → start → working ⇄ (pause/resume) paused → s
 - **Trabalhado líquido** = soma dos intervalos `start|resume → pause|stop` (o intervalo em
   andamento conta até agora).
 - **Pausas** = soma dos intervalos `pause → resume|stop`.
-- **Saldo** = trabalhado − meta do dia. A meta vem do dia da semana; feriados têm meta 0.
+- **Saldo** = trabalhado − meta do dia. A meta vem do dia da semana; feriados e folgas têm meta 0.
+  Os nacionais contam sozinhos a partir de 2027; os da cidade e os facultativos são incluídos em Ajustes. A folga é
+  marcada na data do Planner (“Sem meta no Ponto nestes dias”).
 - **Hora de ir embora** = agora + (meta − trabalhado). Como só o tempo líquido conta, as pausas já
   feitas ficam automaticamente descontadas. Se ainda não houve pausa, também é mostrada a previsão
   *com almoço*, usando a meta de almoço configurada.
@@ -124,6 +126,7 @@ Autenticação (qualquer uma serve):
 | GET · POST | `/api/conflicts` · `/api/conflicts/{id}/dismiss` | Marcações offline que não couberam no dia · dispensar |
 | GET/PUT | `/api/settings` | Metas por dia da semana, almoço, alertas, etiquetas, webhook |
 | GET/POST/DELETE | `/api/holidays` | Feriados |
+| GET | `/api/days-off` | Feriados e folgas da conta, deste ano e do próximo |
 | GET/POST/DELETE | `/api/agents` | Agentes de IA da pessoa conectada (só com login no app) |
 | GET/POST | `/api/agents/suggestions…` | Sugestões dos agentes: listar, aprovar, recusar e desfazer (só com login no app) |
 | POST | `/mcp` | Consulta e sugestões dos agentes de IA, no Model Context Protocol |
