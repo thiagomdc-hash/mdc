@@ -31,9 +31,10 @@ def shift(iso: str, days: int) -> str:
 
 
 class Store:
-    def __init__(self, conn: sqlite3.Connection, owner: str):
+    def __init__(self, conn: sqlite3.Connection, owner: str, create: bool = True):
+        """`create=False` só lê: não prepara os ajustes e os tipos de uma conta nova."""
         self.conn, self.owner = conn, owner
-        if conn.execute("INSERT OR IGNORE INTO planner_settings (owner) VALUES (?)", (owner,)).rowcount:
+        if create and conn.execute("INSERT OR IGNORE INTO planner_settings (owner) VALUES (?)", (owner,)).rowcount:
             conn.executemany(
                 "INSERT INTO planner_types (owner, name, color, kind, position) VALUES (?, ?, ?, ?, ?)",
                 [(owner, name, color, kind, n) for n, (name, color, kind) in enumerate(DEFAULT_TYPES)],
@@ -272,17 +273,23 @@ class Store:
         return self.plans(year)
 
     # ------------------------------------------------------------ o ano
+    def between(self, low: str, high: str) -> tuple[list[dict], list[dict]]:
+        """Datas e períodos de trabalho que passam pelo intervalo."""
+        crosses = ("start_date <= ? AND end_date >= ?", (high, low), "start_date, end_date, id")
+        return ([self._event(r) for r in self._all("planner_events", *crosses)],
+                [self._period(r) for r in self._all("planner_work_periods", *crosses)])
+
     def year(self, year: int, today: str) -> dict:
         settings = self.settings()
         first = settings["first_month"]
         start = date(year, first, 1)
         end = date(year + 1, first, 1) - timedelta(days=1)
         low, high = f"{year}-01-01", max(end.isoformat(), f"{year}-12-31")
-        crosses = ("start_date <= ? AND end_date >= ?", (high, low), "start_date, end_date, id")
+        events, periods = self.between(low, high)
         return {
             "year": year, "today": today, "start": start.isoformat(), "end": end.isoformat(), "settings": settings,
             "types": self.types(), "holidays": self.holidays(year),
-            "events": [self._event(r) for r in self._all("planner_events", *crosses)],
-            "work_periods": [self._period(r) for r in self._all("planner_work_periods", *crosses)],
+            "events": events,
+            "work_periods": periods,
             "plans": self.plans(year), "other_plans": self.plans_crossing(year, start.isoformat(), end.isoformat()), "can_carry": self.can_carry(year),
         }

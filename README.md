@@ -32,6 +32,7 @@ Os dois usam o mesmo login, o mesmo banco e o mesmo backup. Cada conta vê só o
 .
 ├── app/
 │   ├── main.py                  # backend do Ponto (API, regras, alertas, CSV, backup)
+│   ├── agents.py                # agentes de IA: chaves por pessoa e consulta em /mcp
 │   ├── planner/                 # backend do Planner: tabelas planner_*, rotas em /api/planner
 │   └── static/                  # PWA servido pelo próprio FastAPI
 │       ├── index.html
@@ -65,6 +66,7 @@ time_events    (id, session_id → daily_sessions, event_type start|pause|resume
 sync_conflicts (id, owner, client_id UNIQUE, action, ts, reason, dismissed, created_at)
 settings       (key PRIMARY KEY, value JSON)
 holidays       (id, date UNIQUE, name)
+agent_keys     (id, owner, name, key_hash UNIQUE, planner 0|1, ponto 0|1, created_at, last_used)
 ```
 
 O Planner usa tabelas próprias, com prefixo `planner_`, no mesmo arquivo; as do Ponto não mudam.
@@ -98,6 +100,7 @@ Autenticação (qualquer uma serve):
   e `GET /api/me` mostra quem está conectado.
 - **Widgets/scripts:** `Authorization: Bearer <API_TOKEN>`, `X-API-Key: <API_TOKEN>` ou `?token=<API_TOKEN>`.
 - **Somente leitura:** `STATUS_TOKEN` (opcional) só vale em `GET /api/status`. Use esse no KWGT.
+- **Agentes de IA:** cada pessoa gera a própria chave (`orb_…`) em Ajustes → Agentes de IA. Ela só vale em `/mcp`.
 
 | Método | Rota | Descrição |
 |---|---|---|
@@ -118,6 +121,8 @@ Autenticação (qualquer uma serve):
 | GET · POST | `/api/conflicts` · `/api/conflicts/{id}/dismiss` | Marcações offline que não couberam no dia · dispensar |
 | GET/PUT | `/api/settings` | Metas por dia da semana, almoço, alertas, etiquetas, webhook |
 | GET/POST/DELETE | `/api/holidays` | Feriados |
+| GET/POST/DELETE | `/api/agents` | Agentes de IA da pessoa conectada (só com login no app) |
+| POST | `/mcp` | Consulta para agentes de IA, no Model Context Protocol |
 | GET | `/api/docs` | Swagger |
 
 Modificadores das ações e do status: `?plain=1` devolve só uma linha de texto (bom para toast),
@@ -134,6 +139,21 @@ Modificadores das ações e do status: `?plain=1` devolve só uma linha de texto
   "text": "▶ Trabalhando · 04:44 · sai 17:50"
 }
 ```
+
+### Agentes de IA (Muse e outros)
+
+Em **Ajustes → Agentes de IA → Ligar um agente**, dê um nome, marque o que ele pode ver e copie o endereço
+(`https://SEU_DOMINIO/mcp`) e a chave, que aparece uma única vez. No agente, crie um conector com esse endereço e use a
+chave como `Authorization: Bearer orb_…` (ou `X-API-Key`). O servidor precisa estar acessível por HTTPS.
+
+| Ferramenta | Área | O que responde |
+|---|---|---|
+| `consultar_datas` (`inicio`, `fim`) | Planner | Datas, períodos de trabalho e feriados; sem argumentos, os próximos 90 dias |
+| `consultar_planos` (`ano`) | Planner | Planos por categoria, com situação, prazos e subitens |
+| `consultar_ponto_do_dia` (`data`) | Ponto | Marcações, horas, saldo e saída prevista |
+| `consultar_horas` (`inicio`, `fim`) | Ponto | Horas, média e banco de horas; sem argumentos, o mês até hoje |
+
+O agente só consulta. O que ele consultar é enviado à empresa que o opera.
 
 ---
 
@@ -453,6 +473,9 @@ DB_PATH=./data/ponto.db APP_PIN=1234 API_TOKEN=dev uvicorn app.main:app --reload
   de token do Google por TLS.
 - `/api/backup` (banco inteiro, todos os usuários) e `/api/users` (gerenciar convidados) exigem
   `ADMIN_EMAILS` ou o `API_TOKEN` — um convidado comum não tem acesso a nenhum dos dois.
+- As chaves dos agentes de IA abrem só `/mcp`, só para consulta e só os dados de quem as criou, dentro do que a
+  pessoa marcou. O banco guarda apenas o SHA-256 delas. Desligar o agente, ou remover a pessoa, corta o acesso na
+  hora. Após 20 chaves erradas em 15 min, o endereço recebe `429` para novas chaves erradas.
 - Tokens são comparados em tempo constante. Respostas da API saem com `Cache-Control: no-store`
   e o service worker nunca guarda `/api/*` em cache.
 - O container roda como usuário sem privilégios (uid 1000) e o app só fica exposto em

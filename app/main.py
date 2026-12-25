@@ -36,7 +36,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 from starlette.background import BackgroundTask
 
-from app import planner
+from app import agents, planner
 
 # ---------------------------------------------------------------------------
 # Configuração
@@ -95,7 +95,7 @@ TRANSITIONS: dict[str, dict[str, str]] = {
     "closed": {"resume": "working"},
 }
 # Versão do app. Ao mudar, atualize também APP_VERSION em static/app.js e o CACHE em static/sw.js.
-APP_VERSION = "1.4.8"
+APP_VERSION = "1.5.0"
 
 WEEKDAYS_PT = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"]
 
@@ -328,6 +328,7 @@ def init_db() -> None:
         conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_events_client ON time_events(client_id)")
         _seed_invited_emails(conn)
         planner.init(conn)
+        agents.init(conn)
 
 
 @contextmanager
@@ -729,6 +730,11 @@ def session_subject(value: Optional[str]) -> Optional[str]:
         subject = _b64d(subj).decode()
     except (ValueError, UnicodeDecodeError):
         return None
+    return allowed_subject(subject)
+
+
+def allowed_subject(subject: str) -> Optional[str]:
+    """O próprio sujeito, se ele ainda pode entrar. Vale para as sessões e para as chaves dos agentes."""
     # Revalida a cada requisição: remover o e-mail da lista de convidados (ou
     # desativar o PIN) derruba imediatamente as sessões abertas por esse meio.
     if subject == "pin":
@@ -1688,6 +1694,7 @@ def remove_user(email: str, _: str = Depends(require_admin)):
         raise HTTPException(400, "Este e-mail é administrador (ADMIN_EMAILS) — não pode ser removido por aqui.")
     with db() as conn:
         conn.execute("DELETE FROM invited_emails WHERE email = ?", (email,))
+        agents.forget(conn, f"google:{email}")
     return {"ok": True}
 
 
@@ -1761,6 +1768,30 @@ def delete_holiday(holiday_id: int, _: str = Depends(require_auth)):
 # Planner (app/planner): mesmas contas, mesmo banco, tabelas próprias
 # ---------------------------------------------------------------------------
 app.include_router(planner.create_router(db, identity, lambda: now_local()), prefix="/api/planner")
+
+
+# ---------------------------------------------------------------------------
+# Agentes de IA (app/agents.py): chaves por pessoa e consulta em /mcp
+# ---------------------------------------------------------------------------
+def _agent_day(conn: sqlite3.Connection, owner: str, work_date: Optional[str]) -> dict:
+    """O dia pedido ou a jornada atual, como em active_session, mas sem criar nada."""
+    if work_date is None:
+        row = conn.execute("SELECT work_date FROM daily_sessions WHERE owner = ? AND status IN ('working','paused')"
+                           " ORDER BY work_date DESC LIMIT 1", (owner,)).fetchone()
+        work_date = row["work_date"] if row else now_local().date().isoformat()
+    d = day_payload(conn, owner, _session_by_date(conn, owner, work_date) or {"work_date": work_date})
+    return {**d, "state_text": STATE_PT[d["state"]], "worked": hm(d["worked_seconds"]), "pause": hm(d["pause_seconds"]),
+            "target": hm(d["target_minutes"] * 60), "balance": hm(d["balance_seconds"], signed=True),
+            "exit": (d["expected_exit"] or "")[11:16] or None, "exit_lunch": (d["expected_exit_with_lunch"] or "")[11:16] or None}
+
+
+def _agent_report(conn: sqlite3.Connection, owner: str, start: date, end: date) -> dict:
+    r = build_report(conn, owner, start, end, None)
+    days = [{**d, "worked_hm": hm(d["worked_seconds"]), "balance_hm": hm(d["balance_seconds"], signed=True)} for d in r["days"]]
+    return {**r, "days": days}
+
+
+app.include_router(agents.create_router(db, identity, allowed_subject, lambda: now_local(), _agent_day, _agent_report, APP_VERSION))
 
 
 # ---------------------------------------------------------------------------

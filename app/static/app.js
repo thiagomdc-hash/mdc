@@ -37,7 +37,7 @@ const I = {
   plus: icon('<path d="M12 6v12M6 12h12"/>'),
 };
 const EV_LABEL = { start: "Início", pause: "Pausa", resume: "Retorno", stop: "Fim" };
-const APP_VERSION = "1.4.8";  // igual a APP_VERSION em main.py
+const APP_VERSION = "1.5.0";  // igual a APP_VERSION em main.py
 
 const ST_LABEL = { idle: "Fora da jornada", working: "Trabalhando", paused: "Em pausa", closed: "Jornada encerrada" };
 
@@ -741,6 +741,43 @@ function brHolidays(y) {
 const listRow = (main, note, action) => `<div class="pt-r ls"><span><b>${main}</b>${note ? `<small>${note}</small>` : ""}</span>${action}</div>`;
 const userRowHTML = (u) => listRow(esc(u.email), u.admin ? "administrador" : `convidado por ${esc(u.invited_by || "ADMIN_EMAILS")}`, u.admin ? "" : `<button class="pt-l" data-udel="${esc(u.email)}">Remover</button>`);
 
+/** Linha de um agente de IA: o que ele vê e quando foi usado. */
+function agentRowHTML(a) {
+  const sees = [a.planner && "o Planner", a.ponto && "o Ponto"].filter(Boolean).join(" e "), [day, time] = (a.last_used || "").split("T");
+  const used = !day ? "ainda não usado" : day === isoDate(new Date()) ? `usado hoje às ${time.slice(0, 5)}` : `usado em ${day.split("-").reverse().join("/")}`;
+  return listRow(esc(a.name), `vê ${sees}, ${used}`, `<button class="pt-l" data-agdel="${a.id}" aria-label="Desligar ${esc(a.name)}">Desligar</button>`);
+}
+/** Liga um agente: nome e o que ele vê; depois mostra a chave, uma única vez. */
+function agentSheet() {
+  sheet("Ligar um agente", `<label>Nome<input id="ag-name" value="Muse" maxlength="40" autocomplete="off"></label>
+    <p class="pt-n ag-h">O que ele pode ver</p>
+    <label class="p-cc"><input type="checkbox" id="ag-planner" checked>Planner: datas, períodos e planos</label>
+    <label class="p-cc"><input type="checkbox" id="ag-ponto">Ponto: marcações, horas e banco</label>
+    <p class="pt-n">O que o agente consultar é enviado à empresa dele.</p>
+    <div class="row" style="margin-top:14px"><span class="grow"></span><button type="button" class="btn" data-close>Cancelar</button><button type="button" class="btn go" id="ag-make">Gerar chave</button></div>`, (el, close) => {
+    const make = $("#ag-make", el);
+    make.onclick = async () => {
+      const body = { name: $("#ag-name", el).value.trim(), planner: $("#ag-planner", el).checked, ponto: $("#ag-ponto", el).checked };
+      if (!body.name) return toast("Dê um nome ao agente", true);
+      if (!body.planner && !body.ponto) return toast("Escolha o que ele pode ver", true);
+      make.disabled = true;
+      try { const made = await api("/api/agents", { method: "POST", body }); close(); agentKeySheet(made); } catch (e) { fail(e); make.disabled = false; }
+    };
+  });
+}
+function agentKeySheet({ name, key }) {
+  const field = (id, label, value) => `<div class="ag-f"><label>${label}<input id="${id}" readonly value="${esc(value)}"></label><button type="button" class="pt-l" data-copy="${id}" aria-label="Copiar ${label.toLowerCase()}">Copiar</button></div>`;
+  sheet(`${esc(name)}, chave pronta`, `${field("ag-url", "Endereço", `${location.origin}/mcp`)}${field("ag-key", "Chave", key)}
+    <p class="pt-n">Copie agora: a chave não aparece de novo. No agente, peça para criar um conector com esse endereço e cole a chave só quando ele pedir a credencial, nunca na conversa.</p>
+    <div class="row" style="margin-top:14px"><span class="grow"></span><button type="button" class="btn go" data-close>Pronto</button></div>`, (el) => {
+    $$("[data-copy]", el).forEach((b) => b.onclick = async () => {
+      const input = $(`#${b.dataset.copy}`, el);
+      try { await navigator.clipboard.writeText(input.value); b.textContent = "Copiado"; } catch { input.focus(); input.select(); toast("Selecionado: use Copiar do aparelho"); }
+    });
+    el.addEventListener("close", () => { if (location.hash === "#/settings") renderSettings(); });
+  });
+}
+
 async function renderSettings() {
   stopTimers();
   let st, hols, me;
@@ -750,6 +787,7 @@ async function renderSettings() {
   const isAdmin = me.via === "google" && me.admin;
   let users = [];
   if (isAdmin) { try { users = await api("/api/users"); } catch (e) { /* lista fica vazia; seção some se der erro */ } }
+  const agents = await api("/api/agents").catch(() => null);  // nulo: não deu para carregar
   const y = new Date().getFullYear();
   const notifyOn = localStorage.getItem("ponto-notify") === "1";
   const origin = location.origin;
@@ -770,6 +808,7 @@ async function renderSettings() {
         <div class="two2 pt-en"><label>Formato<select id="wh-format"><option value="ntfy" ${st.webhook_format === "ntfy" ? "selected" : ""}>ntfy (texto)</option><option value="json" ${st.webhook_format === "json" ? "selected" : ""}>JSON</option></select></label><button class="btn" id="wh-test">Enviar um teste</button></div>`)}
       ${block("Exportação e backup", `<div class="two2 pt-en"><label>Espelho de ponto do mês<input type="month" id="exp-month" value="${isoDate(new Date()).slice(0, 7)}"></label><button class="btn" id="exp-csv">Baixar CSV</button></div>${listRow("Backup do banco", "Ponto e Planner, em um arquivo SQLite", '<a class="pt-l" href="/api/backup">Baixar</a>')}`)}
       ${isAdmin ? block("Acesso ao app", `<div class="two2 pt-en iv"><label>Convidar uma conta Google<input id="inv-email" type="email" placeholder="nome@gmail.com"></label><button class="btn go" id="inv-add">Convidar</button></div><p class="pt-n">Cada pessoa vê só os próprios registros.</p><div id="user-list">${users.map(userRowHTML).join("") || '<p class="pt-n">Ninguém convidado ainda.</p>'}</div>`) : ""}
+      ${block("Agentes de IA", `<div id="agents"><p class="pt-n">Ligue o Muse ou outro agente à sua conta. Ele só consulta: não cria, não altera e não apaga nada.</p>${agents ? agents.map(agentRowHTML).join("") || '<p class="pt-n">Nenhum agente ligado.</p>' : '<p class="pt-n">Não foi possível carregar os agentes.</p>'}</div><div class="row pt-ac"><span class="grow"></span><button class="btn go" id="agent-add">Ligar um agente</button></div>`)}
       ${block("Widget e atalhos", `<p class="pt-n">Use o <b>API_TOKEN</b> do servidor no cabeçalho <code>Authorization: Bearer …</code> (veja o README).</p>${["POST /api/action/play", "POST /api/action/pause", "POST /api/action/stop?mode=end", "POST /api/action/stop?mode=pause", "GET /api/status"].map((a) => `<code>${a.replace(" ", ` ${origin}`)}</code>`).join("")}`)}
       ${block("Sessão", listRow("Sair deste aparelho", '<span id="me"></span>', '<button class="pt-l" id="logout">Sair</button>') + `<p class="pt-n">Fuso: ${esc(st.timezone)}</p><p class="pt-n" id="app-version">Ponto v${APP_VERSION}</p>`)}
     </section></div>`), "settings", { title: "Ajustes", add: ADD });
@@ -812,6 +851,11 @@ async function renderSettings() {
     try { for (const [date, name] of brHolidays(y)) await api("/api/holidays", { method: "POST", body: { date, name } }); toast(`Feriados nacionais de ${y} importados`); renderSettings(); } catch (e) { fail(e); }
   };
   $$("[data-hdel]").forEach((b) => b.onclick = async () => { try { await api(`/api/holidays/${b.dataset.hdel}`, { method: "DELETE" }); renderSettings(); } catch (e) { fail(e); } });
+  $("#agent-add").onclick = agentSheet;
+  $$("[data-agdel]").forEach((b) => b.onclick = async () => {
+    if (b.dataset.armed !== "1") { b.dataset.armed = "1"; b.textContent = "Confirmar"; return; }
+    try { await api(`/api/agents/${b.dataset.agdel}`, { method: "DELETE" }); toast("Agente desligado"); renderSettings(); } catch (e) { fail(e); }
+  });
   $("#exp-csv").onclick = () => { const m = $("#exp-month").value; if (m) location.href = `/api/export/csv?month=${m}`; };
   $("#me").textContent = me.via === "google" ? `Conectado como ${me.email}` : me.via === "pin" ? "Conectado com PIN" : "";
   $("#logout").onclick = async () => {

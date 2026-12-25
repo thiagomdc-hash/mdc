@@ -370,6 +370,13 @@ a.lk:hover, a.lk[aria-current] { text-decoration: underline; text-underline-offs
 .pt-ch div:not([data-date]) b { color: #5d5d58; font-weight: 400; }
 .pt-f label { font-size: 11.5px; }
 
+/* agentes de IA: endereço e chave, com copiar ao lado */
+#agents .pt-n+.pt-r { margin-top: 12px; }
+.ag-f { display: flex; align-items: flex-end; gap: 12px; }
+.ag-f label { flex: 1; min-width: 0; }
+.ag-f .pt-l { flex: none; min-width: 52px; min-height: 36px; justify-content: flex-end; }
+dialog .ag-h { margin-top: 16px; }
+
 /* topo fixo, do ícone à linha do tempo; numa tela baixa (celular deitado) ele rola junto */
 @media (min-height:481px) {
   html { scroll-padding-top: 184px; }
