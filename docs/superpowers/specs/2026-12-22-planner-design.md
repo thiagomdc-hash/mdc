@@ -125,7 +125,7 @@ largura da página (até 1480 px, centrado). O fundo não cria rolagem lateral.
   menos 4 px livres acima e abaixo; barra de cada data começa e termina nas marcas dos seus dias, e
   mostra o período só com 8 dias ou mais (nas menores, na dica);
 - faixas de título ("Planos", "Dias e datas"): textos no centro vertical da área entre a régua e o fim da faixa;
-- Planos: título e situação na mesma linha de base, situação encostada na margem direita;
+- quadro de Planos: primeira e última colunas nas margens da página; faixa na mesma altura da aba Ano;
 - linhas do ano e do mês com a mesma espessura, em posição de pixel inteiro.
 
 **Larguras.** Parâmetro fixo: **a página nunca fica mais estreita que 1024 px, sempre com 6 rodas por
@@ -147,7 +147,16 @@ própria nas listas. Rótulos em `#2b2b28` e textos em vermelho
 toque, campos com 16 px (evita o zoom automático do iPhone) e 44 px de altura. Fundo opaco com
 `prefers-reduced-transparency`.
 
-**Planos.** Categorias do ano com a mesma barra segmentada, itens e situação editável na linha.
+**Planos.** Quadro por situação, com o mesmo fundo da aba Ano de borda a borda: faixa `#e3e1d8` encostada na linha
+do ano, área `#f1f0ea` e degradê de 150 px até o branco.
+- *Faixa.* "Planos", "N de M feitos" e, à direita, o filtro de categorias ("Todas" e uma por categoria). Com uma
+  escolhida, a contagem é só dela e aparece "Editar categoria". No celular, o filtro rola na horizontal.
+- *Colunas.* A fazer, Andamento, Parcial, Parado e Feito, nas mesmas posições das cinco divisões da aba Ano
+  (36 px entre elas, divisória no meio), com cor e quantidade. No celular, uma embaixo da outra.
+- *Cartões.* Brancos, com categoria (some quando há filtro), nome e detalhe. Arrastar com o mouse muda a
+  situação, com "Desfazer"; clicar abre a edição, com categoria, situação e posição.
+- *Incluir.* "+ Item" em cada coluna já traz a situação dela e a categoria filtrada.
+- *Ligação.* Na aba Ano, clicar numa categoria abre o quadro filtrado nela; "Ver tudo" abre com todas.
 **Ajustes.** Primeiro mês do ano, início da semana, períodos de trabalho, tipos de data, feriados
 locais, exportar e importar meus dados, sair; para administradores, backup do banco.
 
