@@ -26,6 +26,17 @@ const dayInfo = (state, date) => {
 const dayLabel = (date, names) => `${+date.slice(8)} de ${MONTHS[+date.slice(5, 7) - 1]}${names ? `: ${names}` : ""}`;
 const dayClass = (m) => ["d", m.weekend && "we", m.holiday && "h", m.event && "f", m.work && "w", m.today && "now"].filter(Boolean).join(" ");
 const typeColor = (state, id) => typeOf(state.data, id).color;
+/** Cores do dia em partes iguais, de dentro para fora: datas mais longas primeiro, feriado por último. Tipos iguais contam uma vez. */
+const dayColors = (state, m) => {
+  const { events, holiday } = dayInfo(state, m.iso);
+  return [...new Set([...events.reverse().map((e) => typeColor(state, e.type_id)), ...(holiday ? ["var(--hol)"] : [])])];
+};
+/** Faixas de mesma altura ao longo da marca do dia, do raio `inner` ao `outer`. */
+function dayStripes(id, colors, turn, inner, outer) {
+  const [x1, y1] = point(inner, turn), [x2, y2] = point(outer, turn), n = colors.length;
+  return `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}">${
+    colors.map((c, i) => [i, i + 1].map((k) => `<stop offset="${(k / n).toFixed(4)}" style="stop-color:${c}"/>`).join("")).join("")}</linearGradient>`;
+}
 const context = (state) => ({ events: state.events, holidays: state.holidays, workPeriods: state.data.work_periods, today: state.data.today });
 
 // ------------------------------------------------------------ linha do ano e do mês
@@ -57,14 +68,13 @@ function plansBox(state) {
 }
 
 // ------------------------------------------------------------ rodas
-/** Bolinha do dia em que um plano termina, dividida nas cores das categorias. */
-function deadlineDot(state, date, turn) {
+/** Seta para o dia em que um plano termina, dividida nas cores das categorias. */
+function deadlineArrow(state, date, turn) {
   const ending = allPlans(state.data).flatMap((p) => p.items.filter((i) => i.end === date).map((i) => [p.color, i.title]));
   if (!ending.length) return "";
-  const [x, y] = point(66.5, turn).map(Number), colors = [...new Set(ending.map((e) => e[0]))], r = 5;
-  const edge = (f) => `${(x + r * Math.sin(f * 2 * Math.PI)).toFixed(2)} ${(y - r * Math.cos(f * 2 * Math.PI)).toFixed(2)}`;
-  const shape = colors.length < 2 ? `<circle cx="${x}" cy="${y}" r="${r}" fill="${colors[0]}"/>`
-    : colors.map((c, i) => `<path fill="${c}" d="M${x} ${y}L${edge(i / colors.length)}A${r} ${r} 0 0 1 ${edge((i + 1) / colors.length)}Z"/>`).join("");
+  const colors = [...new Set(ending.map((e) => e[0]))], half = 0.012;
+  const base = (f) => point(65, turn + half * (2 * f - 1)).join(" ");
+  const shape = colors.map((c, i) => `<path fill="${c}" d="M${point(71.5, turn).join(" ")}L${base(i / colors.length)}L${base((i + 1) / colors.length)}Z"/>`).join("");
   return `<g class="pz" data-p="${date}">${shape}<title>${dayLabel(date)}, ${ending.length > 1 ? "terminam" : "termina"}: ${esc(ending.map((e) => e[1]).join(", "))}</title></g>`;
 }
 
@@ -74,15 +84,17 @@ function wheel(state, key, { big = false } = {}) {
   let days = "", over = "";
   marks.forEach((m, i) => {
     const turn = (i + 0.5) / total, [x, y] = point(106, turn), label = esc(dayLabel(m.iso, dayInfo(state, m.iso).names));
-    days += `<g class="${dayClass(m)}" data-d="${m.iso}" ${m.event ? `style="--c:${typeColor(state, m.event.type_id)}"` : ""}><path class="ht0" d="${ring(48, 98, i / total, (i + 1) / total)}"/><path class="k" d="${markPath(m, i, total)}"/><title>${label}</title></g>`;
+    const colors = m.event ? dayColors(state, m) : [], many = colors.length > 1, stripes = `dc${m.iso}`, paint = many ? `url(#${stripes})` : colors[0];
+    if (many) days += dayStripes(stripes, colors, turn, m.today ? 76 : 74, m.today ? 91 : 94);
+    days += `<g class="${dayClass(m)}" data-d="${m.iso}" ${m.event ? `style="--c:${paint}"` : ""}><path class="ht0" d="${ring(48, 98, i / total, (i + 1) / total)}"/><path class="k" d="${markPath(m, i, total)}"/><title>${label}</title></g>`;
     if (m.today) {
       const pin = `<path d="${pinPath(i, total)}"/><circle class="hc" cx="${x}" cy="${y}"/>`;
-      const color = m.event ? typeColor(state, m.event.type_id) : m.holiday ? "var(--hol)" : m.work && !m.weekend ? "var(--ink)" : "";
+      const color = m.event ? paint : m.holiday ? "var(--hol)" : m.work && !m.weekend ? "var(--ink)" : "";
       over += `<g class="pn p0">${pin}</g><g class="pn">${pin}</g>`;
       if (color) over += `<path class="pm ${m.event || m.holiday ? "fb" : ""}" style="fill:${color}" d="${rod(76, 91, turn, m.event || m.holiday ? 2 : 1.3)}"/>`;
     }
     const near = Math.abs(daysBetween(m.iso, state.data.today)) === 1;
-    over += `<text data-s="${m.iso}" class="dd ${m.event || m.holiday ? "on" : ""} ${m.key || near ? "" : "xx"} ${near ? "nb" : ""} ${m.today ? "hj" : ""}" x="${x}" y="${y}">${m.day}</text>${deadlineDot(state, m.iso, turn)}`;
+    over += `<text data-s="${m.iso}" class="dd ${m.event || m.holiday ? "on" : ""} ${m.key || near ? "" : "xx"} ${near ? "nb" : ""} ${m.today ? "hj" : ""}" x="${x}" y="${y}">${m.day}</text>${deadlineArrow(state, m.iso, turn)}`;
   });
   const past = !big && marks[total - 1].iso < state.data.today, name = monthName(month), hint = big ? "Dois cliques voltam ao ano" : "Dois cliques abrem o cronograma";
   return `<article class="${selected ? "on" : ""}"><svg class="v ${past ? "pv" : ""}" viewBox="-118 -118 236 236" role="group" aria-label="${name}${year === state.year ? "" : ` ${year}`}"><circle class="tr" r="96"/>${days}${over}<g class="sg ${selected ? "on" : ""}" data-v="${key}" role="button" tabindex="0" aria-label="${name}, ${plural(count, "data", "datas")}. ${hint}"><title>${hint}</title><circle class="cc" r="60"/><text class="mt" y="${count ? -8 : 0}">${big ? name : name.slice(0, 3)}</text>${count ? `<text class="n0" y="16">${plural(count, "data", "datas")}</text>` : ""}</g></svg></article>`;
@@ -162,7 +174,9 @@ function monthRuler(state, key) {
   const day = (m) => {
     const h = dayHours(state.data, m.iso), label = esc(dayLabel(m.iso, dayInfo(state, m.iso).names)) + (h ? `. ${h.text} no Ponto` : "");
     const mark = m.event ? "e" : m.holiday ? "o" : m.weekend ? "k0" : m.work ? "t" : "";
-    return `<button class="${dayClass(m)}" data-d="${m.iso}" ${m.event ? `style="--c:${typeColor(state, m.event.type_id)}"` : ""} title="${label}" aria-label="${label}"><span>${m.day}</span><small>${INITIALS[(marks.indexOf(m) + weekday(first)) % 7]}</small><i class="mk ${mark}"></i>${h ? `<em class="${h.met ? "ps" : ""}">${h.text}</em>` : ""}</button>`;
+    const colors = m.event ? dayColors(state, m).reverse() : [], n = colors.length;
+    const stripes = n > 1 ? `;--cs:linear-gradient(${colors.map((c, i) => `${c} ${(i / n * 100).toFixed(2)}% ${((i + 1) / n * 100).toFixed(2)}%`).join(",")})` : "";
+    return `<button class="${dayClass(m)}" data-d="${m.iso}" ${m.event ? `style="--c:${typeColor(state, m.event.type_id)}${stripes}"` : ""} title="${label}" aria-label="${label}"><span>${m.day}</span><small>${INITIALS[(marks.indexOf(m) + weekday(first)) % 7]}</small><i class="mk ${mark}"></i>${h ? `<em class="${h.met ? "ps" : ""}">${h.text}</em>` : ""}</button>`;
   };
   const hours = monthHours(state.data, first, last);
   const rows = rulerRows(state.events, year, month), bars = rows.map(({ event: e, from, to, style }, i) => {

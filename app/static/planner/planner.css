@@ -124,7 +124,7 @@ button.ar0:hover { color: var(--ink); background: var(--soft); }
 .mx .d:hover { background: #e3e1d8; }
 .mk { background: #a3a39d; }
 .mk.t { background: var(--ink); }
-.mk.e { background: var(--c); }
+.mk.e { background: var(--cs,var(--c)); }
 .mk.o { background: var(--hol); }
 .mk.k0 { border-radius: 50%; background: #fff; border: 1px solid #77776f; }
 .mx .d.s { background: #f7e6b5; }
@@ -385,7 +385,7 @@ i.s-todo { box-shadow: inset 0 0 0 1px #77776f; }
 }
 .pv .pz { opacity: .5; transition: opacity .15s; }
 .pv:hover .pz, .pv:focus-within .pz { opacity: 1; }
-.plk i { border: 0 !important; background: conic-gradient(#7a5577 0 33.3%,#2f7480 0 66.6%,#73753a 0) !important; }
+.plk i { width: 10px; height: 9px; border: 0 !important; border-radius: 0; clip-path: polygon(50% 0,100% 100%,0 100%); background: linear-gradient(90deg,#7a5577 50%,#2f7480 0) !important; }
 .pms { position: relative; margin-top: 16px; border-top: 1px solid var(--sp); padding: 13px 0 16px; }
 .pms header { margin: 0 0 5px; display: flex; align-items: baseline; justify-content: flex-start; gap: 12px; position: sticky; left: 0; width: max-content; }
 .pms h4 { line-height: 20px; margin: 0; }
