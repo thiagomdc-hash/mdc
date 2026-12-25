@@ -8,9 +8,11 @@ export function openSettings(ctx) {
   const { data, year } = ctx.state, { settings } = data;
   const period = (w) => `<button type="button" class="nx" data-a="work" data-v="${w.id}"><span><b>${esc(w.name)}</b><small>${shortPeriod(w, year)}: ${plural(daysBetween(w.start, w.end) + 1, "dia", "dias")}, ${plural(w.business_days, "útil", "úteis")}</small></span></button>`;
   const type = (t) => `<button type="button" class="nx" style="--c:${t.color}" data-a="type" data-v="${t.id}"><i class="dot"></i><span><b>${esc(t.name)}</b></span></button>`;
+  const plan = (p) => `<button type="button" class="nx" style="--c:${p.color}" data-a="plan" data-v="${p.id}"><i class="dot"></i><span><b>${esc(p.name)}</b></span></button>`;
   show(ctx, "Ajustes do Planner", `<div class="two2"><label>Primeiro mês<select id="sm">${options(MONTHS.map((m, i) => [i + 1, monthName(i + 1)]), settings.first_month)}</select></label><label>Semana começa<select id="sw">${options([[0, "Domingo"], [1, "Segunda"]], settings.week_start)}</select></label></div>
     <h3>Períodos de trabalho</h3>${data.work_periods.map(period).join("") || '<p class="mut">Nenhum neste ano.</p>'}<div class="row"><button type="button" class="btn" data-a="new-work">+ Período</button></div>
     <h3>Tipos de data</h3><div class="two2">${data.types.map(type).join("")}</div><div class="row"><button type="button" class="btn" data-a="new-type">+ Tipo de data</button></div>
+    <h3>Categorias dos planos de ${year}</h3>${data.plans.length ? `<div class="two2">${data.plans.map(plan).join("")}</div>` : '<p class="mut">Nenhuma neste ano.</p>'}<div class="row"><button type="button" class="btn" data-a="new-plan">+ Categoria</button></div>
     <h3>Seus dados do Planner</h3><div class="row"><button type="button" class="btn" id="exp">Exportar</button><button type="button" class="btn" id="impb">Importar</button><input type="file" id="imp" accept=".json,application/json" hidden></div>
     <p class="mut" style="margin-top:10px">Feriados, conta, convites e backup ficam nos <a href="#/settings">Ajustes do Ponto</a>.</p>`);
 

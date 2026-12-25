@@ -75,7 +75,7 @@ export function plansHTML(state) {
   const { plans } = state.data, chosen = plans.find((p) => p.id === state.filter);
   if (!chosen) state.filter = 0;
   const shown = chosen ? [chosen] : plans, rows = rowsOf(shown), view = VIEWS[state.view] ? state.view : 0;
-  const filter = plans.length ? `<nav class="kf" aria-label="Categoria">${[{ id: 0, name: "Todas" }, ...plans].map((p) => `<button data-a="plan-filter" data-v="${p.id}" aria-pressed="${p.id === state.filter}">${p.color ? `<i style="--c:${p.color}"></i>` : ""}<span>${esc(p.name)}</span></button>`).join("")}${chosen ? `<button class="ke" data-a="plan" data-v="${chosen.id}">Editar categoria</button>` : ""}</nav>` : "";
+  const filter = plans.length ? `<nav class="kf kp" aria-label="Categoria">${[{ id: 0, name: "Todas" }, ...plans].map((p) => `<button data-a="plan-filter" data-v="${p.id}" aria-pressed="${p.id === state.filter}">${p.color ? `<i style="--c:${p.color}"></i>` : ""}<span>${esc(p.name)}</span></button>`).join("")}${chosen ? `<button class="ke" data-a="plan" data-v="${chosen.id}">Editar<span> categoria</span></button>` : ""}</nav>` : "";
   const body = plans.length ? [() => board(rows), () => schedule(state, rows), () => checklist(state, rows)][view]() : `<div class="be"><p class="mut">Nenhum plano em ${state.year}.</p>${carryButton(state)}</div>`;
   return `<section class="bx kx"><header class="bh"><h2>Planos</h2><nav class="kt" aria-label="Forma de ver">${VIEWS.map((name, n) => `<button data-a="view" data-v="${n}" aria-pressed="${n === view}">${name}</button>`).join("")}</nav><span>${rows.length ? `${shown.reduce((n, p) => n + doneCount(p), 0)} de ${rows.length} feitos` : ""}</span>${filter}</header>${body}</section><div class="kz" aria-hidden="true"></div>`;
 }

@@ -139,7 +139,12 @@ export function openType(ctx, type) {
 }
 
 // ------------------------------------------------------------ planos
-const colorField = (value) => `<fieldset class="cf"><legend>Marcador</legend>${PLAN_COLORS.map(([c, name]) => `<label title="${name}"><input type="radio" name="co" value="${c}" aria-label="${name}" ${c === value ? "checked" : ""}><i style="--c:${c}"></i></label>`).join("")}</fieldset>`;
+/** Última bolinha: abre o seletor de cor do aparelho. Já escolhida, mostra a cor; senão, um +. */
+const otherColor = (value) => {
+  const own = !PLAN_COLORS.some(([c]) => c === value);
+  return `<label title="Outra cor" class="oc ${own ? "" : "em"}"><input type="radio" name="co" value="${own ? value : ""}" tabindex="-1" aria-hidden="true" ${own ? "checked" : ""}><i style="--c:${own ? value : "transparent"}"></i><input type="color" id="co" value="${own ? value : "#4b678c"}" aria-label="Outra cor"></label>`;
+};
+const colorField = (value) => `<fieldset class="cf"><legend>Cor</legend>${PLAN_COLORS.map(([c, name]) => `<label title="${name}"><input type="radio" name="co" value="${c}" aria-label="${name}" ${c === value ? "checked" : ""}><i style="--c:${c}"></i></label>`).join("")}${otherColor(value)}</fieldset>`;
 const SUB = ["title", "start", "end", "done"], SUB_ALL = [...SUB, "note", "checks"];  // sem os dois últimos, o servidor mantém os gravados
 const itemFields = (i) => pick(i, ["title", "note", "status", "start", "end"]);
 export const findItem = (data, id) => { for (const plan of allPlans(data)) for (const item of plan.items) if (item.id === +id) return { plan, item, partial: !data.plans.includes(plan) }; return {}; };
@@ -164,6 +169,11 @@ export function openPlan(ctx, plan) {
       return erase(`/plans/${plan.id}`, "/plans", { year, name: plan.name, color: plan.color, position: data.plans.indexOf(plan), items }, "Categoria excluída.");
     }),
   });
+  $("#co").oninput = $("#co").onclick = ({ target }) => {
+    const box = target.closest("label"), radio = box.querySelector("[type=radio]");
+    box.classList.remove("em"); radio.checked = true; radio.value = target.value;
+    box.querySelector("i").style.setProperty("--c", target.value);
+  };
 }
 
 export function openItem(ctx, { plan, item, partial, status }) {

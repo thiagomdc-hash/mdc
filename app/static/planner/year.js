@@ -135,16 +135,18 @@ function monthPlans(state, year, month) {
   const rows = allPlans(state.data).flatMap((p) => p.items.filter(crosses).map((i) => [p, i])).sort(([, a], [, b]) => byEnd(a, b));
   if (!rows.length) return "";
   const ending = rows.filter(([, i]) => i.end <= last).length;
-  const row = ([p, i], sub) => {
-    const from = i.start < first ? 0 : +i.start.slice(8) - 1, ends = i.end <= last, to = ends ? +i.end.slice(8) : total;
+  const startOf = (i) => (i.start < first ? 0 : +i.start.slice(8) - 1);
+  // `n` e `parent`: ordem do subitem e o item dele; o ramo sobe `n` linhas até o item
+  const row = ([p, i], n, parent) => {
+    const sub = !!parent, from = startOf(i), ends = i.end <= last, to = ends ? +i.end.slice(8) : total;
     const done = i.status === "done", left = daysBetween(today, i.end), late = !done && left < 0;
     const text = done ? "Feito" : late ? "Prazo passou" : left > 1 ? `Faltam ${left} dias` : left ? "Falta 1 dia" : "Termina hoje";
     const until = Math.max(from, Math.min(to - (ends ? 0.5 : 0), done ? total : now - 0.5));
     const origin = !sub && p.year && p.year !== state.year ? `<em>de ${p.year}</em>` : "";  // item de outro ano que passa por este
-    return `<button data-a="${sub ? "sub" : "item"}" data-v="${i.id}" title="${esc(i.title)}: ${shortPeriod(i, state.year)}, ${PLAN_STATUS[i.status]}" class="${sub ? "su" : ""} s-${i.status} ${done ? "dn" : ""} ${late ? "lt" : ""} ${ends ? "fi" : "go2"}" style="--f:${from};--t:${to};--p:${until}"><span>${sub ? "" : `<i style="background:${p.color}"></i>`}<b>${esc(i.title)}</b>${origin}</span><small>${text}${
+    return `<button data-a="${sub ? "sub" : "item"}" data-v="${i.id}" title="${esc(i.title)}: ${shortPeriod(i, state.year)}, ${PLAN_STATUS[i.status]}" class="${sub ? `su ${from === startOf(parent) ? "" : "md"}` : ""} s-${i.status} ${done ? "dn" : ""} ${late ? "lt" : ""} ${ends ? "fi" : "go2"}" style="--f:${from};--t:${to};--p:${until}${sub ? `;--i:${n};--k:${p.color}` : ""}"><span>${sub ? "" : `<i style="background:${p.color}"></i>`}<b>${esc(i.title)}</b>${origin}</span><small>${text}${
       ends ? "" : `<em>${late ? " em " : done ? ", prazo " : ", até "}${shortDate(i.end, state.year)}</em>`}</small><u></u><u class="pa"></u><var>${ends ? to : '<svg viewBox="0 0 8 12" width="8" height="12" aria-hidden="true"><path d="M1.5 1.5 6.5 6l-5 4.5"/></svg>'}</var></button>`;
   };
-  const group = ([p, i]) => row([p, i]) + i.subitems.filter(crosses).sort(byEnd).map((s) => row([p, { ...s, status: s.done ? "done" : i.status === "done" ? "todo" : i.status }], true)).join("");
+  const group = ([p, i]) => row([p, i], 0) + i.subitems.filter(crosses).sort(byEnd).map((s, at) => row([p, { ...s, status: s.done ? "done" : i.status === "done" ? "todo" : i.status }], at + 1, i)).join("");
   return `<section class="pms" style="--n:${total}"><header><h4>Planos</h4><span>${rows.length} em curso${ending ? `, ${ending} ${ending > 1 ? "terminam" : "termina"} neste mês` : ""}</span></header>${rows.map(group).join("")}${now > 0 && now <= total ? `<s style="--p:${now - 0.5}"></s>` : ""}</section>`;
 }
 

@@ -56,6 +56,32 @@ test("quadro: filtro por categoria, incluir e mudar de categoria", opts, async (
   assert.equal(await page.locator(".kk").count(), 14);
 });
 
+for (const width of [1280, 390]) test(`mês: ramo liga o subitem ao item, com o nome sempre à vista (${width})`, opts, async () => {
+  const plan = (await year()).plans[0], item = await app.call("POST", `/api/planner/plans/${plan.id}/items`, { title: "Obra", status: "doing", start: "2026-05-04", end: "2026-08-31" });
+  for (const [title, start] of [["Projeto", "2026-05-04"], ["Pintura", "2026-05-11"], ["Limpeza final", "2026-05-30"]]) await app.call("POST", `/api/planner/plan-items/${item.id}/subitems`, { title, start, end: "2026-06-20" });
+  const page = await app.open("#/ano", { width }); await page.evaluate(() => { location.hash = "#/ano"; });
+  while (!(await page.textContent(".mt0 h2")).startsWith("Maio")) await page.click('.mt0 [aria-label="Mês anterior"]');
+  await page.$eval(".sr", (e) => { e.scrollLeft = 9999; });
+  const got = await page.$$eval(".pms .su", (l) => l.map((e) => { const n = e.querySelector("b"), a = n.getBoundingClientRect(), b = e.querySelector("small").getBoundingClientRect(); return { text: n.textContent, md: e.classList.contains("md"), free: a.right <= b.left && n.scrollWidth <= n.clientWidth + 1, branch: getComputedStyle(e.querySelector("span"), "::before").height }; }));
+  const r = width > 700 ? 44 : 50;
+  assert.deepEqual(got.filter((g) => ["Projeto", "Pintura", "Limpeza final"].includes(g.text)), [["Projeto", false, r - 5], ["Pintura", true, 2 * r - 20], ["Limpeza final", true, 3 * r - 20]].map(([text, md, h]) => ({ text, md, free: true, branch: `${h}px` })));
+  await app.call("DELETE", `/api/planner/plan-items/${item.id}`); assert.deepEqual(page.errors, []);
+});
+
+test("categoria: anel na escolhida, cor livre e edição pelos Ajustes", opts, async () => {
+  const page = await app.open("#/planos", { width: 390 }), color = async () => (await year()).plans.find((p) => p.name === "Lazer").color, before = await color();
+  await page.click('.kf button:has-text("Lazer")');
+  assert.notEqual(await page.$eval(".kf [aria-pressed=true] i", (e) => getComputedStyle(e).boxShadow), "none");
+  assert.equal(await page.$eval(".kf [aria-pressed=true] span", (e) => getComputedStyle(e).textDecorationLine), "none");
+  const edit = await page.locator(".kf .ke").boundingBox(); assert.ok(edit.x + edit.width <= 391, JSON.stringify(edit)); // sempre à vista no celular
+  await page.click(".kf .ke"); await page.waitForSelector("dialog[open]"); await page.fill("#co", "#2255cc"); await page.click("dialog .go");
+  await page.waitForSelector("text=Categoria alterada."); assert.equal(await color(), "#2255cc");
+  await page.click("header [data-a=settings]"); await page.click('dialog [data-a=plan]:has-text("Lazer")'); await page.waitForSelector("#co");
+  assert.equal(await page.inputValue("#co"), "#2255cc"); assert.ok(await page.isChecked(".cf .oc [type=radio]"));
+  await page.check(`.cf input[value="${before}"]`, { force: true }); await page.click("dialog .go"); await page.waitForSelector("dialog", { state: "hidden" });
+  assert.equal(await color(), before); assert.deepEqual(page.errors, []);
+});
+
 test("categoria: criar, trocar a cor, excluir com confirmação e desfazer", opts, async () => {
   const page = await app.open("#/planos"), before = (await year()).plans.find((p) => p.name === "Estudos");
   await page.click("header >> text=+ Categoria"); await page.fill("#ft", "Casa"); await page.check(".cf input >> nth=3", { force: true }); await page.click("dialog .go");
