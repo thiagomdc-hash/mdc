@@ -164,7 +164,7 @@ chave como `Authorization: Bearer orb_…` (ou `X-API-Key`). O servidor precisa 
 Propor é uma permissão à parte, desligada por padrão. **Nada muda no Planner até a pessoa aprovar:** um círculo amarelo no
 topo do app mostra quantas sugestões esperam, e a lista mostra o que muda em cada uma. Se o item mudou depois da
 sugestão, ela não grava por cima. O agente nunca apaga e não altera o Ponto. O que ele consultar é enviado à empresa que o
-opera. Para mudar as permissões de um agente, desligue-o e ligue de novo.
+opera. Para mudar as permissões de um agente, remova-o e ligue de novo.
 
 ---
 
@@ -250,7 +250,7 @@ Se o servidor já tem Docker e Portainer:
 
 1. No app, **Ajustes → Exportação e backup → Backup do banco → Baixar**. Guarde o arquivo.
 2. No Portainer, abra a stack → **Pull and redeploy**, com *Re-pull image and redeploy* **desmarcado** (a imagem é montada no próprio servidor; marcado, dá erro).
-3. Abra o app, feche e abra de novo: o aparelho troca a cópia antiga na segunda abertura. A versão aparece em **Ajustes → Sessão**.
+3. Abra o app e toque em **Atualizar** (seta circular no topo): ele traz os dados e, se houver, a versão nova. Vindo da 1.6.0 ou anterior, que não têm o botão, feche e abra o app de novo. A versão aparece em **Ajustes → Sessão**.
 
 **Para voltar à versão anterior:** na stack, troque *Repository reference* para uma branch ou tag que tenha a versão anterior e use
 **Pull and redeploy** de novo. O mesmo banco serve nas duas versões: a 1.4.0 só criou tabelas `planner_*`, que a 1.3.1 ignora. Os
@@ -486,7 +486,7 @@ DB_PATH=./data/ponto.db APP_PIN=1234 API_TOKEN=dev uvicorn app.main:app --reload
   `ADMIN_EMAILS` ou o `API_TOKEN` — um convidado comum não tem acesso a nenhum dos dois.
 - As chaves dos agentes de IA abrem só `/mcp` e só os dados de quem as criou, dentro do que a
   pessoa marcou. Elas não alteram nada: no máximo, deixam
-  até 50 sugestões esperando, que só o login da pessoa no app aprova. O banco guarda apenas o SHA-256 delas. Desligar o agente, ou remover a pessoa, corta o acesso na
+  até 50 sugestões esperando, que só o login da pessoa no app aprova. O banco guarda apenas o SHA-256 delas. Remover o agente, ou remover a pessoa, corta o acesso na
   hora. Após 20 chaves erradas em 15 min, o endereço recebe `429` para novas chaves erradas.
 - Tokens são comparados em tempo constante. Respostas da API saem com `Cache-Control: no-store`
   e o service worker nunca guarda `/api/*` em cache.

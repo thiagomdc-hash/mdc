@@ -35,7 +35,8 @@ dialog::backdrop { background: #0006; }
 .two2 { display: grid; grid-template-columns: 1fr 1fr; }
 .err { margin-top: 8px; }
 dialog h3 { margin-top: 18px; }
-#toast { position: fixed; left: 50%; bottom: 18px; background: var(--ink); color: var(--bg); border-radius: 12px; padding: 2px 16px; min-height: 48px; gap: 14px; align-items: center; width: max-content; max-width: calc(100vw - 24px); font-size: 13.5px; z-index: 9; }
+#toast:not([hidden]) { display: flex; }
+#toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: 18px; background: var(--ink); color: var(--bg); border-radius: 12px; padding: 2px 16px; min-height: 48px; gap: 14px; align-items: center; width: max-content; max-width: calc(100vw - 24px); font-size: 13.5px; z-index: 9; }
 #toast button { text-decoration: underline; font-weight: 700; min-height: 44px; }
 @media (max-width:640px) {
   header.row { gap: 2px; }
@@ -191,6 +192,10 @@ dialog .err { font-size: 11.5px; color: #7d2216; }
 /* cabeçalho: engrenagem dos Ajustes, botão de adicionar e ícone do app */
 .gr { position: relative; flex: none; display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; margin-right: 6px; color: #111; }
 .gr svg, .ad svg { display: block; width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+#upd { padding: 0; margin-right: 0; cursor: pointer; }
+#upd.spin svg { animation: upd .8s linear infinite; }
+@keyframes upd { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion:reduce) { #upd.spin svg { animation: none; opacity: .45; } }
 .gr:hover { color: #5d5d58; }
 .gr[aria-current]::after { content: ""; position: absolute; left: 10px; right: 10px; bottom: 2px; height: 2px; background: #111; }
 .ad svg { display: none; }
@@ -273,6 +278,7 @@ dialog .err { font-size: 11.5px; color: #7d2216; }
   #esp { display: none; }
   .mk-s { display: block; flex: none; margin-right: 6px; }
   .fld header .mk-s ~ .sq:first-of-type { margin-left: -8px; }
+  header.row .gr { margin-right: 0; }
   header .btn.ad { flex: none; display: flex; align-items: center; justify-content: center; width: 44px; padding: 0; }
   .ad svg { display: block; }
   .ad span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -289,6 +295,13 @@ dialog .err { font-size: 11.5px; color: #7d2216; }
   .pt-ch.m b { font-size: 11.5px; }
 }
 
+/* celular estreito: com o aviso de sugestões, o ícone do app dá lugar aos botões */
+@media (max-width:400px) { header.row:has(.sg-b) .mk-s { display: none; } }
+@media (max-width:340px) {
+  .fld header.row h1 { font-size: 26px !important; }
+  .fld header.row .sq { width: 30px; padding-inline: 0; }
+  header.row:has(.sg-b) .gr, header.row .sg-b { width: 40px; }
+}
 /* links do menu e estados que o protótipo não mostrava */
 a { color: inherit; }
 h4 { margin: 0; }

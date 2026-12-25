@@ -1,4 +1,4 @@
-/* Agentes de IA em Ajustes: ligar, copiar a chave, usar e desligar. */
+/* Agentes de IA em Ajustes: ligar, copiar a chave, usar e remover. */
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { closeBrowser, example, skip, start } from "./browser.mjs";
@@ -10,7 +10,7 @@ after(async () => { await app?.stop(); await closeBrowser(); });
 
 const ask = (key, method, params) => fetch(`${app.base}/mcp`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) });
 
-for (const width of [1280, 390]) test(`ligar, usar e desligar um agente (${width})`, opts, async () => {
+for (const width of [1280, 390]) test(`ligar, usar e remover um agente (${width})`, opts, async () => {
   const page = await app.open("#/settings", { width, permissions: ["clipboard-read", "clipboard-write"] });
   await page.waitForSelector('#agents:has-text("Nenhum agente ligado")');
   await page.click("#agent-add"); await page.waitForSelector("dialog[open]");
@@ -36,7 +36,7 @@ for (const width of [1280, 390]) test(`ligar, usar e desligar um agente (${width
   assert.equal((await ask(key, "tools/list")).status, 200);
   assert.ok(await page.evaluate(() => { const [p, r] = document.querySelectorAll('#agents > *'); return r.getBoundingClientRect().top - p.getBoundingClientRect().bottom >= 10; }), "respiro entre o texto e a lista");
   await page.reload(); await page.waitForSelector('#agents:has-text("vê o Planner, usado hoje às 12:0")');
-  await page.click('#agents button:has-text("Desligar")'); assert.equal((await ask(key, "ping")).status, 200); // pede confirmação
+  await page.click('#agents button:has-text("Remover")'); assert.equal((await ask(key, "ping")).status, 200); // pede confirmação
   await page.click('#agents button:has-text("Confirmar")'); await page.waitForSelector('#agents:has-text("Nenhum agente ligado")');
   assert.equal((await ask(key, "ping")).status, 401);
   assert.deepEqual(page.errors, []);
@@ -50,6 +50,6 @@ test("cada conta vê só os próprios agentes; sem conexão a seção não atrap
   await page.context().setOffline(true); await page.click("#agent-add"); await page.click("#ag-make"); await page.waitForSelector('#toast:has-text("precisa de internet")');
   assert.ok(await page.isVisible("#ag-name"), "a janela continua aberta");
   await page.close();
-  page = await app.open("#/"); await page.route("**/api/agents", (r) => r.fulfill({ status: 500, body: "" })); await page.click("#tabs ~ .grow ~ .gr, header .gr"); await page.waitForSelector("#logout");
+  page = await app.open("#/"); await page.route("**/api/agents", (r) => r.fulfill({ status: 500, body: "" })); await page.click('header [aria-label="Ajustes"]'); await page.waitForSelector("#logout");
   assert.match(await page.textContent("#agents"), /Não foi possível carregar/); await page.close();
 });
