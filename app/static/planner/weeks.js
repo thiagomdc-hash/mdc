@@ -1,5 +1,5 @@
 /* Semanas do ano no Cronograma dos planos (puro). */
-import { toNumber, weekday, yearProgress } from "./calendar.js";
+import { daysBetween, plural, shortDate, toNumber, weekday, yearProgress } from "./calendar.js";
 
 /** `start` = dia 1º de janeiro, `base` = primeiro dia da primeira semana (números de dia). */
 export function weekGrid(year, weekStart) {
@@ -30,3 +30,10 @@ export function weekColors(item, grid, today) {
   if (state === "done" || !subs.length) return own;
   return own.map((color, w) => color && (["late", "doing", "next", "done"].find((c) => subs.some((s) => s[w] === c)) || color));
 }
+
+// ------------------------------------------------------------ prazos por extenso
+export const lateText = (today, end) => plural(daysBetween(end, today), "dia", "dias");
+export const remainingText = (kind, start, end, today, year) => {
+  const left = daysBetween(today, end);
+  return kind === "done" ? "Feito" : kind === "late" ? `${lateText(today, end)} de atraso` : start > today ? `Começa ${shortDate(start, year)}` : left > 1 ? `Faltam ${left} dias` : left ? "Falta 1 dia" : "Termina hoje";
+};

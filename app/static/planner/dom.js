@@ -21,5 +21,5 @@ export const doneCount = (plan) => plan.items.filter((i) => i.status === "done")
 /** Planos do ano e os de outros anos com prazo dentro deste. */
 export const allPlans = (data) => [...data.plans, ...data.other_plans];
 export const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
-export const check = (action, id, on, label) => `<button class="ckb" role="checkbox" aria-checked="${!!on}" data-a="${action}" data-v="${id}" aria-label="${esc(label)}"><svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true"><path d="M2 6.4 4.8 9 10 3.2"/></svg></button>`;
+export const check = (action, id, on, label) => `<button type="button" class="ckb" role="checkbox" aria-checked="${!!on}" data-a="${action}" data-v="${id}" aria-label="${esc(label)}"><svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true"><path d="M2 6.4 4.8 9 10 3.2"/></svg></button>`;
 export const carryButton = ({ data, year }) => (data.can_carry ? `<button class="btn go" data-a="carry" style="margin-top:12px">Trazer o que não terminou em ${year - 1}</button>` : "");

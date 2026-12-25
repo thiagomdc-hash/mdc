@@ -1,6 +1,7 @@
 """Leitura e gravação do Planner. Toda consulta filtra pelo dono dos dados."""
 from __future__ import annotations
 
+import json
 import sqlite3
 from datetime import date, timedelta
 from typing import Any, Optional
@@ -161,7 +162,14 @@ class Store:
     @staticmethod
     def _subitem(row: sqlite3.Row) -> dict:
         return {"id": row["id"], "title": row["title"], "start": row["start_date"], "end": row["end_date"],
-                "done": bool(row["done"])}
+                "done": bool(row["done"]), "note": row["note"], "checks": json.loads(row["checks"])}
+
+    @staticmethod
+    def _details(body: m.SubitemIn) -> dict:
+        """Observações e checklist, só o que veio no pedido."""
+        out = {} if body.note is None else {"note": body.note}
+        return out if body.checks is None else {
+            **out, "checks": json.dumps([c.model_dump() for c in body.checks], ensure_ascii=False)}
 
     def _item(self, row: sqlite3.Row) -> dict:
         subs = self._all("planner_plan_subitems", "item_id = ?", (row["id"],))
@@ -245,7 +253,7 @@ class Store:
         item = self._own("planner_plan_items", item_id)
         m.check_inside(body.title, body.start, body.end, item["start_date"], item["end_date"])
         sub_id = self._insert("planner_plan_subitems", item_id=item_id, title=body.title, start_date=body.start,
-                              end_date=body.end, done=int(body.done))
+                              end_date=body.end, done=int(body.done), **self._details(body))
         self._place("planner_plan_subitems", "item_id", item_id, sub_id, body.position)
         return self._subitem(self._own("planner_plan_subitems", sub_id))
 
@@ -254,7 +262,7 @@ class Store:
         item = self._own("planner_plan_items", row["item_id"])
         m.check_inside(body.title, body.start, body.end, item["start_date"], item["end_date"])
         self._update("planner_plan_subitems", sub_id, title=body.title, start_date=body.start, end_date=body.end,
-                     done=int(body.done))
+                     done=int(body.done), **self._details(body))
         if body.position is not None:
             self._place("planner_plan_subitems", "item_id", row["item_id"], sub_id, body.position)
         return self._subitem(self._own("planner_plan_subitems", sub_id))
@@ -272,7 +280,8 @@ class Store:
             raise Conflict("Este ano já tem planos ou não há pendências no ano anterior.")
         for plan in self.plans(year - 1):
             items = [m.ItemIn(title=i["title"], note=i["note"], status=i["status"],
-                              subitems=[m.SubitemIn(title=s["title"]) for s in i["subitems"] if not s["done"]])
+                              subitems=[m.SubitemIn(title=s["title"], note=s["note"], checks=[c for c in s["checks"] if not c["done"]])
+                                        for s in i["subitems"] if not s["done"]])
                      for i in plan["items"] if i["status"] != "done"]
             if items:
                 self.add_plan(m.PlanIn(year=year, name=plan["name"], color=plan["color"], items=items))

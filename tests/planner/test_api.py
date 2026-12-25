@@ -1,3 +1,5 @@
+import sqlite3
+
 import pytest
 
 API = "/api/planner"
@@ -185,7 +187,7 @@ def test_subitem_inside_item(client, dated):
     assert client.post(f"{API}/plan-items/{free['id']}/subitems", json={"title": "X", "start": "2026-08-10"}).status_code == 422
     assert client.put(f"{API}/plan-items/{dated['id']}", json={"title": "Loja"}).status_code == 422
     assert ok(client.put(f"{API}/plan-subitems/{s['id']}", json={"title": "Aula 2", "done": True})) == {
-        "id": s["id"], "title": "Aula 2", "start": None, "end": None, "done": True}
+        "id": s["id"], "title": "Aula 2", "start": None, "end": None, "done": True, "note": "", "checks": []}
     ok(client.delete(f"{API}/plan-subitems/{s['id']}"))
     assert items(client)[0]["subitems"] == []
 
@@ -196,6 +198,33 @@ def test_item_cannot_shrink(client, dated):
     r = client.put(f"{API}/plan-items/{dated['id']}", json={"title": "Loja", "start": "2026-08-10", "end": "2026-11-19"})
     assert r.status_code == 422 and "Montar a loja" in r.json()["detail"]
     assert items(client) == before
+
+
+def test_subitem_checks_and_note(client, dated):
+    checks = [{"text": " Ligar ", "done": True}, {"text": "Assinar"}]
+    want = [{"text": "Ligar", "done": True}, {"text": "Assinar", "done": False}]
+    s = sub(client, dated, note=" Ver taxa ", checks=checks)
+    assert (s["note"], s["checks"]) == ("Ver taxa", want)
+    kept = ok(client.put(f"{API}/plan-subitems/{s['id']}", json={"title": "Aula", "done": True}))  # quem não envia não apaga
+    assert (kept["done"], kept["note"], kept["checks"]) == (True, "Ver taxa", want)
+    assert ok(client.put(f"{API}/plan-subitems/{s['id']}", json={"title": "Aula", "note": "", "checks": []}))["checks"] == []
+    for bad in ({"checks": [{"text": " "}]}, {"checks": [{"text": "x" * 201}]}, {"checks": [{"text": "x"}] * 101}, {"note": "x" * 2001}):
+        assert client.put(f"{API}/plan-subitems/{s['id']}", json={"title": "Aula", **bad}).status_code == 422
+    ok(client.put(f"{API}/plan-subitems/{s['id']}", json={"title": "Aula", "note": "n", "checks": checks}))
+    new = ok(client.post(f"{API}/plans/carry", json={"year": 2027}), 201)[0]["items"][0]["subitems"][0]
+    assert (new["note"], new["checks"]) == ("n", want[1:])  # para o ano novo vai só o que falta
+
+
+def test_old_database_gains_columns():
+    from app.planner import schema
+    conn = sqlite3.connect(":memory:")
+    conn.executescript(schema.SCHEMA)
+    conn.execute("ALTER TABLE planner_plan_subitems DROP COLUMN note")
+    conn.execute("ALTER TABLE planner_plan_subitems DROP COLUMN checks")
+    conn.execute("INSERT INTO planner_plan_subitems (owner, item_id, title) VALUES ('a', 1, 'antigo')")
+    schema.init(conn)
+    schema.init(conn)
+    assert conn.execute("SELECT title, note, checks FROM planner_plan_subitems").fetchall() == [("antigo", "", "[]")]
 
 
 def test_shift_subitems(client, dated):
@@ -294,7 +323,7 @@ def fill(c):
     p = plan(c, color=COLORS[3])
     i = item(c, p, note="online", status="partial", start="2026-08-10", end="2026-12-28")
     sub(c, i, start="2026-09-01", end="2026-09-02", done=True)
-    sub(c, i, title="Outra")
+    sub(c, i, title="Outra", note="Ver taxa", checks=[{"text": "Ligar", "done": True}, {"text": "Assinar"}])
     plan(c, 2027, "Lazer")
 
 

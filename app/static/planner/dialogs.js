@@ -1,6 +1,7 @@
 /* Janelas de edição do Planner. `ctx` = { state, commit, fail }: ver planner.js. */
-import { MONTHS, WEEKDAYS, addDays, eventsOn, period, shortDate, shortPeriod, weekday } from "./calendar.js";
-import { $, EVENT_STATUS, PLAN_COLORS, PLAN_STATUS, allPlans, esc, typeOf } from "./dom.js";
+import { MONTHS, WEEKDAYS, addDays, eventsOn, period, plural, shortDate, shortPeriod, weekday } from "./calendar.js";
+import { $, EVENT_STATUS, PLAN_COLORS, PLAN_STATUS, allPlans, check, esc, typeOf } from "./dom.js";
+import { remainingText, subState } from "./weeks.js";
 import { ApiError, request } from "./api.js";
 
 // ------------------------------------------------------------ base
@@ -27,12 +28,14 @@ const range = (message) => {
   return { start: start || null, end: end || null };
 };
 
-/** Abre a janela. `save` e `remove` gravam e devolvem { message, undo }; o erro fica escrito na janela. */
-export function show(ctx, title, body, { save, remove } = {}) {
+/** Abre a janela. `head` troca o título, `left` ocupa o lugar do Excluir, `kind` é a classe da janela e `onclose` recebe se algo foi salvo.
+    `save` e `remove` gravam e devolvem { message, undo }; o erro fica escrito na janela. */
+export function show(ctx, title, body, { save, remove, head, left = "", kind = "", onclose } = {}) {
   const d = dialog(), form = $("#f");
-  form.innerHTML = `<h2 id="dt">${title}</h2>${body}<p class="err" id="er" role="alert"></p><div class="row" style="margin-top:14px">${remove ? '<button type="button" class="btn" data-a="del">Excluir</button>' : ""}<span class="grow"></span><button type="button" class="btn" data-a="close">${save ? "Cancelar" : "Fechar"}</button>${save ? '<button class="btn go">Salvar</button>' : ""}</div>`;
+  d.className = kind; form.oninput = form.onchange = form.onkeydown = null;
+  form.innerHTML = `${head || `<h2 id="dt">${title}</h2>`}${body}<p class="err" id="er" role="alert"></p><div class="row" style="margin-top:14px">${remove ? '<button type="button" class="btn" data-a="del">Excluir</button>' : left}<span class="grow"></span><button type="button" class="btn" data-a="close">${save ? "Cancelar" : "Fechar"}</button>${save ? '<button class="btn go">Salvar</button>' : ""}</div>`;
   d.setAttribute("aria-labelledby", "dt");
-  let expired = false;
+  let expired = false, saved = false;
   const run = async (action) => {
     if (form.dataset.busy) return;
     const buttons = [...form.querySelectorAll(".row .btn")];
@@ -40,7 +43,7 @@ export function show(ctx, title, body, { save, remove } = {}) {
     try {
       const result = await action();
       if (!result) return;
-      d.close(); await ctx.commit(result);
+      saved = true; d.close(); await ctx.commit(result);
     } catch (e) {
       if (!(e instanceof Invalid || e instanceof ApiError)) throw e;
       expired ||= e.status === 401;
@@ -49,9 +52,9 @@ export function show(ctx, title, body, { save, remove } = {}) {
   };
   form.onsubmit = (e) => { e.preventDefault(); if (save) run(save); };
   form.onclick = (e) => { if (e.target.closest("[data-a=del]")) run(remove); else if (e.target.closest("[data-a=close]")) d.close(); };
-  d.onclose = () => { if (expired) ctx.fail(new ApiError(401, "")); };
+  d.onclose = () => { onclose?.(saved); if (expired) ctx.fail(new ApiError(401, "")); };
   if (!d.open) d.showModal();
-  $("#f input:not([type=file]):not([type=radio])")?.focus();
+  $("#f input:not([type=file]):not([type=radio]):not(.nf)")?.focus();
 }
 
 /** Grava e prepara o "Desfazer": criar desfaz excluindo; alterar, com os dados de antes; excluir, criando de novo. */
@@ -125,7 +128,7 @@ export function openType(ctx, type) {
 
 // ------------------------------------------------------------ planos
 const colorField = (value) => `<fieldset class="cf"><legend>Marcador</legend>${PLAN_COLORS.map(([c, name]) => `<label title="${name}"><input type="radio" name="co" value="${c}" aria-label="${name}" ${c === value ? "checked" : ""}><i style="--c:${c}"></i></label>`).join("")}</fieldset>`;
-const SUB = ["title", "start", "end", "done"];
+const SUB = ["title", "start", "end", "done"], SUB_ALL = [...SUB, "note", "checks"];  // sem os dois últimos, o servidor mantém os gravados
 const itemFields = (i) => pick(i, ["title", "note", "status", "start", "end"]);
 export const findItem = (data, id) => { for (const plan of allPlans(data)) for (const item of plan.items) if (item.id === +id) return { plan, item, partial: !data.plans.includes(plan) }; return {}; };
 export const findSubitem = (data, id) => { for (const plan of allPlans(data)) for (const item of plan.items) for (const sub of item.subitems) if (sub.id === +id) return { plan, item, sub }; return {}; };
@@ -145,7 +148,7 @@ export function openPlan(ctx, plan) {
         $("#f [data-a=del]").textContent = "Excluir tudo";
         return null;
       }
-      const items = plan.items.map((i) => ({ ...itemFields(i), subitems: i.subitems.map((s) => pick(s, SUB)) }));
+      const items = plan.items.map((i) => ({ ...itemFields(i), subitems: i.subitems.map((s) => pick(s, SUB_ALL)) }));
       return erase(`/plans/${plan.id}`, "/plans", { year, name: plan.name, color: plan.color, position: data.plans.indexOf(plan), items }, "Categoria excluída.");
     }),
   });
@@ -162,25 +165,102 @@ export function openItem(ctx, { plan, item, partial, status }) {
       const moved = target !== plan.id;
       return change(`/plan-items/${item.id}`, { ...body, plan_id: target, ...(!moved && $("#fp") ? { position: +$("#fp").value } : {}) }, { ...itemFields(item), plan_id: plan.id, ...(partial ? {} : { position: at }) }, "Item alterado.");
     },
-    remove: item && (() => erase(`/plan-items/${item.id}`, `/plans/${plan.id}/items`, { ...itemFields(item), ...(partial ? {} : { position: at }), subitems: item.subitems.map((s) => pick(s, SUB)) }, "Item excluído.")),
+    remove: item && (() => erase(`/plan-items/${item.id}`, `/plans/${plan.id}/items`, { ...itemFields(item), ...(partial ? {} : { position: at }), subitems: item.subitems.map((s) => pick(s, SUB_ALL)) }, "Item excluído.")),
   });
 }
 
-export function openSubitem(ctx, { item, sub }) {
+const PENCIL = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 19.5l.9-4L16.2 4.7a1.8 1.8 0 0 1 2.6 0l.5.5a1.8 1.8 0 0 1 0 2.6L8.5 18.6zM14.2 6.7l3.1 3.1"/></svg>';
+const pencil = (edit) => `<button type="button" class="pn ${edit ? "on" : ""}" data-a="${edit ? "lock" : "unlock"}" aria-label="${edit ? "Parar de editar" : "Editar"}" title="${edit ? "Parar de editar" : "Editar"}">${PENCIL}</button>`;
+/** Linha do checklist: texto fixo ou, na edição, campo com botão de tirar. */
+const task = (c, edit) => `<div class="ci">${check("tick", "", c.done, c.text)}${edit ? `<input maxlength="200" autocomplete="off" aria-label="Tarefa" value="${esc(c.text)}"><button type="button" class="x" data-a="drop" aria-label="Tirar ${esc(c.text)}">×</button>` : `<span>${esc(c.text)}</span>`}</div>`;
+const isOn = (row) => row.querySelector(".ckb").getAttribute("aria-checked") === "true";
+
+/** Subitem que já existe abre bloqueado: marcar, adicionar e concluir gravam na hora; o que está escrito, só depois do lápis.
+    `dirty`: já gravou algo na hora e, ao fechar, a tela de trás precisa ser atualizada. */
+export function openSubitem(ctx, { item, sub }, edit = !sub, dirty = false) {
   const { data: { today }, year } = ctx.state;
   // sugere uma semana a partir de hoje, dentro do prazo do item
   const start = sub ? sub.start : item.start && (item.start > today || item.end < today ? item.start : today), week = start && addDays(start, 6);
   const end = sub ? sub.end : start && (week < item.end ? week : item.end), limits = `min="${item.start || ""}" max="${item.end || ""}"`;
+  const due = () => { const kind = subState(item, sub, today); return `<b class="${kind === "late" ? "at" : ""}">${remainingText(kind, sub.start, sub.end, today, year)}</b>`; };
+  const noted = !edit && sub.note, typed = () => $("#fa").value.trim(), rows = () => [...document.querySelectorAll("#f .ci")];
   const read = () => {
     const title = text("#ft", "Preencha o nome."), dates = range("O fim precisa ser depois do início.");
     if (dates.start && !item.start) stop("Defina antes o prazo do plano.");
     if (dates.start && (dates.start < item.start || dates.end > item.end)) stop(`O prazo precisa ficar entre ${shortDate(item.start, year)} e ${shortDate(item.end, year)}, que é o do plano.`);
-    return { title, ...dates, done: !!$("#fk")?.checked };
+    const checks = [...rows().map((r) => ({ text: r.querySelector("input").value.trim(), done: isOn(r) })), { text: typed(), done: false }].filter((c) => c.text);
+    if (checks.length > 100) stop("O checklist vai até 100 tarefas.");
+    return { title, ...dates, done: !!sub?.done, note: $("#fn").value.trim(), checks };
   };
-  show(ctx, sub ? "Editar subitem" : "Novo subitem", `${field("ft", "Subitem", sub?.title || "")}<div class="two2">${dateField("fs", "Início", start, limits)}${dateField("fe", "Fim", end, limits)}</div><p class="p-hp">${item.start ? `Dentro do prazo de ${esc(item.title)}: ${shortPeriod(item, year)}` : `${esc(item.title)} ainda não tem prazo.`}</p>${sub ? `<label class="p-cc"><input type="checkbox" id="fk" ${sub.done ? "checked" : ""}> Concluído</label>` : ""}`, {
-    save: () => (sub ? change(`/plan-subitems/${sub.id}`, read(), pick(sub, SUB), "Subitem alterado.") : create(`/plan-items/${item.id}/subitems`, read(), "Subitem incluído.")),
-    remove: sub && (() => erase(`/plan-subitems/${sub.id}`, `/plan-items/${item.id}/subitems`, { ...pick(sub, SUB), position: item.subitems.indexOf(sub) }, "Subitem excluído.")),
+
+  let sent = Promise.resolve(), closed = false;
+  const reload = () => { if (dirty) { dirty = false; ctx.commit(); } };
+  /** Grava na hora, um pedido de cada vez, sem fechar a caixa. Se falhar, `back` devolve a tela ao que era. */
+  const quick = (body, back) => {
+    sent = sent.then(async () => {
+      try {
+        Object.assign(sub, await request("PUT", `/plan-subitems/${sub.id}`, { ...pick(sub, SUB), ...body() }));
+        dirty = true;
+        if (!closed) { showError(""); if (sub.start) $("#f .sb b").outerHTML = due(); }
+      } catch (e) {
+        if (!(e instanceof ApiError)) throw e;
+        if (closed) ctx.fail(e); else if (e.status === 401) { closeDialog(); ctx.fail(e); } else { back(); paint(); showError(e.message); }
+      }
+    });
+  };
+  const paint = () => {
+    const all = rows(), done = all.filter(isOn).length, left = all.length - done;
+    all.forEach((r) => r.classList.toggle("ok", isOn(r)));
+    const bar = all.length > 20 ? `<i style="flex:${done}"></i><u style="flex:${left}"></u>` : "<i></i>".repeat(done) + "<u></u>".repeat(left);  // muitas tarefas: barra contínua
+    $("#f .pg").innerHTML = all.length ? `<div class="pb" aria-hidden="true">${bar}</div><span>${left ? plural(left, "pendente", "pendentes") : "Tudo feito"}</span>` : "";
+  };
+  const append = () => {
+    const c = { text: typed(), done: false }; if (!c.text) return;
+    if (rows().length >= 100) { showError("O checklist vai até 100 tarefas."); return; }
+    $("#f .cl").insertAdjacentHTML("beforeend", task(c, edit)); $("#fa").value = ""; paint();
+    const row = rows().at(-1);
+    if (!edit) quick(() => ({ checks: [...sub.checks, c] }), () => { row.remove(); $("#fa").value ||= c.text; });
+  };
+  const tick = (box) => {
+    const on = box.getAttribute("aria-checked") !== "true", at = rows().indexOf(box.closest(".ci"));
+    box.setAttribute("aria-checked", on); paint();
+    if (!edit) quick(() => ({ checks: sub.checks.map((c, n) => (n === at ? { ...c, done: on } : c)) }), () => box.setAttribute("aria-checked", !on));
+  };
+  const turn = async (editing) => { if (editing) append(); await sent; if (!closed) openSubitem(ctx, { item, sub }, editing, dirty); };
+
+  show(ctx, sub ? "Editar subitem" : "Novo subitem", `${edit
+    ? `<div class="two2">${dateField("fs", "Início", start, limits)}${dateField("fe", "Fim", end, limits)}</div><p class="p-hp">${item.start ? `Dentro do prazo de ${esc(item.title)}: ${shortPeriod(item, year)}` : `${esc(item.title)} ainda não tem prazo.`}</p>`
+    : `<p class="sb">${sub.start ? `<span>${shortPeriod(sub, year)}</span>${due()}` : "Sem prazo"}</p>`}
+    <h3>Checklist</h3><div class="pg" role="status"></div><div class="cl">${(sub?.checks || []).map((c) => task(c, edit)).join("")}</div>
+    <div class="cn"><i aria-hidden="true">+</i><input id="fa" class="nf" maxlength="200" autocomplete="off" enterkeyhint="done" aria-label="Adicionar ao checklist" placeholder="Adicionar"></div>
+    <h3>Observações</h3>${noted ? `<p class="nt">${esc(sub.note)}</p>` : `<textarea id="fn" rows="${edit ? 3 : 2}" maxlength="2000" aria-label="Observações" placeholder="Escreva um comentário">${esc(sub?.note || "")}</textarea>`}`, {
+    kind: "sbd",
+    head: `<div class="hd">${edit ? `<h2 id="dt" class="vh">${sub ? "Editar subitem" : "Novo subitem"}</h2><input id="ft" class="big" maxlength="120" autocomplete="off" aria-label="Subitem" placeholder="Nome do subitem" value="${esc(sub?.title || "")}">` : `<h2 id="dt">${esc(sub.title)}</h2>`}${sub ? pencil(edit) : ""}</div>`,
+    left: edit ? "" : `<label class="p-cc"><input type="checkbox" id="fk" class="nf" ${sub.done ? "checked" : ""}> Concluído</label>`,
+    save: noted ? undefined : async () => {
+      if (!sub) return create(`/plan-items/${item.id}/subitems`, read(), "Subitem incluído.");
+      if (edit) return change(`/plan-subitems/${sub.id}`, read(), pick(sub, SUB_ALL), "Subitem alterado.");
+      append(); await sent;
+      return change(`/plan-subitems/${sub.id}`, { ...pick(sub, SUB), note: $("#fn").value.trim() }, { ...pick(sub, SUB), note: "" }, "Observação incluída.");
+    },
+    remove: sub && edit && (() => erase(`/plan-subitems/${sub.id}`, `/plan-items/${item.id}/subitems`, { ...pick(sub, SUB_ALL), position: item.subitems.findIndex((s) => s.id === sub.id) }, "Subitem excluído.")),
+    onclose: (done) => { closed = true; if (done) return; if (!edit) append(); sent.then(reload); },
   });
+  paint();
+  const form = $("#f"), base = form.onclick, footer = () => { if (edit || noted) return; const on = !!$("#fn").value.trim(); $("#f .btn.go").hidden = !on; $("#f [data-a=close]").textContent = on ? "Cancelar" : "Fechar"; };
+  footer();
+  if (sub && edit) { const b = $("#f .row [data-a=close]"); b.dataset.a = "lock"; } else if (sub) $("#f .pn").focus({ preventScroll: true });
+  form.onclick = (e) => {
+    const b = e.target.closest("[data-a]"), a = b?.dataset.a;
+    if (a === "tick") tick(b); else if (a === "drop") { b.closest(".ci").remove(); paint(); $("#fa").focus(); } else if (a === "unlock") turn(true); else if (a === "lock") turn(false); else base(e);
+  };
+  form.oninput = footer;
+  form.onchange = (e) => { if (e.target.id === "fk") { const box = e.target, on = box.checked; quick(() => ({ done: on }), () => { box.checked = !on; }); } };
+  form.onkeydown = (e) => {
+    if (e.key !== "Enter" || e.isComposing || !e.target.matches(".cn input, .ci input")) return;
+    e.preventDefault();
+    if (e.target.id === "fa") append(); else $("#fa").focus();
+  };
 }
 
 /** Marca ou desmarca; reabrir um item devolve a situação que ele tinha. */

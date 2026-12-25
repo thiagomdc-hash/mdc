@@ -123,7 +123,7 @@ test("subitem: incluir fora do prazo avisa; dentro, grava", opts, async () => {
   await page.fill("#fs", "2026-12-24"); await page.fill("#fe", "2026-12-26"); await page.click("dialog .go"); await page.waitForSelector('.w-sr:has-text("Comprar tênis")');
   await row(page, "Caminhar").locator(".w-b").first().click(); await page.fill("#fe", "2026-12-25"); await page.click("dialog .go");
   await page.waitForSelector('#er:has-text("ficaria fora deste prazo")'); await page.keyboard.press("Escape");
-  await page.click(".w-sr >> text=Comprar tênis"); await page.click("dialog [data-a=del]"); await page.waitForSelector('.w-s:not(:has-text("Comprar tênis"))');
+  await page.click(".w-sr >> text=Comprar tênis"); await page.click("dialog .pn"); await page.click("dialog [data-a=del]"); await page.waitForSelector('.w-s:not(:has-text("Comprar tênis"))');
 });
 
 test("checklist: totais, marcar e desfazer", opts, async () => {
@@ -185,7 +185,7 @@ test("régua do mês: subitens aparecem com o próprio nome, item de outro ano d
       // o nome fica à vista mesmo quando o subitem começa fora da parte visível da régua, sem cobrir o prazo
       const seen = await page.$$eval(".pms button", (b) => b.map((e) => { const [n, d] = [e.querySelector("span"), e.querySelector("small")].map((x) => x.getBoundingClientRect()); return n.left >= 0 && n.right <= innerWidth && n.right <= d.left + 1; }));
       assert.deepEqual(seen, [true, true, true, true], `${width}`);
-      await page.click('.pms .su:has-text("Ferramentas")'); await page.waitForSelector("dialog[open]"); assert.equal(await page.inputValue("#ft"), "Ferramentas");
+      await page.click('.pms .su:has-text("Ferramentas")'); await page.waitForSelector("dialog[open]"); assert.equal(await page.textContent("#dt"), "Ferramentas");
       assert.deepEqual(page.errors, []); await page.close();
     }
   } finally { await a.stop(); }

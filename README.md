@@ -5,7 +5,7 @@ Um app, dois espaços:
 - **Ponto:** registra a jornada com Iniciar, Pausa e Encerrar, prevê a hora de ir embora e gera relatórios com linha de
   meta, banco de horas e CSV. Funciona sem internet e tem endpoints prontos para widgets no Android.
 - **Planner:** o ano em doze rodas, com datas por tipo, períodos de trabalho e feriados. Os planos do ano ficam por
-  categoria, em quadro, cronograma ou checklist, com subitens e prazos.
+  categoria, em quadro, cronograma ou checklist, com subitens e prazos. Cada subitem tem checklist próprio e observações.
 
 Os dois usam o mesmo login, o mesmo banco e o mesmo backup. Cada conta vê só os próprios dados.
 
