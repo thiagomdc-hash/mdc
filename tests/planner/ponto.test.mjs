@@ -128,6 +128,24 @@ test("todos os campos dos Ajustes salvam", opts, () => alone(async (a) => {
   assert.deepEqual(page.errors, []);
 }));
 
+test("mudar a carga do dia atualiza o banco do mês", opts, () => alone(async (a) => {
+  await workday(a, "2026-12-23", "start 08:00, stop 16:00");
+  const page = await a.open("#/"), bank = () => text(page, "#s-bank dd");
+  await page.waitForSelector("#s-bank:not([hidden])"); const before = await bank();
+  await page.click('header >> text=Ajustes'); await page.waitForSelector("#logout");
+  await page.fill('[data-wd="0"]', "00:00"); await page.locator('[data-wd="0"]').blur();
+  await until(async () => (await a.call("GET", "/api/settings")).weekday_targets[0] === 0, "carga salva");
+  await page.click('#tabs a:text-is("Hoje")'); await page.waitForSelector("#s-bank:not([hidden])");
+  assert.notEqual(await bank(), before);
+}));
+
+test("sem a linha do dia, o Ponto registra do mesmo jeito", opts, () => alone(async (a) => {
+  const page = await a.open("#/settings"); await page.route("**/dayline.js", (r) => r.abort());
+  await page.goto(`${a.base}/#/`); await page.reload(); await page.waitForSelector("#timer");
+  await page.click("#b-play"); await until(async () => (await a.call("GET", "/api/status")).state === "working", "início");
+  assert.deepEqual(page.errors, []);
+}));
+
 test("convites só para administrador", opts, async () => {
   const page = await app.open("#/settings", { cookie: app.admin });
   await page.waitForSelector("#inv-add");

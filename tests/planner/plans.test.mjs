@@ -155,3 +155,15 @@ test("prazo do plano não muda dias úteis nem a contagem de datas", opts, async
   await page.waitForSelector('.pms .dn:has-text("Vender pela internet")'); assert.deepEqual(await totals(), before);
   await undo(page); await page.waitForSelector('.pms button:not(.dn):has-text("Vender pela internet")');
 });
+
+test("desfazer depois de trocar de tela atualiza a tela aberta", opts, async () => {
+  const page = await app.open("#/planos");
+  await page.click('.kk:has-text("Planejar férias")'); await page.click("dialog [data-a=del]");
+  await page.waitForSelector("#toast:not([hidden]) button");
+  await page.click('#tabs a:text-is("Ano")'); await page.waitForSelector(".tw");
+  const lazer = page.locator('.bc:has-text("Lazer")');
+  await page.waitForFunction(() => /2 de 3/.test(document.querySelector("#v").textContent));
+  await page.click("#toast button");
+  await page.waitForFunction(() => /3 de 4/.test(document.querySelector("#v").textContent), null, { timeout: 5000 });
+  assert.match(await lazer.textContent(), /3 de 4/);
+});

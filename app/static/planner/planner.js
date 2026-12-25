@@ -16,6 +16,7 @@ const fresh = (owner) => ({
   unhide(id) { if (this.hidden.has(id)) this.toggleType(id); },
 });
 let state = fresh(null);
+let reload = null; // recarrega a tela que estiver aberta: "Desfazer" vale mesmo depois de trocar de aba
 
 /** Desenha dentro de `root` e devolve a função que desliga tudo.
     `app` traz o que é do Ponto: toast(texto, {error, undo}) e expired(), que mostra o login. */
@@ -54,11 +55,17 @@ export async function mount(root, { screen, me, app }) {
     root.innerHTML = `<section class="be" role="alert"><p>${esc(e.message)}</p><button class="btn go" data-a="retry" style="margin-top:12px">Tentar de novo</button></section>`;
   };
   const attempt = async (fn) => { try { await fn(); } catch (e) { fail(e); } };
+  const revert = (undo) => async () => {
+    try { await undo(); await reload?.(); } catch (e) {
+      if (!(e instanceof ApiError)) throw e;
+      if (e.status === 401) app.expired(); else app.toast(e.message, { error: true });
+    }
+  };
   /** Depois de gravar: recarrega o ano e avisa, com "Desfazer" quando houver como. */
   const commit = async ({ message, undo } = {}) => {
     await attempt(async () => {
       await load();
-      if (message && alive) app.toast(message, { undo: undo && (() => attempt(async () => { await undo(); await load(); })) });
+      if (message && alive) app.toast(message, { undo: undo && revert(undo) });
     });
   };
   const ctx = { get state() { return state; }, commit, fail };
@@ -109,6 +116,7 @@ export async function mount(root, { screen, me, app }) {
   // a faixa do período só some quando a janela fecha
   document.addEventListener("close", () => paintRange(root), { capture: true, signal: ctrl.signal });
 
+  reload = load;
   await open();
-  return () => { alive = false; ctrl.abort(); gestures.stop(); dragging.stop(); closeDialog(); };
+  return () => { alive = false; if (reload === load) reload = null; ctrl.abort(); gestures.stop(); dragging.stop(); closeDialog(); };
 }

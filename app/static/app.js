@@ -150,6 +150,7 @@ const ADD = '<button class="btn go" id="add-ev">+ Marcação</button>';
 // ---------------------------------------------------------------- linha do dia
 const clock = (ms) => fmtClock(new Date(ms + 59000));  // para cima, como o que falta
 function lineHTML(p, now = new Date()) {
+  if (typeof dayLine !== "function") return "";  // arquivo não chegou: a linha some, as marcações continuam
   const l = dayLine(p, now), today = p.work_date === isoDate(now);
   if (l.state === "empty") return `<div class="tl solo"><div class="te"><span>Nenhuma marcação ${today ? "hoje" : "neste dia"}</span></div><div class="ln0 dl0"></div></div>`;
   const worked = computeLocal(p.events, now.getTime()).worked, extra = hm(worked - p.target_minutes * 60, true);
@@ -741,6 +742,7 @@ async function renderSettings() {
   let st, hols, me;
   try { [st, hols, me] = await Promise.all([api("/api/settings"), api("/api/holidays"), api("/api/me")]); } catch (e) { return fail(e); }
   S.settings = st;
+  S.bank = null;  // carga e feriados mudam aqui; Hoje calcula de novo
   const isAdmin = me.via === "google" && me.admin;
   let users = [];
   if (isAdmin) { try { users = await api("/api/users"); } catch (e) { /* lista fica vazia; seção some se der erro */ } }

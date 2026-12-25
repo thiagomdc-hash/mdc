@@ -113,7 +113,7 @@ Autenticação (qualquer uma serve):
 | GET | `/api/report?start=&end=&tag=` | Dias + resumo (média, banco de horas, dias acima da meta) |
 | GET | `/api/export/csv?month=YYYY-MM` | Espelho de ponto (`;` + BOM UTF-8, abre direto no Excel) |
 | GET | `/api/backup` | Cópia consistente do SQLite |
-| — | `/api/planner/*` | Planner: `year/{ano}`, `events`, `types`, `work-periods`, `plans`, `plan-items`, `plan-subitems`, `settings`, `export`, `import`. Só com login no navegador |
+| — | `/api/planner/*` | Planner: `year/{ano}`, `events`, `types`, `work-periods`, `plans`, `plan-items`, `plan-subitems`, `settings`, `export`, `import` |
 | POST | `/api/sync` | Recebe marcações feitas offline (`client_id`, `action`, `ts`); idempotente |
 | GET · POST | `/api/conflicts` · `/api/conflicts/{id}/dismiss` | Marcações offline que não couberam no dia · dispensar |
 | GET/PUT | `/api/settings` | Metas por dia da semana, almoço, alertas, etiquetas, webhook |
