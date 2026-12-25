@@ -147,7 +147,7 @@ button.ar0:hover { color: var(--ink); background: var(--soft); }
 .lb.ou { display: flex; align-items: center; gap: 8px; padding: 0; width: max-content; max-width: 100%; }
 .lb.ou i { height: 12px; background: var(--c); flex: none; }
 .lb.nr { justify-self: end; flex-direction: row-reverse; }
-.ln2 .vz0 { padding: 4px 18px; }
+.ln2 .vz0 { padding: 4px 0; position: sticky; left: 0; width: max-content; max-width: min(100%, 100vw - 32px); }
 .ft { display: grid; border-top: 1px solid var(--sp); }
 .sc { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); }
 .sc div+div, .ff { border-left: 1px solid var(--sp); }

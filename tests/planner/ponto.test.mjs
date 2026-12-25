@@ -221,3 +221,28 @@ test("layout: sem rolagem lateral, texto legível e contraste", opts, async () =
     }
   }));
 });
+
+test("fundo de borda a borda e página centrada em qualquer largura", opts, async () => {
+  await Promise.all([2560, 1920, 1280, 800, 390].map(async (width) => {
+    for (const hash of ["#/", "#/reports", "#/settings", "#/planos", "#/ano"]) {
+      const page = await app.open(hash, { width }), at = `${width} px, ${hash}`;
+      if (hash === "#/settings") await page.waitForSelector("#logout");
+      await page.addStyleTag({ content: "#pb { display: none !important; }" });
+      const { full, wrap, top, height } = await page.evaluate(() => {
+        const box = document.querySelector(".kz, .px").getBoundingClientRect(), w = document.querySelector(".wrap").getBoundingClientRect();
+        return { full: document.documentElement.scrollWidth, wrap: [w.left, w.right], top: box.top + scrollY, height: box.height };
+      });
+      assert.ok(Math.abs(wrap[0] - (full - wrap[1])) <= 1, `centro: ${at} ${wrap}`);
+      assert.equal(full, Math.max(width, width > 640 ? 1024 : 0), `rolagem: ${at}`);
+      // o meio do degradê tem a mesma cor nas duas bordas e no conteúdo
+      const strip = (x) => page.screenshot({ fullPage: true, clip: { x, y: top, width: 2, height: Math.min(height, 100) } }).then((b) => page.evaluate(async (src) => {
+        const img = await createImageBitmap(await (await fetch(`data:image/png;base64,${src}`)).blob()), g = new OffscreenCanvas(2, img.height).getContext("2d");
+        g.drawImage(img, 0, 0); return [...g.getImageData(0, 0, 2, img.height).data];
+      }, b.toString("base64")));
+      const same = (a, b) => a.length === b.length && a.every((v, i) => Math.abs(v - b[i]) <= 2); // o navegador granula o degradê em 1 nível
+      const [left, inner, right] = [await strip(0), await strip(Math.ceil(wrap[0]) + 4), await strip(full - 2)];
+      assert.ok(same(left, inner) && same(inner, right), `fundo: ${at}`);
+      await page.close();
+    }
+  }));
+});

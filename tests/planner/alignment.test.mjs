@@ -27,3 +27,20 @@ for (const width of [1280, 1024, 390]) test(`régua, linhas e rodas em ${width} 
   });
   assert.deepEqual(bad, []);
 });
+
+test("sem planos e sem datas, o texto começa na linha do título", { skip, timeout: 60000 }, async () => {
+  const empty = await start();
+  try {
+    for (const width of [1280, 390]) for (const hash of ["#/ano", "#/planos"]) {
+      const page = await empty.open(hash, { width });
+      const lefts = await page.evaluate(() => {
+        const at = (el) => { const r = document.createRange(); r.selectNodeContents(el); return r.getBoundingClientRect().left; };
+        const seen = [...document.querySelectorAll(".be p, .st0 .vz0, .ln2 .vz0")].filter((e) => e.textContent.trim());
+        return [at(document.querySelector(".bh h2")), ...seen.map(at)];
+      });
+      assert.ok(lefts.length > (hash === "#/ano" ? 2 : 1), `${width} ${hash}: ${lefts}`);
+      assert.ok(lefts.every((x) => Math.abs(x - lefts[0]) <= 1), `${width} ${hash}: ${lefts}`);
+      await page.close();
+    }
+  } finally { await empty.stop(); }
+});
