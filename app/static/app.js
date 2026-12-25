@@ -38,7 +38,7 @@ const I = {
   plus: icon('<path d="M12 6v12M6 12h12"/>'),
 };
 const EV_LABEL = { start: "Início", pause: "Pausa", resume: "Retorno", stop: "Fim" };
-const APP_VERSION = "1.7.3";  // igual a APP_VERSION em main.py
+const APP_VERSION = "1.8.0";  // igual a APP_VERSION em main.py
 
 const ST_LABEL = { idle: "Fora da jornada", working: "Trabalhando", paused: "Em pausa", closed: "Jornada encerrada" };
 
@@ -488,7 +488,8 @@ function bindTags(p, after) {
     try { await api(`/api/day/${p.work_date}`, { method: "PATCH", body: { tag: b.dataset.tag === p.tag ? "" : b.dataset.tag } }); vibrate(); after(); } catch (e) { fail(e); }
   });
 }
-const dayOff = (p) => (p.holiday ? `<span>${esc(p.holiday)}</span>` : p.is_weekend ? "<span>Fim de semana</span>" : "");
+const offName = (d) => d.holiday || d.day_off || "";
+const dayOff = (p) => (offName(p) ? `<span>${esc(offName(p))}</span>` : p.is_weekend ? "<span>Fim de semana</span>" : "");
 const row = (label, value, attrs = "") => `<div><dt>${label}</dt><dd ${attrs}>${value}</dd></div>`;
 const sign = (sec) => (sec < 0 ? "ng" : "ps");
 
@@ -769,8 +770,8 @@ async function renderReports() {
 
 function rowHTML(d) {
   const dt = parseDate(d.date), open = d.state === "working" || d.state === "paused";
-  const span = d.first_in ? `${d.first_in} a ${open ? "agora" : d.last_out || "…"}` : d.is_weekend || d.holiday ? "Folga" : "Sem registro";
-  const notes = [WD3[dt.getDay()], d.holiday, d.pause_seconds ? `pausa de ${hm(d.pause_seconds)}` : "", d.tag].filter(Boolean).map(esc).join(", ");
+  const span = d.first_in ? `${d.first_in} a ${open ? "agora" : d.last_out || "…"}` : d.is_weekend || offName(d) ? "Folga" : "Sem registro";
+  const notes = [WD3[dt.getDay()], offName(d), d.pause_seconds ? `pausa de ${hm(d.pause_seconds)}` : "", d.tag].filter(Boolean).map(esc).join(", ");
   const balance = d.target_minutes || d.worked_seconds ? hm(d.balance_seconds, true) : "";
   return `<button class="pt-r hs" data-date="${d.date}"><var>${dt.getDate()}</var><span><b>${span}</b><small>${notes}</small></span><em>${d.worked_seconds ? hm(d.worked_seconds) : ""}<small class="${open || !balance ? "" : sign(d.balance_seconds)}">${balance}</small></em></button>`;
 }
@@ -780,9 +781,9 @@ function chartHTML(days, week) {
   const goal = +(Object.entries(times).sort((a, b) => b[1] - a[1])[0]?.[0] || 0) * 60;
   const max = Math.max(goal * 1.25, 3600, ...days.map((d) => d.worked_seconds * 1.04)), pc = (sec) => `${((sec / max) * 100).toFixed(1)}%`, today = isoDate(new Date()), at = days.findIndex((d) => d.date === today);
   return `<div class="pt-ch ${week ? "s" : "m"}">${goal ? `<span class="mt" style="bottom:${pc(goal)}"><small>Meta ${hm(goal)}</small></span>` : ""}${days.map((d, i) => {
-    const dt = parseDate(d.date), n = dt.getDate(), off = d.is_weekend || d.holiday, now = d.date === today, sec = d.included ? d.worked_seconds : 0;
+    const dt = parseDate(d.date), n = dt.getDate(), off = d.is_weekend || offName(d), now = d.date === today, sec = d.included ? d.worked_seconds : 0;
     const cls = [now ? "h" : off ? "of" : "", now ? "" : sec >= d.target_minutes * 60 ? "a" : "b"].join(" ");
-    return `<div class="${cls}" ${d.future ? "" : `data-date="${d.date}"`} title="${n} de ${MONTHS[dt.getMonth()]}${d.holiday ? `, ${esc(d.holiday)}` : ""}${sec ? `: ${hm(sec)}, saldo ${hm(d.balance_seconds, true)}` : ""}"><i style="height:${pc(sec)}"></i><b>${week || now || (n === 1 || n % 5 === 0) && (at < 0 || Math.abs(i - at) > 1) ? n : ""}</b>${week ? `<small>${WD3[dt.getDay()]}</small>` : ""}</div>`;
+    return `<div class="${cls}" ${d.future ? "" : `data-date="${d.date}"`} title="${n} de ${MONTHS[dt.getMonth()]}${offName(d) ? `, ${esc(offName(d))}` : ""}${sec ? `: ${hm(sec)}, saldo ${hm(d.balance_seconds, true)}` : ""}"><i style="height:${pc(sec)}"></i><b>${week || now || (n === 1 || n % 5 === 0) && (at < 0 || Math.abs(i - at) > 1) ? n : ""}</b>${week ? `<small>${WD3[dt.getDay()]}</small>` : ""}</div>`;
   }).join("")}</div>`;
 }
 
@@ -876,7 +877,7 @@ async function renderSettings() {
       ${block("Etiquetas", `<label>Separadas por vírgula<input id="tags" value="${esc(st.tags.join(", "))}" placeholder="Presencial, Home Office, Viagem"></label><label>Etiqueta de novos dias<select id="default-tag"><option value="">Nenhuma</option>${st.tags.map((t) => `<option ${t === st.default_tag ? "selected" : ""}>${esc(t)}</option>`).join("")}</select></label>`)}
     </section>
     <section>
-      ${block("Feriados", `<div class="two2"><label>Data<input type="date" id="hol-date"></label><label>Nome<input id="hol-name" placeholder="Aniversário da cidade"></label></div><div class="row pt-ac"><button class="btn" id="import-br">Incluir os nacionais de ${y}</button><span class="grow"></span><button class="btn go" id="hol-add">Incluir</button></div><p class="pt-n">Valem para o Ponto e o Planner.</p>
+      ${block("Feriados", `<div class="two2"><label>Data<input type="date" id="hol-date"></label><label>Nome<input id="hol-name" placeholder="Aniversário da cidade"></label></div><div class="row pt-ac"><button class="btn" id="import-br">${y < 2027 ? `Incluir os nacionais de ${y}` : "Incluir Carnaval e Corpus Christi"}</button><span class="grow"></span><button class="btn go" id="hol-add">Incluir</button></div><p class="pt-n">${y < 2027 ? "A partir de 2027, os nacionais contam sozinhos." : "Os nacionais já contam. Inclua os da cidade e os facultativos."}</p>
         <div id="hol-list">${hols.map((h) => listRow(esc(h.name), h.date.split("-").reverse().join("/"), `<button class="pt-l" data-hdel="${h.id}" aria-label="Remover ${esc(h.name)}">Remover</button>`)).join("") || '<p class="pt-n">Nenhum feriado cadastrado.</p>'}</div>`)}
     </section>
     <section>
@@ -924,7 +925,7 @@ async function renderSettings() {
     try { await api("/api/holidays", { method: "POST", body: { date, name } }); toast("Feriado adicionado"); renderSettings(); } catch (e) { fail(e); }
   };
   $("#import-br").onclick = async () => {
-    try { for (const [date, name] of brHolidays(y)) await api("/api/holidays", { method: "POST", body: { date, name } }); toast(`Feriados nacionais de ${y} importados`); renderSettings(); } catch (e) { fail(e); }
+    try { for (const [date, name] of brHolidays(y).filter(([, n]) => y < 2027 || /^(Carnaval|Corpus)/.test(n))) await api("/api/holidays", { method: "POST", body: { date, name } }); toast(`Feriados de ${y} incluídos`); renderSettings(); } catch (e) { fail(e); }
   };
   $$("[data-hdel]").forEach((b) => b.onclick = async () => { try { await api(`/api/holidays/${b.dataset.hdel}`, { method: "DELETE" }); renderSettings(); } catch (e) { fail(e); } });
   $("#agent-add").onclick = agentSheet;
@@ -1003,16 +1004,18 @@ async function route() {
     const cs = localStorage.getItem(CACHE_KEY("/api/settings"));
     if (!S.settings && cs) { S.settings = JSON.parse(cs); api("/api/settings").then((v) => (S.settings = v)).catch(() => {}); }
     if (!S.settings) S.settings = await api("/api/settings");
-    const ch = localStorage.getItem(CACHE_KEY("/api/holidays"));
+    const ch = localStorage.getItem(CACHE_KEY("/api/days-off"));
     if (ch && !S.holidays.length) S.holidays = JSON.parse(ch);
-    api("/api/holidays").then((h) => (S.holidays = h)).catch(() => {});
+    api("/api/days-off").then((h) => (S.holidays = h)).catch(() => {});
   } catch (e) {
     if (e.status === 0) return renderOfflineFirstRun();
     return fail(e);
   }
   loadSug();
   if (h.startsWith("/day/")) return renderDay(h.slice(5));
-  if (h === "/reports") return renderReports();
+  const month = /^\/reports\/(\d{4})-(\d{2})$/.exec(h);  // atalho do Planner: abre no mês pedido
+  if (month) { Object.assign(S.rep, { mode: "month", anchor: new Date(+month[1], +month[2] - 1, 1) }); history.replaceState(null, "", "#/reports"); }
+  if (month || h === "/reports") return renderReports();
   if (h === "/settings") return renderSettings();
   if (h === "/ano" || h === "/planos") return renderPlanner(h.slice(1));
   try {

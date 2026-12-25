@@ -14,7 +14,8 @@ from .store import Conflict, NotFound, Store
 from .transfer import export_data, import_data
 
 
-def create_router(db: Callable, identity: Callable, now_local: Callable) -> APIRouter:
+def create_router(db: Callable, identity: Callable, now_local: Callable, hours: Callable) -> APIRouter:
+    """`hours(conn, dono, início, fim)` traz do Ponto as horas e as metas de cada dia."""
     router = APIRouter(tags=["planner"])
 
     @contextmanager
@@ -51,7 +52,8 @@ def create_router(db: Callable, identity: Callable, now_local: Callable) -> APIR
     @router.get("/year/{year}")
     def get_year(year: m.Year, who: Owner):
         with store(who) as s:
-            return s.year(year, today())
+            data = s.year(year, today())
+            return {**data, "ponto": hours(s.conn, who, data["start"], data["end"])}
 
     @router.put("/settings")
     def put_settings(body: m.SettingsIn, who: Owner):

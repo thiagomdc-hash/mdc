@@ -83,6 +83,7 @@ class EventIn(Period):
     note: Note = ""
     type_id: Optional[int] = None
     status: EventStatus = "tbd"
+    no_target: Optional[bool] = None  # folga no Ponto; quem não envia mantém o que está gravado
 
 
 class WorkPeriodIn(Period):
@@ -153,6 +154,7 @@ class TransferEvent(Period):
     note: Note = ""
     type: Optional[Name] = None
     status: EventStatus = "tbd"
+    no_target: bool = False
 
 
 class Transfer(BaseModel):

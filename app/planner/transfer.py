@@ -51,7 +51,7 @@ def import_data(store: Store, data: m.Transfer) -> dict:
         if e.type is not None and e.type not in ids:
             raise ValueError(f"A data “{e.title}” usa o tipo “{e.type}”, que não está no arquivo.")
         store.save_event(m.EventIn(title=e.title, note=e.note, start=e.start, end=e.end, status=e.status,
-                                   type_id=ids.get(e.type)))
+                                   type_id=ids.get(e.type), no_target=e.no_target))
     have = {(r["name"], r["start_date"], r["end_date"]) for r in store._all("planner_work_periods", order="id")}
     for w in data.work_periods:
         if (w.name, w.start, w.end) not in have:

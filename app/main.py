@@ -95,7 +95,7 @@ TRANSITIONS: dict[str, dict[str, str]] = {
     "closed": {"resume": "working"},
 }
 # Versão do app. Ao mudar, atualize também APP_VERSION em static/app.js e o CACHE em static/sw.js.
-APP_VERSION = "1.7.3"
+APP_VERSION = "1.8.0"
 
 WEEKDAYS_PT = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"]
 
@@ -386,15 +386,26 @@ def get_settings(conn: sqlite3.Connection, owner: str) -> dict[str, Any]:
     return out
 
 
+# Os feriados nacionais valem sozinhos a partir daqui; antes, só os incluídos, para não mexer em meses já fechados.
+NATIONAL_FROM = date(2027, 1, 1)
+
+
 def holidays_between(conn: sqlite3.Connection, start: date, end: date) -> dict[str, str]:
     rows = conn.execute(
         "SELECT date, name FROM holidays WHERE date BETWEEN ? AND ?", (start.isoformat(), end.isoformat())
     )
-    return {r["date"]: r["name"] for r in rows}
+    out = {
+        h["date"]: h["name"]
+        for y in range(max(start, NATIONAL_FROM).year, end.year + 1) for h in planner.holidays_br(y)
+        if not h["optional"] and start.isoformat() <= h["date"] <= end.isoformat()
+    }
+    out.update((r["date"], r["name"]) for r in rows)
+    return out
 
 
-def target_minutes_for(d: date, settings: dict[str, Any], holidays: dict[str, str]) -> int:
-    if d.isoformat() in holidays:
+def target_minutes_for(d: date, settings: dict[str, Any], *off: dict[str, str]) -> int:
+    """Meta do dia da semana; zero nos dias que estão em `off` (feriados e folgas)."""
+    if any(d.isoformat() in days for days in off):
         return 0
     return int(settings["weekday_targets"][d.weekday()])
 
@@ -562,8 +573,8 @@ def day_payload(conn: sqlite3.Connection, owner: str, session: dict, now: Option
     now = now or now_local()
     settings = get_settings(conn, owner)
     d = date.fromisoformat(session["work_date"])
-    hol = holidays_between(conn, d, d)
-    target = target_minutes_for(d, settings, hol)
+    hol, off = holidays_between(conn, d, d), planner.days_off(conn, owner, d, d)
+    target = target_minutes_for(d, settings, hol, off)
     evs = session_events(conn, session["id"]) if session.get("id") else []
     calc = compute_day(evs, now, target, settings)
     last = evs[-1] if evs else None
@@ -574,6 +585,7 @@ def day_payload(conn: sqlite3.Connection, owner: str, session: dict, now: Option
         "note": session.get("note"),
         "is_weekend": d.weekday() >= 5,
         "holiday": hol.get(d.isoformat()),
+        "day_off": off.get(d.isoformat()),
         **calc,
         "worked_hms": hms(calc["worked_seconds"]),
         "pause_hms": hms(calc["pause_seconds"]),
@@ -1498,7 +1510,7 @@ def build_report(conn: sqlite3.Connection, owner: str, start: date, end: date, t
     now = now_local()
     today = now.date()
     settings = get_settings(conn, owner)
-    hol = holidays_between(conn, start, end)
+    hol, off = holidays_between(conn, start, end), planner.days_off(conn, owner, start, end)
     sessions = {
         r["work_date"]: dict(r)
         for r in conn.execute(
@@ -1511,7 +1523,7 @@ def build_report(conn: sqlite3.Connection, owner: str, start: date, end: date, t
     while d <= end:
         iso = d.isoformat()
         s = sessions.get(iso)
-        target = target_minutes_for(d, settings, hol)
+        target = target_minutes_for(d, settings, hol, off)
         if s:
             evs = session_events(conn, s["id"])
             calc = compute_day(evs, now, target, settings)
@@ -1529,6 +1541,7 @@ def build_report(conn: sqlite3.Connection, owner: str, start: date, end: date, t
             "weekday": WEEKDAYS_PT[d.weekday()],
             "is_weekend": d.weekday() >= 5,
             "holiday": hol.get(iso),
+            "day_off": off.get(iso),
             "tag": s.get("tag") if s else None,
             "note": s.get("note") if s else None,
             "state": calc["state"],
@@ -1615,7 +1628,7 @@ def export_csv(month: str, tag: Optional[str] = None, ident: tuple[str, str] = D
     for d in rep["days"]:
         if not d["included"]:
             continue
-        kind = _csv_safe(f"Feriado: {d['holiday']}") if d["holiday"] else ("Fim de semana" if d["is_weekend"] else "Útil")
+        kind = _csv_safe(f"Feriado: {d['holiday']}") if d["holiday"] else "Folga" if d["day_off"] else "Fim de semana" if d["is_weekend"] else "Útil"
         marks = " | ".join(f"{labels[r['event_type']]} {r['ts'][11:19]}" for r in by_day.get(d["date"], []))
         notes = [d["note"]] if d["note"] else []
         notes += [f"{r['ts'][11:16]} {r['note']}" for r in by_day.get(d["date"], []) if r["note"]]
@@ -1747,6 +1760,17 @@ def list_holidays(year: Optional[int] = None, _: str = Depends(require_auth)):
         return [dict(r) for r in rows]
 
 
+@app.get("/api/days-off")
+def list_days_off(ident: tuple[str, str] = Depends(identity)):
+    """Feriados e folgas deste ano e do próximo: o aparelho usa para saber a meta sem internet."""
+    _, owner = ident
+    year = now_local().year
+    start, end = date(year, 1, 1), date(year + 1, 12, 31)
+    with db() as conn:
+        days = {**planner.days_off(conn, owner, start, end), **holidays_between(conn, start, end)}
+    return [{"date": d, "name": days[d]} for d in sorted(days)]
+
+
 @app.post("/api/holidays", status_code=201)
 def add_holiday(body: HolidayIn, _: str = Depends(require_auth)):
     with db() as conn:
@@ -1767,7 +1791,16 @@ def delete_holiday(holiday_id: int, _: str = Depends(require_auth)):
 # ---------------------------------------------------------------------------
 # Planner (app/planner): mesmas contas, mesmo banco, tabelas próprias
 # ---------------------------------------------------------------------------
-app.include_router(planner.create_router(db, identity, lambda: now_local()), prefix="/api/planner")
+def planner_hours(conn: sqlite3.Connection, owner: str, start: str, end: str) -> dict:
+    """Por dia, [segundos trabalhados, segundos da meta]; vazio se não houve trabalho no período."""
+    days = build_report(conn, owner, date.fromisoformat(start), date.fromisoformat(end), None)["days"]
+    rows = {d["date"]: [d["worked_seconds"], d["target_minutes"] * 60] for d in days}
+    used = any(worked for worked, _ in rows.values())
+    return {"targets": get_settings(conn, owner)["weekday_targets"],
+            "days": {k: v for k, v in rows.items() if any(v)} if used else {}}
+
+
+app.include_router(planner.create_router(db, identity, lambda: now_local(), planner_hours), prefix="/api/planner")
 
 
 # ---------------------------------------------------------------------------

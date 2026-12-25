@@ -87,7 +87,7 @@ def test_edit_event(client):
     e = event(client)
     t = year(client)["types"][4]["id"]
     new = ok(client.put(f"{API}/events/{e['id']}", json={"title": " Dentista ", "start": "2026-03-10", "end": "2026-03-12", "type_id": t}))
-    assert new == {"id": e["id"], "title": "Dentista", "note": "", "type_id": t, "start": "2026-03-10", "end": "2026-03-12", "status": "tbd"}
+    assert new == {"id": e["id"], "title": "Dentista", "note": "", "type_id": t, "start": "2026-03-10", "end": "2026-03-12", "status": "tbd", "no_target": False}
     ok(client.delete(f"{API}/events/{e['id']}"))
     assert year(client)["events"] == [] and client.delete(f"{API}/events/{e['id']}").status_code == 404
 
@@ -221,10 +221,13 @@ def test_old_database_gains_columns():
     conn.executescript(schema.SCHEMA)
     conn.execute("ALTER TABLE planner_plan_subitems DROP COLUMN note")
     conn.execute("ALTER TABLE planner_plan_subitems DROP COLUMN checks")
+    conn.execute("ALTER TABLE planner_events DROP COLUMN no_target")
+    conn.execute("INSERT INTO planner_events (owner, title, start_date, end_date) VALUES ('a', 'Férias', '2026-01-01', '2026-01-02')")
     conn.execute("INSERT INTO planner_plan_subitems (owner, item_id, title) VALUES ('a', 1, 'antigo')")
     schema.init(conn)
     schema.init(conn)
     assert conn.execute("SELECT title, note, checks FROM planner_plan_subitems").fetchall() == [("antigo", "", "[]")]
+    assert conn.execute("SELECT title, no_target FROM planner_events").fetchall() == [("Férias", 0)]
 
 
 def test_shift_subitems(client, dated):

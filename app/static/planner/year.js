@@ -1,6 +1,7 @@
 /* Tela Ano: linha do ano, caixa de planos, doze rodas, régua do mês e mês ampliado. */
 import { INITIALS, MONTHS, addDays, businessDays, daysBetween, daysInMonth, eventsInMonth, eventsOn, iso, monthName, weekday, between, dayMonth, period, plural, shortDate, shortPeriod, yearProgress } from "./calendar.js";
 import { $, $$, EVENT_STATUS, PLAN_STATUS, SEGMENT_ORDER, allPlans, carryButton, doneCount, esc, kindType, reducedMotion, typeOf, visibleEvents, visibleHolidays } from "./dom.js";
+import { dayHours, monthHours } from "./hours.js";
 import { rulerRows } from "./ruler.js";
 import { dayColumns, timelineRows } from "./timeline.js";
 import { markPath, monthMarks, pinPath, point, ring, rod } from "./wheel.js";
@@ -157,10 +158,11 @@ function monthRuler(state, key) {
   const status = isNow ? (left ? `<strong>${remaining(left)}</strong><span>${businessDays(addDays(today, 1), last, holidays)} úteis</span>` : "<strong>Último dia do mês</strong>")
     : today > last ? "<span>Mês encerrado</span>" : `<strong>${starts === 1 ? "Começa amanhã" : `Começa em ${starts} dias`}</strong>`;
   const day = (m) => {
-    const label = esc(dayLabel(m.iso, dayInfo(state, m.iso).names));
+    const h = dayHours(state.data, m.iso), label = esc(dayLabel(m.iso, dayInfo(state, m.iso).names)) + (h ? `. ${h.text} no Ponto` : "");
     const mark = m.event ? "e" : m.holiday ? "o" : m.weekend ? "k0" : m.work ? "t" : "";
-    return `<button class="${dayClass(m)}" data-d="${m.iso}" ${m.event ? `style="--c:${typeColor(state, m.event.type_id)}"` : ""} title="${label}" aria-label="${label}"><span>${m.day}</span><small>${INITIALS[(marks.indexOf(m) + weekday(first)) % 7]}</small><i class="mk ${mark}"></i></button>`;
+    return `<button class="${dayClass(m)}" data-d="${m.iso}" ${m.event ? `style="--c:${typeColor(state, m.event.type_id)}"` : ""} title="${label}" aria-label="${label}"><span>${m.day}</span><small>${INITIALS[(marks.indexOf(m) + weekday(first)) % 7]}</small><i class="mk ${mark}"></i>${h ? `<em class="${h.met ? "ps" : ""}">${h.text}</em>` : ""}</button>`;
   };
+  const hours = monthHours(state.data, first, last);
   const rows = rulerRows(state.events, year, month), bars = rows.map(({ event: e, from, to, style }, i) => {
     const color = typeColor(state, e.type_id), attrs = `data-h="${e.id}" data-a="event" data-v="${e.id}"`, width = to - from + 1;
     if (style === "bar") return `<button class="lb" style="grid-column:${from}/${to + 1};grid-row:${i + 1};background:${color};color:${inkOn(color)}" title="${esc(e.title)}, ${period(e)}" ${attrs}>${esc(e.title)}${width > 7 ? `<small>${period(e)}</small>` : ""}</button>`;
@@ -172,8 +174,8 @@ function monthRuler(state, key) {
     .reduce((n, w) => n + businessDays(w.start < first ? first : w.start, w.end > last ? last : w.end, holidays), 0);
   const totals = [["Dias úteis", businessDays(first, last, holidays)], ["Fim de semana", marks.filter((m) => m.weekend).length], ["Úteis de trabalho", worked], ["Feriados", official.filter((h) => h.kind === "holiday").length]];
   return `<section class="mp mx"><div class="tm"><div class="mt0">${arrow(months[at - 1], "‹", "Mês anterior")}<h2>${monthName(month)}${year === state.year ? "" : ` ${year}`}</h2>${arrow(months[at + 1], "›", "Próximo mês")}</div><p class="fm0">${status}</p></div>${
-    progressLine(passed, total, Array.from({ length: total - 1 }, (_, i) => i + 1), isNow)}<div class="bm"><header class="bh"><h3>Dias e datas</h3><span>${plural(rows.length, "data", "datas")}</span><button class="lk" data-a="new" data-v="${firstDate(state, key)}">+ Data</button></header><div class="sr" tabindex="0" role="group" aria-label="Dias de ${monthName(month)}"><div class="st0" style="--n:${total}">${marks.map(day).join("")}</div><div class="ln2" style="--n:${total}">${
-    bars || '<p class="vz0" style="grid-column:1/-1">Nenhuma data neste mês. Clique num dia ou arraste sobre eles para incluir.</p>'}</div>${monthPlans(state, year, month)}</div><div class="ft"><div class="sc">${totals.map(([k, v]) => `<div><b>${v}</b><span>${k}</span></div>`).join("")}</div><div class="ff"><h4>Feriados</h4>${
+    progressLine(passed, total, Array.from({ length: total - 1 }, (_, i) => i + 1), isNow)}<div class="bm"><header class="bh"><h3>Dias e datas</h3><span>${plural(rows.length, "data", "datas")}</span><button class="lk" data-a="new" data-v="${firstDate(state, key)}">+ Data</button></header><div class="sr" tabindex="0" role="group" aria-label="Dias de ${monthName(month)}"><div class="st0${hours ? " wh" : ""}" style="--n:${total}">${marks.map(day).join("")}</div><div class="ln2" style="--n:${total}">${
+    bars || '<p class="vz0" style="grid-column:1/-1">Nenhuma data neste mês. Clique num dia ou arraste sobre eles para incluir.</p>'}</div>${monthPlans(state, year, month)}</div>${hours}<div class="ft"><div class="sc">${totals.map(([k, v]) => `<div><b>${v}</b><span>${k}</span></div>`).join("")}</div><div class="ff"><h4>Feriados</h4>${
     official.map((h) => `<p class="fr"><i></i><b>${dayMonth(h.date)}</b><span>${esc(h.name)}</span></p>`).join("") || '<p class="vz0">Nenhum feriado.</p>'}</div></div></div></section>`;
 }
 

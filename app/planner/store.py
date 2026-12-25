@@ -31,6 +31,19 @@ def shift(iso: str, days: int) -> str:
     return (date.fromisoformat(iso) + timedelta(days=days)).isoformat()
 
 
+def days_off(conn: sqlite3.Connection, owner: str, start: date, end: date) -> dict[str, str]:
+    """Dias marcados como folga, com o título da data. Data cancelada não vale."""
+    rows = conn.execute(
+        "SELECT title, start_date, end_date FROM planner_events WHERE owner = ? AND no_target = 1"
+        " AND status <> 'cancelled' AND start_date <= ? AND end_date >= ? ORDER BY start_date DESC, id DESC",
+        (owner, end.isoformat(), start.isoformat()))
+    out = {}
+    for r in rows:
+        first, last = max(start, date.fromisoformat(r["start_date"])), min(end, date.fromisoformat(r["end_date"]))
+        out.update({(first + timedelta(days=n)).isoformat(): r["title"] for n in range((last - first).days + 1)})
+    return out
+
+
 class Store:
     def __init__(self, conn: sqlite3.Connection, owner: str, create: bool = True):
         """`create=False` só lê: não prepara os ajustes e os tipos de uma conta nova."""
@@ -116,7 +129,8 @@ class Store:
     @staticmethod
     def _event(row: sqlite3.Row) -> dict:
         return {"id": row["id"], "title": row["title"], "note": row["note"], "type_id": row["type_id"],
-                "start": row["start_date"], "end": row["end_date"], "status": row["status"]}
+                "start": row["start_date"], "end": row["end_date"], "status": row["status"],
+                "no_target": bool(row["no_target"])}
 
     def event(self, event_id: int) -> dict:
         return self._event(self._own("planner_events", event_id))
@@ -126,6 +140,8 @@ class Store:
             self._own("planner_types", body.type_id)
         values = {"title": body.title, "note": body.note, "type_id": body.type_id, "status": body.status,
                   "start_date": body.start, "end_date": body.end}
+        if body.no_target is not None:
+            values["no_target"] = int(body.no_target)
         event_id = self._save("planner_events", event_id, values)
         return self._event(self._own("planner_events", event_id))
 

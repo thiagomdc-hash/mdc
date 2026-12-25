@@ -580,3 +580,25 @@ dialog.sbd { background: #efeee8; -webkit-backdrop-filter: none; backdrop-filter
   .sbd :is(.ci,.cn) input, .sbd textarea { font-size: 16px !important; }
   .sbd .row .p-cc { min-height: 44px; }
 }
+
+/* horas do Ponto: por dia, embaixo da régua, e a barra do mês */
+.mx .st0.wh .d { grid-template-rows: 14px 24px 20px 18px; height: 98px; }
+.st0 em { font-style: normal; font-size: 11px; line-height: 18px; font-variant-numeric: tabular-nums; color: #4c4c47; }
+.st0 em.ps { color: #2f5d4b; font-weight: 600; }
+.hb { border-top: 1px solid var(--sp); padding: 14px 0 15px; font-size: 12.5px; color: #4c4c47; }
+.hb header { display: flex; align-items: baseline; gap: 12px; margin: 0; }
+.hb h4 { margin: 0; line-height: 20px; color: #111; }
+.hb .ps { color: #2f5d4b; font-weight: 600; }
+.hb .ng { color: #8f3a2b; font-weight: 600; }
+:root .hb a.lk { margin: 0 0 0 auto; padding-right: 0; }
+.hb header { min-height: 0; padding: 0; }
+.hl { position: relative; height: 4px; margin: 15px 0 10px; background: #d3d1c7; }
+.hl i { position: absolute; inset: 0 auto 0 0; background: #567d68; }
+.hl u { position: absolute; top: -6px; width: 2px; height: 16px; margin-left: -2px; background: #111; }
+.hb p { position: relative; margin: 0; font-size: 12px; line-height: 16px; }
+.hb p b { font-weight: 600; color: #111; }
+.hb p span+span { position: absolute; top: 0; right: min(100% - var(--m), 100% - 262px); }
+dialog label.p-cc.fo { align-items: flex-start; margin-top: 16px; font-size: 13.5px; }
+dialog .p-cc.fo input { flex: none; align-self: flex-start; margin-top: 1px; }
+.fo span { line-height: 18px; }
+.fo small { display: block; margin-top: 2px; font-size: 12px; color: #4c4c47; }

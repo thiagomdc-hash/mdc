@@ -1,6 +1,7 @@
 /* Janelas de edição do Planner. `ctx` = { state, commit, fail }: ver planner.js. */
 import { MONTHS, WEEKDAYS, addDays, eventsOn, period, plural, shortDate, shortPeriod, weekday } from "./calendar.js";
 import { $, EVENT_STATUS, PLAN_COLORS, PLAN_STATUS, allPlans, check, esc, typeOf } from "./dom.js";
+import { hm, targetIn } from "./hours.js";
 import { remainingText, subState } from "./weeks.js";
 import { ApiError, request } from "./api.js";
 
@@ -73,24 +74,35 @@ const erase = async (path, parent, before, message) => {
 const pick = (o, keys) => Object.fromEntries(keys.map((k) => [k, o[k]]));
 
 // ------------------------------------------------------------ datas
-const EVENT = ["title", "note", "type_id", "start", "end", "status"];
+const EVENT = ["title", "note", "type_id", "start", "end", "status", "no_target"];
 export function openEvent(ctx, { event, start, end = start }) {
   const { data, hidden } = ctx.state, named = (name) => data.types.find((t) => t.name === name && !t.kind);
-  const e = event || { title: "", note: "", start, end, status: "tbd", type_id: ((start !== end && named("Férias")) || named("Passeio") || data.types.find((t) => !t.kind) || data.types[0])?.id ?? null };
+  const e = event || { title: "", note: "", start, end, status: "tbd", no_target: null, type_id: ((start !== end && named("Férias")) || named("Passeio") || data.types.find((t) => !t.kind) || data.types[0])?.id ?? null };
   const types = data.types.map((t) => [t.id, t.name]);
   if (e.type_id === null) types.push(["", "Sem tipo"]);
   const read = () => {
     const title = text("#ft", "Dê um título."), dates = range("A data final não pode ser antes da inicial.");
     if (!dates.start) stop("Escolha a data.");
     const type_id = +$("#fk").value || null;
-    return { title, note: $("#fn").value.trim(), ...dates, type_id, status: $("#fz").value };
+    return { title, note: $("#fn").value.trim(), ...dates, type_id, status: $("#fz").value, no_target: $("#fo").checked };
   };
   // uma data gravada num tipo escondido pela legenda não apareceria
   const done = (result, body) => { if (hidden.has(body.type_id)) ctx.state.unhide(body.type_id); return result; };
-  show(ctx, event ? "Editar data" : "Incluir data", `${field("ft", "Título", e.title)}${field("fn", "Detalhe", e.note, 300)}<div class="two2">${dateField("fs", "De", e.start)}${dateField("fe", "Até", e.end)}<label>Tipo<select id="fk">${options(types, e.type_id ?? "")}</select></label><label>Situação<select id="fz">${options(Object.entries(EVENT_STATUS).map(([k, v]) => [k, v[0]]), e.status)}</select></label></div>`, {
+  show(ctx, event ? "Editar data" : "Incluir data", `${field("ft", "Título", e.title)}${field("fn", "Detalhe", e.note, 300)}<div class="two2">${dateField("fs", "De", e.start)}${dateField("fe", "Até", e.end)}<label>Tipo<select id="fk">${options(types, e.type_id ?? "")}</select></label><label>Situação<select id="fz">${options(Object.entries(EVENT_STATUS).map(([k, v]) => [k, v[0]]), e.status)}</select></label></div><label class="p-cc fo"><input type="checkbox" id="fo"><span>Sem meta no Ponto nestes dias<small id="fo-n"></small></span></label>`, {
     save: async () => { const body = read(); return done(event ? await change(`/events/${e.id}`, body, pick(e, EVENT), "Data alterada.") : await create("/events", body, "Data incluída."), body); },
     remove: event && (() => erase(`/events/${e.id}`, "/events", pick(e, EVENT), "Data excluída.")),
   });
+  // numa data nova, férias e folga já vêm marcadas; depois do primeiro toque vale a escolha da pessoa
+  const off = $("#fo"), restful = () => /^(férias|folga)/i.test($("#fk").selectedOptions[0]?.text || "");
+  let chosen = !!event;
+  const paint = () => {
+    if (!chosen) off.checked = restful();
+    const from = $("#fs").value, { days, minutes } = from ? targetIn(data, from, $("#fe").value || from) : { days: 0, minutes: 0 };
+    $("#fo-n").textContent = !off.checked ? "" : days ? `${plural(days, "dia", "dias")} com meta, menos ${hm(minutes * 60)}` : "Nenhum desses dias tem meta";
+  };
+  off.checked = !!e.no_target;
+  $("#f").onchange = (x) => { if (x.target === off) chosen = true; paint(); };
+  paint();
 }
 
 export function openDay(ctx, date) {
