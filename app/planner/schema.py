@@ -87,6 +87,6 @@ def init(conn: sqlite3.Connection) -> None:
     """Cria o que falta. Só acrescenta tabelas e colunas: nunca toca nas do Ponto."""
     conn.executescript(SCHEMA)
     have = {c[1] for c in conn.execute("PRAGMA table_info(planner_plan_subitems)")}
-    for name, default in (("note", "''"), ("checks", "'[]'")):  # banco da 1.7 ou anterior
+    for name, default in (("note", "''"), ("checks", "'[]'")):  # banco da 1.7.1 ou anterior
         if name not in have:
             conn.execute(f"ALTER TABLE planner_plan_subitems ADD COLUMN {name} TEXT NOT NULL DEFAULT {default}")
