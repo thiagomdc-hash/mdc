@@ -92,7 +92,7 @@ Máquina de estados: `idle → start → working ⇄ (pause/resume) paused → s
 - **Hora de ir embora** = agora + (meta − trabalhado). Como só o tempo líquido conta, as pausas já
   feitas ficam automaticamente descontadas. Se ainda não houve pausa, também é mostrada a previsão
   *com almoço*, usando a meta de almoço configurada.
-- **Planos e projetos pessoais:** cada categoria do Planner conta para a empresa ou é pessoal. As horas trabalhadas vão para
+- **Planos e projetos pessoais:** cada item dos Planos é de trabalho ou pessoal, escolhido ao criar ou editar. As horas trabalhadas vão para
   o plano escolhido em “Trabalhando em”, que vale até a próxima troca. Iniciar um projeto pessoal pausa a jornada, e retomar a
   jornada encerra o projeto. O tempo pessoal fica fora do trabalhado, da meta, do saldo e do espelho em CSV (onde aparece só a
   pausa) e não é enviado aos agentes de IA.

@@ -146,19 +146,19 @@ const otherColor = (value) => {
 };
 const colorField = (value) => `<fieldset class="cf"><legend>Cor</legend>${PLAN_COLORS.map(([c, name]) => `<label title="${name}"><input type="radio" name="co" value="${c}" aria-label="${name}" ${c === value ? "checked" : ""}><i style="--c:${c}"></i></label>`).join("")}${otherColor(value)}</fieldset>`;
 const SUB = ["title", "start", "end", "done"], SUB_ALL = [...SUB, "note", "checks"];  // sem os dois últimos, o servidor mantém os gravados
-const itemFields = (i) => pick(i, ["title", "note", "status", "start", "end"]);
+const itemFields = (i) => pick(i, ["title", "note", "status", "personal", "start", "end"]);
 export const findItem = (data, id) => { for (const plan of allPlans(data)) for (const item of plan.items) if (item.id === +id) return { plan, item, partial: !data.plans.includes(plan) }; return {}; };
 export const findSubitem = (data, id) => { for (const plan of allPlans(data)) for (const item of plan.items) for (const sub of item.subitems) if (sub.id === +id) return { plan, item, sub }; return {}; };
 
-const ownerField = (personal) => `<fieldset class="se"><legend>As horas contam para</legend><div>${[["0", "Empresa"], ["1", "Pessoal"]].map(([v, name]) => `<label><input type="radio" name="pe" value="${v}" ${(v === "1") === personal ? "checked" : ""}><span>${name}</span></label>`).join("")}</div><small>Fora da meta, do saldo e do espelho de ponto</small></fieldset>`;
+const ownerField = (personal) => `<fieldset class="se"><legend>Este item é</legend><div>${[["0", "Trabalho"], ["1", "Pessoal"]].map(([v, name]) => `<label><input type="radio" name="pe" value="${v}" ${(v === "1") === personal ? "checked" : ""}><span>${name}</span></label>`).join("")}</div><small>No Ponto, as horas não contam para a empresa</small></fieldset>`;
 
 export function openPlan(ctx, plan) {
   const { data, year } = ctx.state, used = data.plans.map((p) => p.color);
   const free = PLAN_COLORS.map((c) => c[0]).find((c) => !used.includes(c)) || PLAN_COLORS[used.length % PLAN_COLORS.length][0];
-  const read = () => ({ name: text("#ft", "Preencha o nome."), color: $(".cf input:checked").value, personal: $("[name=pe]:checked").value === "1" });
+  const read = () => ({ name: text("#ft", "Preencha o nome."), color: $(".cf input:checked").value });
   let confirmed = !plan?.items.length;
-  show(ctx, plan ? "Editar categoria" : "Nova categoria", field("ft", "Nome", plan?.name || "", 60) + colorField(plan?.color || free) + ownerField(!!plan?.personal), {
-    save: () => (plan ? change(`/plans/${plan.id}`, read(), pick(plan, ["name", "color", "personal"]), "Categoria alterada.") : create("/plans", { ...read(), year }, "Categoria criada.")),
+  show(ctx, plan ? "Editar categoria" : "Nova categoria", field("ft", "Nome", plan?.name || "", 60) + colorField(plan?.color || free), {
+    save: () => (plan ? change(`/plans/${plan.id}`, read(), pick(plan, ["name", "color"]), "Categoria alterada.") : create("/plans", { ...read(), year }, "Categoria criada.")),
     remove: plan && (async () => {
       const n = plan.items.length;
       if (!confirmed) {
@@ -168,7 +168,7 @@ export function openPlan(ctx, plan) {
         return null;
       }
       const items = plan.items.map((i) => ({ ...itemFields(i), subitems: i.subitems.map((s) => pick(s, SUB_ALL)) }));
-      return erase(`/plans/${plan.id}`, "/plans", { year, name: plan.name, color: plan.color, personal: plan.personal, position: data.plans.indexOf(plan), items }, "Categoria excluída.");
+      return erase(`/plans/${plan.id}`, "/plans", { year, name: plan.name, color: plan.color, position: data.plans.indexOf(plan), items }, "Categoria excluída.");
     }),
   });
   $("#co").oninput = $("#co").onclick = ({ target }) => {
@@ -181,9 +181,11 @@ export function openPlan(ctx, plan) {
 export function openItem(ctx, { plan, item, partial, status }) {
   const { state } = ctx, plans = partial ? [plan] : state.data.plans, at = item ? plan.items.indexOf(item) : 0;
   const position = item && !partial && plan.items.length > 1 ? `<label>Posição<select id="fp">${options(plan.items.map((_, n) => [n, String(n + 1)]), at)}</select></label>` : "";
-  show(ctx, item ? "Editar item" : "Novo item", `${field("ft", "Item", item?.title || "")}${field("fn", "Detalhe", item?.note || "", 300)}<div class="two2"><label>Categoria<select id="fc">${options(plans.map((p) => [p.id, p.name]), plan.id)}</select></label><label>Situação<select id="fz">${options(Object.entries(PLAN_STATUS), item?.status || status || "todo")}</select></label>${dateField("fs", "Início", item?.start)}${dateField("fe", "Fim", item?.end)}</div>${position}`, {
+  // item novo começa igual ao último da categoria escolhida, até a pessoa marcar
+  const usual = (p) => !!p.items.at(-1)?.personal;
+  show(ctx, item ? "Editar item" : "Novo item", `${field("ft", "Item", item?.title || "")}${field("fn", "Detalhe", item?.note || "", 300)}<div class="two2"><label>Categoria<select id="fc">${options(plans.map((p) => [p.id, p.name]), plan.id)}</select></label><label>Situação<select id="fz">${options(Object.entries(PLAN_STATUS), item?.status || status || "todo")}</select></label>${ownerField(item ? item.personal : usual(plan))}${dateField("fs", "Início", item?.start)}${dateField("fe", "Fim", item?.end)}</div>${position}`, {
     save: async () => {
-      const body = { title: text("#ft", "Preencha o nome."), note: $("#fn").value.trim(), status: $("#fz").value, ...range("O fim precisa ser depois do início.") }, target = +$("#fc").value;
+      const body = { title: text("#ft", "Preencha o nome."), note: $("#fn").value.trim(), status: $("#fz").value, personal: $("[name=pe]:checked").value === "1", ...range("O fim precisa ser depois do início.") }, target = +$("#fc").value;
       if (state.filter && state.filter !== target) state.filter = 0;
       if (!item) return create(`/plans/${target}/items`, body, "Item incluído.");
       const moved = target !== plan.id;
@@ -191,6 +193,9 @@ export function openItem(ctx, { plan, item, partial, status }) {
     },
     remove: item && (() => erase(`/plan-items/${item.id}`, `/plans/${plan.id}/items`, { ...itemFields(item), ...(partial ? {} : { position: at }), subitems: item.subitems.map((s) => pick(s, SUB_ALL)) }, "Item excluído.")),
   });
+  let touched = false;
+  $(".se").onchange = () => { touched = true; };
+  if (!item) $("#fc").onchange = ({ target }) => { if (!touched) $(`[name=pe][value="${+usual(plans.find((p) => p.id === +target.value))}"]`).checked = true; };
 }
 
 const PENCIL = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 19.5l.9-4L16.2 4.7a1.8 1.8 0 0 1 2.6 0l.5.5a1.8 1.8 0 0 1 0 2.6L8.5 18.6zM14.2 6.7l3.1 3.1"/></svg>';

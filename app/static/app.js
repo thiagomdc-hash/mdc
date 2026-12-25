@@ -38,7 +38,7 @@ const I = {
   plus: icon('<path d="M12 6v12M6 12h12"/>'),
 };
 const EV_LABEL = { start: "Início", pause: "Pausa", resume: "Retorno", stop: "Fim" };
-const APP_VERSION = "1.7.6";  // igual a APP_VERSION em main.py
+const APP_VERSION = "1.7.7";  // igual a APP_VERSION em main.py
 
 const ST_LABEL = { idle: "Fora da jornada", working: "Trabalhando", paused: "Em pausa", closed: "Jornada encerrada" };
 
@@ -668,7 +668,7 @@ const planDot = (t) => `<i class="${t?.title ? "" : "no"}" ${t?.color ? `style="
 
 /** Embaixo dos botões: o plano de agora e, no projeto pessoal, como ficou a jornada da empresa. */
 function workingOn(p, w) {
-  const at = w.personal?.task || w.company, [text, back] = { paused: ["Empresa em pausa", "Voltar"], closed: ["Jornada encerrada", ""], idle: ["Jornada não iniciada", ""], working: ["", ""] }[p.state];
+  const at = w.personal?.task || w.company, [text, back] = { paused: ["Trabalho em pausa", "Voltar"], closed: ["Jornada encerrada", ""], idle: ["Jornada não iniciada", ""], working: ["", ""] }[p.state];
   return `<div class="wk"><small>Trabalhando em</small><p>${planDot(at)}<b>${esc(at?.title || "Sem plano")}</b><button class="pt-l" id="swap">Trocar</button></p>${
     w.personal && text ? `<p class="co"><span>${text}${p.state === "idle" ? "" : ', <b id="co-time"></b>'}</span>${back ? `<button class="pt-l" id="back">${back}</button>` : ""}</p>` : ""}</div>`;
 }
@@ -699,8 +699,8 @@ async function taskSheet() {
   const p = viewDay(), w = tasksOf(p), own = w.personal, cur = own?.task || w.company, at = own ? "personal" : "company";
   const line = (o, kind) => { const now = kind === at && (o?.id ?? null) === (cur?.item_id ?? null) && !(kind === "company" && !o && cur); return `<button type="button" class="${now ? "on" : ""}" data-kind="${kind}" data-id="${o?.id ?? ""}">${planDot(o)}<span>${esc(o?.title || "Sem plano")}</span>${now ? "<em>agora</em>" : ""}</button>`; };
   const of = (own0) => S.options.filter((o) => o.personal === own0), mine = of(true);
-  sheet("Trabalhando em", `<div class="wop" tabindex="-1" autofocus><h3>Empresa</h3>${of(false).map((o) => line(o, "company")).join("")}${line(null, "company")}
-    <h3>Pessoal, não conta para a empresa</h3>${mine.map((o) => line(o, "personal")).join("") || '<p class="mut">Nenhum projeto pessoal. No Planner, em Planos, crie ou edite uma categoria e marque “Pessoal”.</p>'}</div>
+  sheet("Trabalhando em", `<div class="wop" tabindex="-1" autofocus><h3>Trabalho</h3>${of(false).map((o) => line(o, "company")).join("")}${line(null, "company")}
+    <h3>Pessoal, não conta para a empresa</h3>${mine.map((o) => line(o, "personal")).join("") || '<p class="mut">Nenhum projeto pessoal. No Planner, em Planos, crie ou edite um item e marque “Pessoal”.</p>'}</div>
     <div class="row" style="margin-top:14px"><span class="grow"></span><button class="btn" data-close>Fechar</button></div>`, (el, close) => {
     $$("[data-kind]", el).forEach((b) => b.onclick = async () => {
       const pick = S.options.find((o) => String(o.id) === b.dataset.id) || null, kind = b.dataset.kind;
@@ -769,7 +769,7 @@ function eventSheet(p, ev, after) {
   sheet(isNew ? "Marcação manual" : "Editar marcação", `<p class="mut">${longDate(parseDate(p.work_date))}</p>
     <form id="ev-form" novalidate>
       <div class="two2"><label>Marcação<select name="type">${opts}</select></label><label>Horário<input type="time" step="1" name="time" value="${defTime}" autofocus></label></div>
-      ${isNew ? `<div id="ev-plan" hidden><div class="two2"><label>Plano<select name="item">${group(false, "Empresa")}${group(true, "Pessoal")}</select></label><label id="ev-end">Até<input type="time" step="1" name="end"></label></div></div>` : ""}
+      ${isNew ? `<div id="ev-plan" hidden><div class="two2"><label>Plano<select name="item">${group(false, "Trabalho")}${group(true, "Pessoal")}</select></label><label id="ev-end">Até<input type="time" step="1" name="end"></label></div></div>` : ""}
       <label id="ev-note">Observação<textarea name="note" rows="2" placeholder="Ex.: esqueci de marcar a volta do almoço">${esc(ev?.note || "")}</textarea></label>
       ${ev?.original_ts ? `<p class="mut" style="margin-top:10px">Horário registrado primeiro: ${ev.original_ts.slice(11)}</p>` : ""}
       <p class="err" id="ev-err" role="alert"></p>
@@ -884,7 +884,7 @@ function plansHTML(plans) {
     const list = plans.filter((p) => p.personal === own);
     return list.length ? `<h4><span>${label}</span><span>${hm(list.reduce((a, p) => a + p.seconds, 0))}</span></h4>${list.map((p) => `<p>${planDot(p)}<span>${esc(p.title || "Sem plano")}</span><em>${hm(p.seconds)}</em></p>`).join("")}` : "";
   };
-  return `<div class="hp"><h3>Horas por plano</h3>${part(false, "Empresa")}${part(true, "Pessoal")}</div>`;
+  return `<div class="hp"><h3>Horas por plano</h3>${part(false, "Trabalho")}${part(true, "Pessoal")}</div>`;
 }
 
 function rowHTML(d) {

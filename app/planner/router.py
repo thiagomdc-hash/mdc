@@ -9,6 +9,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Path
 
+from .. import worklog
 from . import models as m
 from .store import Conflict, NotFound, Store
 from .transfer import export_data, import_data
@@ -122,7 +123,10 @@ def create_router(db: Callable, identity: Callable, now_local: Callable, hours: 
     @router.put("/plan-items/{row_id}")
     def put_item(row_id: RowId, body: m.ItemPatch, who: Owner):
         with store(who) as s:
-            return s.save_item(row_id, body)
+            item = s.save_item(row_id, body)
+            if item["personal"]:
+                worklog.release(s.conn, who, row_id, now_local())
+            return item
 
     @router.post("/plan-items/{row_id}/subitems", status_code=201)
     def add_subitem(row_id: RowId, body: m.SubitemIn, who: Owner):

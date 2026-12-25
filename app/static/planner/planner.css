@@ -398,16 +398,17 @@ i.s-todo { box-shadow: inset 0 0 0 1px #77776f; }
 .pms .s-stopped { --b: var(--s-stopped); }
 .pms button::before { content: ""; flex: 0 1 auto; width: calc(var(--f)/var(--n)*100%); }
 .pms button>span { position: sticky; left: 0; z-index: 1; display: inline-flex; align-items: center; gap: 8px; margin: 4px 190px 0 0; padding-right: 8px; background: #f1f0ea; flex: none; max-width: 60%; }  /* perto do fim do mês, o nome recua para não ficar sob o prazo */
-.pms i { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+.pms i { width: 7px; height: 7px; border-radius: 50%; flex: none; margin-left: 4px; background: var(--k); }  /* 4px: lugar do anel */
 .pms b { font-size: 12.5px; font-weight: 500; color: #111; }
-.pms button:hover b { text-decoration: underline; text-underline-offset: 3px; }
+.pms button:hover i { box-shadow: 0 0 0 2.5px #f1f0ea, 0 0 0 4px var(--k); }
+.pms .su:hover>span::after { content: ""; box-sizing: border-box; position: absolute; left: 15px; top: 50%; width: 10px; height: 10px; margin-top: -5px; border-radius: 50%; border: 1.5px solid var(--k); background: #f1f0ea; }
 .pms small { position: absolute; right: 0; top: 4px; font-size: 11.5px; line-height: 20px; }
 .pms em { font-style: normal; }
 .pms span em { font-size: 11.5px; color: #4c4c47; }
 .pms { --r: 44px; }
-.pms .su>span { padding-left: 20px; z-index: calc(30 - min(var(--i),28)); }
+.pms .su>span { padding-left: 30px; z-index: calc(30 - min(var(--i),28)); }
 /* ramo do subitem: desce da bolinha do item ou, se começa depois dele, da linha do item (.md) */
-.pms .su>span::before { content: ""; position: absolute; left: 3px; bottom: 50%; width: 11px; height: calc(var(--i)*var(--r) - 5px); border: solid var(--k); border-width: 0 0 1.5px 1.5px; border-radius: 0 0 0 5px; pointer-events: none; }
+.pms .su>span::before { content: ""; position: absolute; left: 7px; bottom: 50%; width: 11px; height: calc(var(--i)*var(--r) - 5px); border: solid var(--k); border-width: 0 0 1.5px 1.5px; border-radius: 0 0 0 5px; pointer-events: none; }
 .pms .su.md>span::before { height: calc(var(--i)*var(--r) - 20px); }
 .pms small { z-index: 31; background: #f1f0ea; }
 .pms .su b { font-weight: 400; }
@@ -624,7 +625,7 @@ dialog .p-cc.fo input { flex: none; align-self: flex-start; margin-top: 1px; }
 .cf .oc.em i::before, .cf .oc.em i::after { content: ""; position: absolute; left: 5px; top: 8.25px; width: 8px; height: 1.5px; background: #111; }
 .cf .oc.em i::after { transform: rotate(90deg); }
 .cf input[type=color] { width: 100%; height: 100%; min-height: 0; padding: 0; border: 0; }
-.se { border: 0; padding: 0; margin: 16px 0 0; }
+.se { grid-column: 1/-1; border: 0; padding: 0; margin: 16px 0 0; }
 .se legend { font-size: 11px; line-height: 14px; padding: 0 0 6px; color: #2b2b28; }
 .se div { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid #111; }
 .se label { position: relative; margin: 0; cursor: pointer; }

@@ -50,7 +50,6 @@ CREATE TABLE IF NOT EXISTS planner_plan_categories (
     name      TEXT NOT NULL,
     color     TEXT NOT NULL,
     position  INTEGER NOT NULL DEFAULT 0,
-    personal  INTEGER NOT NULL DEFAULT 0 CHECK (personal IN (0, 1)),  -- no Ponto, não conta para a empresa
     UNIQUE (owner, year, name)
 );
 
@@ -64,6 +63,7 @@ CREATE TABLE IF NOT EXISTS planner_plan_items (
     start_date   TEXT,
     end_date     TEXT,
     position     INTEGER NOT NULL DEFAULT 0,
+    personal     INTEGER NOT NULL DEFAULT 0 CHECK (personal IN (0, 1)),  -- no Ponto, não conta para a empresa
     CHECK ((start_date IS NULL) = (end_date IS NULL) AND (end_date IS NULL OR end_date >= start_date))
 );
 CREATE INDEX IF NOT EXISTS planner_idx_items ON planner_plan_items(category_id, position);
@@ -90,8 +90,10 @@ def init(conn: sqlite3.Connection) -> None:
     conn.executescript(SCHEMA)
     if "no_target" not in {c[1] for c in conn.execute("PRAGMA table_info(planner_events)")}:  # banco da 1.7.3 ou anterior
         conn.execute("ALTER TABLE planner_events ADD COLUMN no_target INTEGER NOT NULL DEFAULT 0 CHECK (no_target IN (0, 1))")
-    if "personal" not in {c[1] for c in conn.execute("PRAGMA table_info(planner_plan_categories)")}:  # banco da 1.7.4 ou anterior
-        conn.execute("ALTER TABLE planner_plan_categories ADD COLUMN personal INTEGER NOT NULL DEFAULT 0 CHECK (personal IN (0, 1))")
+    if "personal" not in {c[1] for c in conn.execute("PRAGMA table_info(planner_plan_items)")}:  # banco da 1.7.6 ou anterior
+        conn.execute("ALTER TABLE planner_plan_items ADD COLUMN personal INTEGER NOT NULL DEFAULT 0 CHECK (personal IN (0, 1))")
+        if "personal" in {c[1] for c in conn.execute("PRAGMA table_info(planner_plan_categories)")}:  # 1.7.5 e 1.7.6: era da categoria
+            conn.execute("UPDATE planner_plan_items SET personal = 1 WHERE category_id IN (SELECT id FROM planner_plan_categories WHERE personal = 1)")
     have = {c[1] for c in conn.execute("PRAGMA table_info(planner_plan_subitems)")}
     for name, default in (("note", "''"), ("checks", "'[]'")):  # banco da 1.7.1 ou anterior
         if name not in have:
