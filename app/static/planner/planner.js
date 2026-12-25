@@ -25,6 +25,9 @@ const offlineNotice = (saved) => {
 let state = fresh(null);
 let reload = null; // recarrega a tela que estiver aberta: "Desfazer" vale mesmo depois de trocar de aba
 
+/** Alguém mudou os dados fora do Planner (uma sugestão aprovada): a tela aberta se atualiza. */
+export const refreshOpen = async () => { try { await reload?.(); } catch (e) { if (!(e instanceof ApiError)) throw e; } };
+
 /** Desenha dentro de `root` e devolve a função que desliga tudo.
     `app` traz o que é do Ponto: toast(texto, {error, undo}) e expired(), que mostra o login. */
 export async function mount(root, { screen, me, app }) {

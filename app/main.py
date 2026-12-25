@@ -95,7 +95,7 @@ TRANSITIONS: dict[str, dict[str, str]] = {
     "closed": {"resume": "working"},
 }
 # Versão do app. Ao mudar, atualize também APP_VERSION em static/app.js e o CACHE em static/sw.js.
-APP_VERSION = "1.5.0"
+APP_VERSION = "1.6.0"
 
 WEEKDAYS_PT = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"]
 
@@ -534,7 +534,7 @@ def get_or_create_session(conn: sqlite3.Connection, owner: str, work_date: str) 
     ts = fmt_ts(now_local())
     conn.execute(
         "INSERT INTO daily_sessions (owner, work_date, status, tag, created_at, updated_at)"
-        " VALUES (?, ?, 'idle', ?, ?, ?)",
+        " VALUES (?, ?, 'idle', ?, ?, ?) ON CONFLICT (owner, work_date) DO NOTHING",  # outra tela pode ter criado agora
         (owner, work_date, s.get("default_tag") or None, ts, ts),
     )
     return dict(conn.execute(
