@@ -167,3 +167,26 @@ test("desfazer depois de trocar de tela atualiza a tela aberta", opts, async () 
   await page.waitForFunction(() => /3 de 4/.test(document.querySelector("#v").textContent), null, { timeout: 5000 });
   assert.match(await lazer.textContent(), /3 de 4/);
 });
+
+test("régua do mês: subitens aparecem com o próprio nome, item de outro ano diz o ano e A fazer também tem barra", opts, async () => {
+  const a = await start({ now: "2026-12-24T12:00:00" });
+  try {
+    const add = async (year, item) => { const plan = await a.call("POST", "/api/planner/plans", { year, name: "Investimentos" }); return a.call("POST", `/api/planner/plans/${plan.id}/items`, { title: "Investimentos", ...item }); };
+    await add(2026, { status: "doing", start: "2026-02-01", end: "2027-03-31" });
+    const { id } = await add(2027, { status: "todo", start: "2027-01-01", end: "2027-12-31" });
+    for (const [title, start, end] of [["Aplicação", "2027-01-25", "2027-02-28"], ["Ferramentas", "2027-01-01", "2027-01-31"], ["Depois", "2027-05-01", "2027-05-31"], ["Sem data", null, null]]) await a.call("POST", `/api/planner/plan-items/${id}/subitems`, { title, start, end });
+    for (const width of [1280, 390]) {
+      const page = await a.open("#/ano", { width }); await page.click('[data-a="year"][data-v="1"]'); await page.waitForSelector('#yl:has-text("2027")');
+      if (width < 641) await page.evaluate(() => document.querySelector(".bk0")?.click());
+      await page.waitForSelector(".pms");
+      assert.deepEqual(await page.$$eval(".pms button>span", (s) => s.map((e) => e.textContent.trim())), ["Investimentosde 2026", "Investimentos", "Ferramentas", "Aplicação"]);
+      assert.match(await page.textContent(".pms header"), /2 em curso/);
+      const bars = await page.$$eval(".pms button u:not(.pa)", (u) => u.map((e) => getComputedStyle(e).backgroundColor)); assert.ok(bars.length === 4 && bars.every((c) => c !== "rgba(0, 0, 0, 0)"), String(bars));
+      // o nome fica à vista mesmo quando o subitem começa fora da parte visível da régua, sem cobrir o prazo
+      const seen = await page.$$eval(".pms button", (b) => b.map((e) => { const [n, d] = [e.querySelector("span"), e.querySelector("small")].map((x) => x.getBoundingClientRect()); return n.left >= 0 && n.right <= innerWidth && n.right <= d.left + 1; }));
+      assert.deepEqual(seen, [true, true, true, true], `${width}`);
+      await page.click('.pms .su:has-text("Ferramentas")'); await page.waitForSelector("dialog[open]"); assert.equal(await page.inputValue("#ft"), "Ferramentas");
+      assert.deepEqual(page.errors, []); await page.close();
+    }
+  } finally { await a.stop(); }
+});
