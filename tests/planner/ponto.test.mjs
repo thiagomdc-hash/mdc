@@ -132,7 +132,7 @@ test("mudar a carga do dia atualiza o banco do mês", opts, () => alone(async (a
   await workday(a, "2026-12-23", "start 08:00, stop 16:00");
   const page = await a.open("#/"), bank = () => text(page, "#s-bank dd");
   await page.waitForSelector("#s-bank:not([hidden])"); const before = await bank();
-  await page.click('header >> text=Ajustes'); await page.waitForSelector("#logout");
+  await page.click('header [aria-label="Ajustes"]'); await page.waitForSelector("#logout");
   await page.fill('[data-wd="0"]', "00:00"); await page.locator('[data-wd="0"]').blur();
   await until(async () => (await a.call("GET", "/api/settings")).weekday_targets[0] === 0, "carga salva");
   await page.click('#tabs a:text-is("Hoje")'); await page.waitForSelector("#s-bank:not([hidden])");
@@ -249,9 +249,9 @@ test("fundo de borda a borda e página centrada em qualquer largura", opts, asyn
 
 test("ícone do app: no cabeçalho, na aba e no app instalado", opts, async () => {
   const size = (page, s) => page.$eval(s, (i) => (i.checkVisibility() && i.complete ? [i.naturalWidth > 0, Math.round(i.getBoundingClientRect().height)] : null));
-  for (const [width, seen, hidden, px] of [[1280, ".mk-l", ".mk-s", 28], [390, ".mk-s", ".mk-l", 26], [360, "", ".mk-s", 0]]) for (const hash of ["#/", "#/reports", "#/planos"]) {
+  for (const [width, seen, hidden, px] of [[1280, ".mk-l", ".mk-s", 28], [390, ".mk-s", ".mk-l", 26], [320, ".mk-s", ".mk-l", 26]]) for (const hash of ["#/", "#/reports", "#/planos"]) {
     const page = await app.open(hash, { width }); await page.waitForLoadState("load");
-    if (seen) { await page.waitForFunction((s) => document.querySelector(s).naturalWidth > 0, seen); assert.deepEqual(await size(page, seen), [true, px]); } assert.equal(await size(page, hidden), null);
+    await page.waitForFunction((s) => document.querySelector(s).naturalWidth > 0, seen); assert.deepEqual(await size(page, seen), [true, px]); assert.equal(await size(page, hidden), null);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
     // tudo na mesma linha, e a seta do ano (ou o título) na margem quando não há ícone antes
     const row = await page.evaluate(() => {
@@ -269,5 +269,21 @@ test("ícone do app: no cabeçalho, na aba e no app instalado", opts, async () =
   for (const { src, sizes } of icons.filter((i) => i.type === "image/png")) {
     const real = await page.evaluate(async (u) => { const b = await createImageBitmap(await (await fetch(u)).blob()); return `${b.width}x${b.height}`; }, src);
     assert.equal(real, sizes, src);
+  }
+});
+
+test("cabeçalho: engrenagem abre Ajustes e o botão de adicionar encolhe no celular", opts, async () => {
+  for (const width of [1280, 390, 320]) for (const [hash, name, opened] of [["#/", "+ Marcação", "#settings, #logout"], ["#/ano", "+ Data", "dialog[open]"], ["#/planos", "+ Categoria", "dialog[open]"]]) {
+    const page = await app.open(hash, { width }), head = page.locator("header.row"), phone = width < 641;
+    const add = head.getByRole("button", { name, exact: true }), gear = head.locator('[aria-label="Ajustes"]');
+    const [a, g] = [await add.boundingBox(), await gear.boundingBox()];
+    assert.deepEqual([g.width, g.height], [44, 44]); assert.ok(a.height >= 44);
+    assert.equal(a.width === 44, phone, `${width} ${hash}: ${a.width}`);
+    assert.equal(await add.locator("svg").isVisible(), phone);
+    assert.ok(a.x + a.width <= width - 15 && Math.abs(a.y + a.height / 2 - g.y - g.height / 2) <= 2, "alinhados e dentro da margem");
+    await add.click(); await page.waitForSelector("dialog[open]"); await page.keyboard.press("Escape"); await page.waitForSelector("dialog[open]", { state: "detached" });
+    await gear.click(); await page.waitForSelector(opened);
+    if (hash === "#/") assert.equal(await gear.getAttribute("aria-current"), "page");
+    await page.close();
   }
 });

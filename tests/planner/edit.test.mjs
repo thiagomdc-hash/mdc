@@ -106,7 +106,7 @@ test("sem rede ou com a sessão vencida, o formulário fica", opts, async () => 
 });
 
 test("ajustes: tipos, períodos de trabalho e início do ano", opts, async () => {
-  const page = await app.open("#/ano"), open = () => page.click("header >> text=Ajustes");
+  const page = await app.open("#/ano"), open = () => page.click('header [aria-label="Ajustes"]');
   await open(); await page.click("dialog >> text=+ Tipo de data"); await page.fill("#ft", "Curso"); await page.click("dialog .go"); await page.waitForSelector('.key button:has-text("Curso")');
   await open(); await page.click('dialog .nx:has-text("Visita")'); await page.fill("#ft", "Família"); await page.click("dialog .go"); await page.waitForSelector('.key button:has-text("Família")');
   await open(); await page.click('dialog .nx:has-text("Família")'); await page.click("dialog [data-a=del]");
@@ -124,14 +124,14 @@ test("ajustes: tipos, períodos de trabalho e início do ano", opts, async () =>
 
 test("importar e exportar por Ajustes", opts, async () => {
   const page = await app.open("#/ano", { cookie: app.admin }), dir = mkdtempSync(join(tmpdir(), "imp-"));
-  const pick = async (path) => { await page.click("header >> text=Ajustes"); await page.setInputFiles("#imp", path); };
+  const pick = async (path) => { await page.click('header [aria-label="Ajustes"]'); await page.setInputFiles("#imp", path); };
   writeFileSync(join(dir, "a.json"), "nada"); await pick(join(dir, "a.json"));
   await page.waitForSelector('#er:has-text("não é um arquivo do Planner")'); await page.keyboard.press("Escape");
   const bad = example(); bad.events[0].end = "2020-01-01"; writeFileSync(join(dir, "b.json"), JSON.stringify(bad)); await pick(join(dir, "b.json"));
   await page.waitForSelector('#er:has-text("A data final não pode ser antes da inicial.")'); await page.keyboard.press("Escape");
   await pick(EXAMPLE); await page.waitForSelector("#toast:has-text(\"Importado: 15 datas e 14 itens de planos.\")"); await page.waitForSelector(".bc >> nth=4");
   assert.match(await page.textContent(".sg.on"), /1 data/);
-  await page.click("header >> text=Ajustes");
+  await page.click('header [aria-label="Ajustes"]');
   const [file] = await Promise.all([page.waitForEvent("download"), page.click("dialog >> text=Exportar")]);
   assert.equal(file.suggestedFilename(), "planner-2026-12-24.json");
 });
