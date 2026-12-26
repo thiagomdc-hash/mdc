@@ -10,13 +10,15 @@ const until = async (check, what) => { for (let i = 0; i < 80; i++) { if (await 
 const FRIDAY = "/api/day/2026-12-18", MONDAY = "/api/day/2026-12-21";
 const add = (a, day, event_type, time) => a.call("POST", `${day}/events`, { event_type, time });
 const account = (page) => page.evaluate(() => localStorage.getItem("ponto-conta"));
-const pinLogin = async (page) => { await page.fill("#pin", "1234"); await page.click("#login-form button"); };
+const USER = "google:conta@example.com";
+/** A volta do login com Google: o cookie da conta e a marca de que alguém entrou pela tela. */
+const enter = async (page, a) => { await page.context().addCookies([{ name: "ponto_session", value: a.user, url: a.base }]); await page.evaluate(() => localStorage.setItem("ponto-entrada", "2")); await page.goto(a.base); };
 
 test("outra aba entra com outra conta: esta aba passa para ela antes de marcar", opts, () => alone("2026-12-21T08:00:00", async (a) => {
   const one = await a.open("", { cookie: a.admin }); await one.waitForSelector("#b-play:enabled"); await until(async () => await account(one), "sem conta");
-  const two = await one.context().newPage(); await two.goto(`${a.base}/#/settings`); await two.click("#logout"); await two.waitForSelector("#pin");
-  await pinLogin(two); await until(async () => await account(two) === "pin", "não trocou a conta");
-  await until(async () => await one.evaluate(() => S.owner) === "pin", "a primeira aba ficou na conta antiga");
+  const two = await one.context().newPage(); await two.goto(`${a.base}/#/settings`); await two.click("#logout"); await two.waitForSelector("#google-btn");
+  await enter(two, a); await until(async () => await account(two) === USER, "não trocou a conta");
+  await until(async () => await one.evaluate(() => S.owner) === USER, "a primeira aba ficou na conta antiga");
   await one.waitForSelector("#b-play:enabled"); await one.click("#b-play");
   await until(async () => (await a.call("GET", MONDAY)).state === "working", "a marcação não chegou à conta que está aberta");
   assert.equal((await a.call("GET", MONDAY, undefined, a.admin)).events.length, 0); assert.deepEqual(one.errors, []);
@@ -24,28 +26,25 @@ test("outra aba entra com outra conta: esta aba passa para ela antes de marcar",
 
 test("a conta mudou sem aviso: a resposta do servidor corrige a tela", opts, () => alone("2026-12-21T08:00:00", async (a) => {
   const page = await a.open("", { cookie: a.admin }); await page.waitForSelector("#b-play:enabled"); await until(async () => await account(page), "sem conta");
-  const pin = (await (await fetch(`${a.base}/api/login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: '{"pin":"1234"}' })).headers.get("set-cookie")).match(/ponto_session=([^;]+)/)[1];
-  await page.context().clearCookies(); await page.context().addCookies([{ name: "ponto_session", value: pin, url: a.base }]);
-  await page.click("#upd"); await until(async () => await account(page) === "pin", "a tela não percebeu a troca");
+  await page.context().clearCookies(); await page.context().addCookies([{ name: "ponto_session", value: a.user, url: a.base }]);
+  await page.click("#upd"); await until(async () => await account(page) === USER, "a tela não percebeu a troca");
   await page.waitForSelector("#b-play:enabled"); await page.click("#b-play");
   await until(async () => (await a.call("GET", MONDAY)).state === "working", "não gravou na conta aberta");
   assert.equal((await a.call("GET", MONDAY, undefined, a.admin)).events.length, 0); assert.deepEqual(page.errors, []);
 }));
 
 test("entrou com sinal fraco: só marca depois de saber de quem é a conta", opts, () => alone("2026-12-21T08:00:00", async (a) => {
-  const page = await a.open("", { cookie: null }); await page.waitForSelector("#pin");
-  await page.evaluate(() => localStorage.setItem("ponto-conta", "google:admin@example.com")); await page.reload(); await page.waitForSelector("#pin");
+  const page = await a.open("", { cookie: null }); await page.waitForSelector("#google-btn");
+  await page.evaluate(() => localStorage.setItem("ponto-conta", "google:admin@example.com")); await page.reload(); await page.waitForSelector("#google-btn");
   await page.route("**/api/me", (r) => r.abort());
-  await pinLogin(page); await page.waitForSelector("#b-play:enabled"); assert.equal(await account(page), "pin"); // a entrada pelo PIN já diz a conta
-  // volta do Google sem conseguir conferir quem entrou
-  await page.evaluate(() => { localStorage.setItem("ponto-conta", "google:admin@example.com"); localStorage.setItem("ponto-entrada", "2"); }); await page.reload();
+  await enter(page, a); // volta do Google sem conseguir conferir quem entrou
   await page.waitForSelector("#who-retry"); assert.equal(await page.locator("#b-play").count(), 0);
   await page.unroute("**/api/me"); await page.click("#who-retry"); await page.waitForSelector("#b-play:enabled");
-  assert.equal(await account(page), "pin"); assert.deepEqual(page.errors, []);
+  assert.equal(await account(page), USER); assert.deepEqual(page.errors, []);
 }));
 
 test("sessão vencida e sem internet: continua marcando na última conta", opts, () => alone("2026-12-21T08:00:00", async (a) => {
-  const page = await a.open(); await page.waitForSelector("#b-play:enabled"); await until(async () => await account(page) === "pin", "sem conta");
+  const page = await a.open(); await page.waitForSelector("#b-play:enabled"); await until(async () => await account(page) === USER, "sem conta");
   await page.evaluate(() => localStorage.setItem("ponto-entrada", "1")); await page.route("**/api/**", (r) => r.abort()); await page.reload();
   await page.waitForSelector("#b-play:enabled"); await page.click("#b-play"); await page.waitForSelector('#sync-pill:has-text("1 marcação esperando")');
 }));

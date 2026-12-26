@@ -113,8 +113,8 @@ Máquina de estados: `idle → start → working ⇄ (pause/resume) paused → s
 
 Autenticação (qualquer uma serve):
 
-- **Navegador/PWA:** login com Google (`GET /api/auth/google/login`) ou `POST /api/login {"pin": "..."}` →
-  cookie de sessão HttpOnly assinado. `GET /api/auth/config` (público) informa quais métodos estão ativos
+- **Navegador/PWA:** login com Google (`GET /api/auth/google/login`) → cookie de sessão HttpOnly assinado.
+  `GET /api/auth/config` (público) informa se ele está configurado
   e `GET /api/me` mostra quem está conectado.
 - **Widgets/scripts:** `Authorization: Bearer <API_TOKEN>`, `X-API-Key: <API_TOKEN>` ou `?token=<API_TOKEN>`.
 - **Somente leitura:** `STATUS_TOKEN` (opcional) só vale em `GET /api/status`. Use esse no KWGT.
@@ -238,7 +238,7 @@ No [console da Oracle](https://cloud.oracle.com/?region=sa-saopaulo-1), região 
    **Assign a public IPv4 address** marcado.
 4. **Add SSH keys:** *Generate a key pair for me* → **baixe a chave privada** (é a única chance).
 5. **Show advanced options → Management → Paste cloud-init script:** cole o conteúdo de
-   `deploy/oracle-cloud-init.sh`. O PIN é sorteado; para escolher o seu, ou usar `DOMAIN`/Google, ajuste antes o topo do arquivo.
+   `deploy/oracle-cloud-init.sh`. Ajuste antes o topo do arquivo: o login com Google (seção 3.4), seu e-mail em `ADMIN_EMAILS` e, se tiver, o `DOMAIN`. O Google também pode ser preenchido depois, no `.env`.
 6. **Create.** Anote o *Public IP address* da instância.
 7. **Abra as portas na rede da Oracle:** na página da instância → *Subnet* → *Security Lists* →
    *Default Security List* → **Add Ingress Rules**:
@@ -248,7 +248,7 @@ No [console da Oracle](https://cloud.oracle.com/?region=sa-saopaulo-1), região 
    `https://SEU-IP-COM-TRACOS.sslip.io`. Por exemplo, o IP `150.230.10.20` vira
    `https://150-230-10-20.sslip.io`.
 
-Para ver o andamento, o PIN sorteado ou os segredos (`APP_PIN`, `API_TOKEN` dos widgets, `STATUS_TOKEN` do KWGT):
+Para ver o andamento ou os segredos (`API_TOKEN` dos widgets, `STATUS_TOKEN` do KWGT):
 
 ```bash
 ssh -i chave-baixada.key ubuntu@SEU_IP
@@ -280,12 +280,13 @@ Se o servidor já tem Docker e Portainer:
 
    | Nome | Valor |
    |---|---|
-   | `APP_PIN` | seu PIN de entrada |
+   | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | login com Google, a única forma de entrar (seção 3.4) |
+   | `ADMIN_EMAILS` | seu e-mail do Google |
    | `API_TOKEN` | token longo e aleatório (widgets) |
    | `SECRET_KEY` | outra sequência longa e aleatória |
    | `DOMAIN` | seu domínio, ou `SEU-IP-COM-TRACOS.sslip.io` |
    | `TZ` | `America/Sao_Paulo` |
-   | `STATUS_TOKEN`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `ALLOWED_EMAILS`, `ADMIN_EMAILS`, `WEBHOOK_URL`, `WIDGET_OWNER` | opcionais |
+   | `STATUS_TOKEN`, `ALLOWED_EMAILS`, `WEBHOOK_URL`, `WIDGET_OWNER` | opcionais |
 
    Para gerar os tokens, rode `openssl rand -hex 24` em qualquer terminal (inclusive o Cloud Shell
    da Oracle), ou use um gerador de senhas com 40 ou mais caracteres.
@@ -335,7 +336,7 @@ git clone <este-repo> ponto && cd ponto
 cp .env.example .env
 # gere segredos fortes:
 sed -i "s/^API_TOKEN=.*/API_TOKEN=$(openssl rand -hex 24)/; s/^SECRET_KEY=.*/SECRET_KEY=$(openssl rand -hex 32)/" .env
-nano .env        # defina APP_PIN e DOMAIN (e STATUS_TOKEN se for usar KWGT)
+nano .env        # defina DOMAIN, PUBLIC_URL e o login com Google, seção 3.4 (e STATUS_TOKEN se for usar KWGT)
 
 docker compose --profile https up -d --build
 docker compose logs -f
@@ -343,7 +344,7 @@ docker compose logs -f
 
 O Caddy emite e renova o certificado Let's Encrypt sozinho. Depois é só abrir `https://SEU_DOMINIO`.
 
-### 3.4 Login com Google (opcional)
+### 3.4 Login com Google
 
 O login usa OpenID Connect com PKCE e não precisa de bibliotecas extras. Quem pode entrar com
 Google é controlado por duas listas:
@@ -360,9 +361,9 @@ Google é controlado por duas listas:
 convidados no banco (compatibilidade com instalações antigas) — depois disso ela não tem mais
 nenhum efeito; gerencie a lista pela tela do app.
 
-A única identidade compartilhada é o login por **PIN** (`APP_PIN`): como o PIN não identifica
-quem o digitou, todo mundo que usa o PIN cai no mesmo registro. Se mais de uma pessoa for usar
-o app, cada uma deve entrar com a sua própria conta Google em vez do PIN.
+É a única forma de entrar. O login por PIN saiu na 1.7.22: `APP_PIN` não tem mais efeito e pode ser
+apagado. Registros feitos por ele continuam no banco, na conta `pin`, mas nenhuma tela os mostra. Os widgets
+usam a conta de `WIDGET_OWNER` (`google:voce@gmail.com`) ou, sem ela, a do administrador, se houver um só.
 
 > **Tela de consentimento OAuth em modo "Teste" (ver passo 2 abaixo):** mesmo convidando alguém
 > pela tela do app, a pessoa só consegue *completar* o login do Google se o e-mail dela também
@@ -390,7 +391,6 @@ o app, cada uma deve entrar com a sua própria conta Google em vez do PIN.
    ADMIN_EMAILS=voce@gmail.com     # acesso total (backup + convidar/remover outras contas)
    ALLOWED_EMAILS=                # só usado para popular convidados na 1ª execução; depois, use a tela do app
    PUBLIC_URL=https://SEU_DOMINIO
-   APP_PIN=            # vazio = só Google; preenchido = Google + PIN como reserva
    ```
 5. `docker compose --profile https up -d` e o botão **Fazer login com o Google** aparece na
    tela de entrada. Depois de entrar com a conta de `ADMIN_EMAILS`, vá em **Ajustes → Acesso ao
@@ -498,7 +498,7 @@ Ajuste a atualização do KWGT para 1–5 min. O `STATUS_TOKEN` não consegue re
 ### 4.4 Notificações push (pausa longa, jornada esquecida, meta atingida)
 
 O servidor verifica a cada minuto e envia um webhook uma única vez por ocorrência. `WEBHOOK_URL` vale
-para o PIN, os administradores e a conta de `WIDGET_OWNER`; cada convidado informa o seu nos Ajustes. Com o app
+para os administradores e a conta de `WIDGET_OWNER`; cada convidado informa o seu nos Ajustes. Com o app
 [ntfy](https://ntfy.sh) (gratuito):
 
 1. No app ntfy, assine um tópico difícil de adivinhar, ex.: `ponto-7f3a9c2e1b`.
@@ -518,15 +518,17 @@ python -m venv .venv && . .venv/bin/activate
 pip install -r requirements-dev.txt
 pytest -q                        # servidor: Ponto e Planner
 sh tests/planner/run.sh          # tudo; as telas usam Node 22 e Playwright, e são puladas se ele faltar
-DB_PATH=./data/ponto.db APP_PIN=1234 API_TOKEN=dev uvicorn app.main:app --reload
+DB_PATH=./data/ponto.db API_TOKEN=dev SECRET_KEY=dev ADMIN_EMAILS=dev@example.com \
+  GOOGLE_CLIENT_ID=dev GOOGLE_CLIENT_SECRET=dev uvicorn app.main:app --reload
 # http://localhost:8000  (localhost conta como contexto seguro: o service worker funciona)
+# Para entrar sem o Google, crie o cookie ponto_session no navegador com o valor que isto mostra:
+SECRET_KEY=dev python -c "import app.main as m; print(m.make_session_cookie('google:dev@example.com'))"
 ```
 
 ## Segurança
 
-- O login (Google ou PIN) abre um cookie `HttpOnly`, `SameSite=Strict`, assinado com HMAC e com
-  validade configurável. A permissão é conferida de novo a cada requisição. No PIN, após 8 erros
-  em 15 min, o IP fica bloqueado temporariamente.
+- O login com Google abre um cookie `HttpOnly`, `SameSite=Strict`, assinado com HMAC e com
+  validade configurável. A permissão é conferida de novo a cada requisição.
 - O login com Google valida `state`, `nonce`, PKCE (S256), emissor, audiência, expiração,
   e-mail verificado e se o e-mail está em `ADMIN_EMAILS` ou na lista de convidados (tabela
   `invited_emails`, gerenciada em Ajustes → Acesso ao app). O `id_token` vem direto do endpoint

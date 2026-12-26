@@ -29,7 +29,7 @@ log = logging.getLogger("ponto")
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS agent_keys (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    owner       TEXT    NOT NULL,                     -- 'pin' ou 'google:email': os dados que a chave abre
+    owner       TEXT    NOT NULL,                     -- 'google:email': os dados que a chave abre
     name        TEXT    NOT NULL,
     key_hash    TEXT    NOT NULL UNIQUE,              -- SHA-256; a chave em si não é guardada
     planner     INTEGER NOT NULL CHECK (planner IN (0, 1)),

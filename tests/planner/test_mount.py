@@ -23,7 +23,7 @@ def test_requires_login(main, client):
 def test_existing_db_untouched(main, client):
     client.post("/api/action/play")
     client.put("/api/settings", json={"lunch_goal_minutes": 45})
-    client.post("/api/holidays", json={"date": "2026-10-28", "name": "Local"})
+    client.post("/api/holidays", json={"date": "2026-10-28", "name": "Local"}, headers={"Authorization": "Bearer tok"})
     with main.db() as conn:  # banco como o da versão anterior: sem nada do Planner
         for (name,) in conn.execute("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'planner%'").fetchall():
             conn.execute("PRAGMA foreign_keys = OFF")

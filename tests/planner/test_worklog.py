@@ -209,8 +209,8 @@ def test_old_database_gains_the_flag(tmp_path, had_category_flag):
     if had_category_flag:  # 1.7.5 e 1.7.6
         conn.execute("ALTER TABLE planner_plan_categories ADD COLUMN personal INTEGER NOT NULL DEFAULT 0")
     for n, name in enumerate(("Trabalho", "Meus"), 1):
-        conn.execute("INSERT INTO planner_plan_categories (id, owner, year, name, color) VALUES (?, 'pin', 2026, ?, '#111111')", (n, name))
-        conn.execute("INSERT INTO planner_plan_items (owner, category_id, title) VALUES ('pin', ?, 'X')", (n,))
+        conn.execute("INSERT INTO planner_plan_categories (id, owner, year, name, color) VALUES (?, 'google:conta@example.com', 2026, ?, '#111111')", (n, name))
+        conn.execute("INSERT INTO planner_plan_items (owner, category_id, title) VALUES ('google:conta@example.com', ?, 'X')", (n,))
     if had_category_flag:
         conn.execute("UPDATE planner_plan_categories SET personal = 1 WHERE id = 2")
     planner.init(conn)

@@ -36,7 +36,7 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
 # Docker (RFC 1918): o único "próximo salto" confiável aqui é o Caddy, na
 # mesma rede do compose. Um "*" faria o uvicorn confiar em X-Forwarded-For
 # vindo de qualquer um, permitindo falsificar o IP de origem (ex.: para burlar
-# o bloqueio de força-bruta do /api/login, que é por IP).
+# o bloqueio de chaves erradas dos agentes, que é por IP).
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", \
      "--proxy-headers", "--forwarded-allow-ips", "172.16.0.0/12,10.0.0.0/8,192.168.0.0/16", \
      "--no-server-header"]

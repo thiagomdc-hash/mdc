@@ -60,7 +60,7 @@ def test_national_holidays_from_2027(client):
 
 def test_days_off_for_the_device(client, other):
     event(client, title="Férias", start="2026-12-28", end="2026-12-29", no_target=True)
-    client.post("/api/holidays", json={"date": "2026-12-08", "name": "Padroeira"})
+    client.post("/api/holidays", json={"date": "2026-12-08", "name": "Padroeira"}, headers={"Authorization": "Bearer tok"})
     got = {d["date"]: d["name"] for d in ok(client.get("/api/days-off"))}
     assert got["2026-12-08"] == "Padroeira" and got["2026-12-28"] == got["2026-12-29"] == "Férias"
     assert got["2027-01-01"] == "Confraternização Universal"

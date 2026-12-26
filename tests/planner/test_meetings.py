@@ -170,7 +170,7 @@ def test_disconnecting_while_it_reads_wins(main, client, feed, monkeypatch):
         client.delete("/api/planner/calendar")
         return ics(ev("1", "Tarde demais", "20261224T160000", "20261224T170000"))
     monkeypatch.setattr(meetings, "fetch", fetch)
-    main.calendars.sync("pin")
+    main.calendars.sync("google:conta@example.com")
     assert titles(client) == []
 
 

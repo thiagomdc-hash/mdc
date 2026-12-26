@@ -4,7 +4,6 @@ import importlib
 import pathlib
 import re
 import socket
-import subprocess
 import threading
 import time
 
@@ -66,7 +65,7 @@ def test_old_overlap_can_still_be_corrected(night):
 
 # ---------------------------------------------------------------- chave de sessão e valores de exemplo
 def _main(monkeypatch, tmp_path, **env):
-    for key in ("SECRET_KEY", "API_TOKEN", "APP_PIN"):
+    for key in ("SECRET_KEY", "API_TOKEN"):
         monkeypatch.delenv(key, raising=False)
     monkeypatch.setenv("DB_PATH", str(tmp_path / "dados" / "ponto.db"))
     for key, value in env.items():
@@ -85,22 +84,10 @@ def test_without_secret_key_a_random_one_is_kept(monkeypatch, tmp_path):
 
 def test_example_secrets_do_not_count(monkeypatch, tmp_path):
     text = (ROOT / ".env.example").read_text()
-    example = {k: re.search(rf"^{k}=(.*)$", text, re.M)[1] for k in ("SECRET_KEY", "API_TOKEN", "APP_PIN")}
+    example = {k: re.search(rf"^{k}=(.*)$", text, re.M)[1] for k in ("SECRET_KEY", "API_TOKEN")}
     m = _main(monkeypatch, tmp_path, **example)
-    assert m.SECRET_KEY != example["SECRET_KEY"] and m.API_TOKEN == "" and m.APP_PIN == ""
+    assert m.SECRET_KEY != example["SECRET_KEY"] and m.API_TOKEN == ""
     assert _main(monkeypatch, tmp_path, SECRET_KEY="minha").SECRET_KEY == "minha"
-
-
-def test_installer_draws_the_pin():
-    script = (ROOT / "deploy" / "oracle-cloud-init.sh").read_text()
-    assert not re.search(r'^APP_PIN="?\d', script, re.M)
-    draw = re.search(r'^if \[ "\$APP_PIN" = "auto" \].*?^fi$', script, re.M | re.S)[0]
-
-    def pin(value):
-        return subprocess.run(["bash", "-euo", "pipefail", "-c", f'APP_PIN="{value}"\n{draw}\necho "$APP_PIN"'], capture_output=True, text=True, check=True).stdout.strip()
-    drawn = {pin("auto") for _ in range(5)}
-    assert len(drawn) > 1 and all(re.fullmatch(r"\d{6}", p) for p in drawn)
-    assert pin("9876") == "9876" and pin("") == ""
 
 
 # ---------------------------------------------------------------- webhook
@@ -197,7 +184,6 @@ def test_removed_account_gets_no_alerts(client, monkeypatch):  # noqa: F811
 
 def test_widget_account_still_gets_alerts(client, monkeypatch):  # noqa: F811
     m, sent = client.m, []
-    monkeypatch.setattr(m, "APP_PIN", "")  # só Google: a conta do widget não entra pela tela
     monkeypatch.setattr(m, "_is_safe_webhook_url", lambda url: True)
     monkeypatch.setattr(m, "send_webhook", lambda *a: sent.append(a) or "")
     client.put("/api/settings", json={"webhook_url": "https://ntfy.sh/x"})

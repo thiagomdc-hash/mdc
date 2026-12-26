@@ -45,12 +45,10 @@ from app import agents, outbound, planner, worklog
 DB_PATH = os.getenv("DB_PATH", "/data/ponto.db")
 TZ_NAME = os.getenv("TZ", "America/Sao_Paulo")
 TZ = ZoneInfo(TZ_NAME)
-APP_PIN = os.getenv("APP_PIN", "")
 API_TOKEN = os.getenv("API_TOKEN", "")
 if API_TOKEN == "troque-por-um-token-longo-e-aleatorio":  # o valor de .env.example é público
     API_TOKEN = ""
 STATUS_TOKEN = os.getenv("STATUS_TOKEN", "")  # opcional: token somente-leitura p/ /api/status (KWGT)
-PUBLISHED_PIN = "482915"  # vinha pronto no instalador e em .env.example até a 1.7.19
 
 
 def _secret_key() -> str:
@@ -96,15 +94,18 @@ ALLOWED_EMAILS = {e.strip().lower() for e in os.getenv("ALLOWED_EMAILS", "").spl
 PUBLIC_URL = os.getenv("PUBLIC_URL", "").strip().rstrip("/")
 GOOGLE_ENABLED = bool(GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET)
 # E-mails com acesso total (ex.: /api/backup, que devolve o banco inteiro de todo
-# mundo, e a administração de quem mais pode entrar). Um login web comum (PIN ou
-# Google convidado) não tem acesso a esses endpoints; o token de API (uso
+# mundo, e a administração de quem mais pode entrar). Um login web comum (Google
+# convidado) não tem acesso a esses endpoints; o token de API (uso
 # documentado de backup via cron) continua funcionando normalmente, pois já
 # exige um segredo à parte.
 ADMIN_EMAILS = {e.strip().lower() for e in os.getenv("ADMIN_EMAILS", "").split(",") if e.strip()}
 # Dono usado para acesso via token de API/widget (não carrega cookie, logo não dá
-# para saber "quem" fez a chamada). Por padrão cai no mesmo dono do PIN, mas pode
-# ser apontado para uma conta Google específica (ex.: "google:voce@gmail.com").
-WIDGET_OWNER = os.getenv("WIDGET_OWNER", "pin").strip() or "pin"
+# para saber "quem" fez a chamada): uma conta Google (ex.: "google:voce@gmail.com").
+# Sem isso, é a conta do administrador, se houver um só. "pin" era a conta do login
+# por PIN, retirado na 1.7.22: ninguém mais a abre, mas os registros dela continuam no banco.
+WIDGET_OWNER = os.getenv("WIDGET_OWNER", "").strip() or "pin"
+if WIDGET_OWNER == "pin" and len(ADMIN_EMAILS) == 1:
+    WIDGET_OWNER = f"google:{next(iter(ADMIN_EMAILS))}"
 GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
 OAUTH_COOKIE = "ponto_oauth"
@@ -122,7 +123,7 @@ TRANSITIONS: dict[str, dict[str, str]] = {
     "closed": {"resume": "working"},
 }
 # Versão do app. Ao mudar, atualize também APP_VERSION em static/app.js e o CACHE em static/sw.js.
-APP_VERSION = "1.7.21"
+APP_VERSION = "1.7.22"
 
 MAX_BODY_BYTES, MAX_IMPORT_BYTES = 1 << 20, 8 << 20  # 8 MB só para importar o Planner
 WEEKDAYS_PT = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"]
@@ -151,7 +152,7 @@ PRAGMA foreign_keys = ON;
 
 CREATE TABLE IF NOT EXISTS daily_sessions (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    owner       TEXT    NOT NULL DEFAULT 'pin',        -- 'pin' ou 'google:email' — quem é o dono do dia
+    owner       TEXT    NOT NULL DEFAULT 'pin',        -- 'google:email', quem é o dono do dia; 'pin' é a conta antiga, sem login
     work_date   TEXT    NOT NULL,                      -- YYYY-MM-DD (dia em que a jornada começou)
     status      TEXT    NOT NULL DEFAULT 'idle'
                 CHECK (status IN ('idle','working','paused','closed')),
@@ -818,9 +819,8 @@ def apply_action(conn: sqlite3.Connection, owner: str, action: str, source: str,
 
 
 # ---------------------------------------------------------------------------
-# Autenticação: PIN ou Google -> cookie assinado (PWA) | Bearer/API key/?token= (widgets)
+# Autenticação: Google -> cookie assinado (PWA) | Bearer/API key/?token= (widgets)
 # ---------------------------------------------------------------------------
-_failed_logins: dict[str, list[float]] = {}
 
 
 def _sign(payload: str) -> str:
@@ -836,7 +836,7 @@ def _b64d(text: str) -> bytes:
 
 
 def make_session_cookie(subject: str) -> str:
-    """Cookie `exp.nonce.sujeito.assinatura`. Sujeito: 'pin' ou 'google:email'."""
+    """Cookie `exp.nonce.sujeito.assinatura`. Sujeito: 'google:email'."""
     exp = str(int(time.time()) + SESSION_DAYS * 86400)
     payload = f"{exp}.{secrets.token_hex(8)}.{_b64e(subject.encode())}"
     return f"{payload}.{_sign(payload)}"
@@ -865,10 +865,8 @@ def session_subject(value: Optional[str]) -> Optional[str]:
 
 def allowed_subject(subject: str) -> Optional[str]:
     """O próprio sujeito, se ele ainda pode entrar. Vale para as sessões e para as chaves dos agentes."""
-    # Revalida a cada requisição: remover o e-mail da lista de convidados (ou
-    # desativar o PIN) derruba imediatamente as sessões abertas por esse meio.
-    if subject == "pin":
-        return subject if APP_PIN else None
+    # Revalida a cada requisição: remover o e-mail da lista de convidados
+    # derruba imediatamente as sessões abertas por ele.
     if subject.startswith("google:"):
         return subject if GOOGLE_ENABLED and _is_invited(subject[7:]) else None
     return None
@@ -911,7 +909,7 @@ def require_status_auth(request: Request) -> str:
 def current_owner(request: Request, who: str) -> str:
     """Identifica de quem são os registros desta requisição.
 
-    Login web (cookie) -> o próprio sujeito autenticado ('pin' ou 'google:email'),
+    Login web (cookie) -> o próprio sujeito autenticado ('google:email'),
     de modo que cada conta Google enxergue só os seus próprios dias. Acesso via
     token de API/widget não carrega cookie, então usa um dono fixo (WIDGET_OWNER).
     """
@@ -938,7 +936,7 @@ def require_admin(request: Request) -> str:
     de todo mundo, e /api/users, que gerencia quem mais pode entrar): aceita o
     token de API (uso documentado de backup automatizado via cron, já protegido
     por um segredo à parte) ou um login web cuja conta Google esteja em
-    ADMIN_EMAILS. PIN e contas Google convidadas (fora dessa lista) recebem 403."""
+    ADMIN_EMAILS. Contas Google convidadas (fora dessa lista) recebem 403."""
     who = require_auth(request)
     if who == "api":
         return who
@@ -1124,28 +1122,6 @@ async def calendar_loop() -> None:
         await asyncio.sleep(CALENDAR_INTERVAL)
 
 
-def _prune_failed_logins() -> None:
-    """_failed_logins nunca é limpo sozinho (uma entrada só some quando aquele
-    IP loga com sucesso), então, sem isso, ele cresce sem limite com o tempo —
-    mais ainda se alguém variar o IP de origem a cada tentativa."""
-    now = time.time()
-    for ip in list(_failed_logins.keys()):
-        kept = [t for t in _failed_logins[ip] if now - t < 900]
-        if kept:
-            _failed_logins[ip] = kept
-        else:
-            _failed_logins.pop(ip, None)
-
-
-async def failed_login_prune_loop() -> None:
-    while True:
-        await asyncio.sleep(300)
-        try:
-            _prune_failed_logins()
-        except Exception as exc:  # noqa: BLE001
-            log.warning("limpeza de tentativas de login falhou: %s", exc)
-
-
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     try:
@@ -1161,22 +1137,20 @@ async def lifespan(_: FastAPI):
         if not has_invited:
             log.warning("ADMIN_EMAILS vazio e ninguém convidado: login com Google ficará indisponível"
                         " até definir ADMIN_EMAILS.")
-    if not APP_PIN and not GOOGLE_ENABLED:
-        log.warning("Nem APP_PIN nem login com Google configurados: o login pelo navegador ficará indisponível.")
-    if APP_PIN == PUBLISHED_PIN:
-        log.warning("O APP_PIN em uso é o que vinha de exemplo no repositório, que é público: qualquer pessoa pode entrar. Troque-o.")
+    if not GOOGLE_ENABLED:
+        log.warning("Login com Google não configurado: o login pelo navegador ficará indisponível.")
+    if WIDGET_OWNER == "pin":
+        log.warning("WIDGET_OWNER não definido: os registros dos widgets não aparecem em nenhuma conta. Use google:seu-email.")
     if not API_TOKEN:
         log.warning("API_TOKEN não definido: os endpoints de widget ficarão indisponíveis.")
     if GOOGLE_ENABLED and not ADMIN_EMAILS:
         log.warning("ADMIN_EMAILS vazio: /api/backup só pode ser usado com o token de API.")
     task = asyncio.create_task(alert_loop()) if ALERT_INTERVAL > 0 else None
     backup_task = asyncio.create_task(backup_loop()) if BACKUP_KEEP > 0 else None
-    prune_task = asyncio.create_task(failed_login_prune_loop())
     calendar_task = asyncio.create_task(calendar_loop()) if CALENDAR_INTERVAL > 0 else None
     yield
     if task:
         task.cancel()
-    prune_task.cancel()
     if backup_task:
         backup_task.cancel()
     if calendar_task:
@@ -1246,10 +1220,6 @@ app.add_middleware(BodyLimit)  # por último: é o primeiro a ver o pedido
 # ---------------------------------------------------------------------------
 # Modelos de entrada
 # ---------------------------------------------------------------------------
-class LoginIn(BaseModel):
-    pin: str
-
-
 class SyncItem(BaseModel):
     client_id: str = Field(min_length=8, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
     action: Literal["play", "pause", "stop_end", "stop_pause", "company", "personal", "personal_pause", "personal_stop"]
@@ -1384,22 +1354,6 @@ def resolve_ts(work_date: str, value: str) -> str:
 # ---------------------------------------------------------------------------
 # Rotas: autenticação
 # ---------------------------------------------------------------------------
-@app.post("/api/login")
-def login(body: LoginIn, request: Request, response: Response):
-    ip = request.client.host if request.client else "?"
-    recent = [t for t in _failed_logins.get(ip, []) if time.time() - t < 900]
-    if len(recent) >= 8:
-        raise HTTPException(429, "Muitas tentativas. Aguarde alguns minutos.")
-    if not APP_PIN or not hmac.compare_digest(body.pin.encode(), APP_PIN.encode()):
-        recent.append(time.time())
-        _failed_logins[ip] = recent
-        time.sleep(0.6)
-        raise HTTPException(401, "PIN incorreto")
-    _failed_logins.pop(ip, None)
-    set_session(response, "pin")
-    return {"ok": True, "owner": "pin"}
-
-
 @app.post("/api/logout")
 def logout(response: Response):
     response.delete_cookie(COOKIE_NAME, path="/")
@@ -1408,8 +1362,8 @@ def logout(response: Response):
 
 @app.get("/api/auth/config")
 def auth_config():
-    """Público: diz à tela de login quais métodos mostrar."""
-    return {"pin": bool(APP_PIN), "google": GOOGLE_ENABLED}
+    """Público: diz à tela de login se o Google está configurado."""
+    return {"google": GOOGLE_ENABLED}
 
 
 @app.get("/api/me")

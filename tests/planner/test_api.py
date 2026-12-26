@@ -110,8 +110,8 @@ def test_ponto_holiday(client):
     before = {h["date"]: h for h in year(client)["holidays"]}
     assert before["2026-02-17"]["kind"] == "optional" and before["2026-12-25"]["kind"] == "holiday"
     assert "2027-12-25" in before and "2028-01-01" not in before
-    ok(client.post("/api/holidays", json={"date": "2026-10-28", "name": "Dia do servidor"}), 201)
-    ok(client.post("/api/holidays", json={"date": "2026-02-17", "name": "Carnaval na firma"}), 201)
+    ok(client.post("/api/holidays", json={"date": "2026-10-28", "name": "Dia do servidor"}, headers={"Authorization": "Bearer tok"}), 201)
+    ok(client.post("/api/holidays", json={"date": "2026-02-17", "name": "Carnaval na firma"}, headers={"Authorization": "Bearer tok"}), 201)
     y = year(client)
     after = {h["date"]: h for h in y["holidays"]}
     assert after["2026-10-28"] == {"date": "2026-10-28", "name": "Dia do servidor", "kind": "holiday"}

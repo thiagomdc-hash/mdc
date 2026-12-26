@@ -29,7 +29,6 @@ CREATE TABLE holidays (id INTEGER PRIMARY KEY AUTOINCREMENT, date TEXT NOT NULL 
 @pytest.fixture()
 def client(tmp_path, monkeypatch):
     monkeypatch.setenv("DB_PATH", str(tmp_path / "ponto.db"))
-    monkeypatch.setenv("APP_PIN", "1234")
     monkeypatch.setenv("API_TOKEN", "tok")
     monkeypatch.setenv("STATUS_TOKEN", "ro")
     monkeypatch.setenv("GOOGLE_CLIENT_ID", "cid.apps.googleusercontent.com")
@@ -58,11 +57,22 @@ def test_auth_required(client):
     assert client.get("/api/status?token=tok", headers={"Authorization": ""}).status_code == 200
 
 
-def test_pin_login_cookie(client):
-    c = TestClient(client.m.app)
-    assert c.post("/api/login", json={"pin": "0000"}).status_code == 401
-    assert c.post("/api/login", json={"pin": "1234"}).status_code == 200
-    assert c.get("/api/status").status_code == 200
+def test_there_is_no_pin_login(client, monkeypatch):
+    monkeypatch.setenv("APP_PIN", "1234")  # sobrou nas variáveis do servidor: não vale mais
+    m = importlib.reload(client.m)
+    c = TestClient(m.app)
+    assert c.post("/api/login", json={"pin": "1234"}).status_code == 405
+    c.cookies.set(m.COOKIE_NAME, m.make_session_cookie("pin"))  # quem tinha entrado por ele sai
+    assert c.get("/api/status").status_code == 401
+
+
+@pytest.mark.parametrize("widget,admins,owner", [
+    ("", "eu@example.com", "google:eu@example.com"), ("pin", "Eu@Example.com", "google:eu@example.com"),  # a conta do PIN não abre mais
+    ("", "eu@example.com,outro@example.com", "pin"), ("", "", "pin"), ("google:outro@example.com", "eu@example.com", "google:outro@example.com"),
+])
+def test_widgets_use_the_admin_account(client, monkeypatch, widget, admins, owner):
+    monkeypatch.setenv("WIDGET_OWNER", widget), monkeypatch.setenv("ADMIN_EMAILS", admins)
+    assert importlib.reload(client.m).WIDGET_OWNER == owner
 
 
 def test_full_day_flow(client):
@@ -211,7 +221,7 @@ def _google_flow(client, claims_override=None, tamper_state=False):
 
 
 def test_auth_config(client):
-    assert client.get("/api/auth/config").json() == {"pin": True, "google": True}
+    assert client.get("/api/auth/config").json() == {"google": True}
 
 
 def test_google_login_ok(client):
@@ -349,7 +359,7 @@ def test_invite_flow_allows_new_email(client):
 
 
 def test_each_user_has_separate_records(client):
-    """Cada conta (PIN ou Google) deve ter seus próprios dias, eventos e
+    """Cada conta (widget ou Google) deve ter seus próprios dias, eventos e
     configurações — regressão do bug em que todo mundo compartilhava o mesmo
     registro global de ponto."""
     _invite(client.m, "alice@example.com")
@@ -404,7 +414,6 @@ def test_migration_from_legacy_db_allows_new_events(tmp_path, monkeypatch):
     conn.close()
 
     monkeypatch.setenv("DB_PATH", str(db_path))
-    monkeypatch.setenv("APP_PIN", "1234")
     monkeypatch.setenv("API_TOKEN", "tok")
     monkeypatch.setenv("STATUS_TOKEN", "ro")
     monkeypatch.setenv("ALERT_CHECK_SECONDS", "0")
@@ -463,7 +472,6 @@ def test_repair_already_migrated_but_broken_db(tmp_path, monkeypatch):
     conn.close()
 
     monkeypatch.setenv("DB_PATH", str(db_path))
-    monkeypatch.setenv("APP_PIN", "1234")
     monkeypatch.setenv("API_TOKEN", "tok")
     monkeypatch.setenv("STATUS_TOKEN", "ro")
     monkeypatch.setenv("ALERT_CHECK_SECONDS", "0")
@@ -520,7 +528,7 @@ def test_csv_export_escapes_formula_injection(client):
 
 
 def test_sync_is_scoped_per_user(client):
-    """Marcações offline de uma conta Google não aparecem para o PIN/widget."""
+    """Marcações offline de uma conta Google não aparecem para o widget."""
     at(client, 10, 0)
     eu, _, _ = _google_flow(client)
     evs = [{"client_id": "g-0000001", "action": "play", "ts": "2026-12-14T08:00:00"}]
@@ -656,12 +664,12 @@ def test_sync_refuses_marks_of_another_account(client):
 
 def test_body_size_limit(client):
     big = b'{"pin":"' + b"9" * (2 << 20) + b'"}'
-    assert client.post("/api/login", content=big).status_code == 413
+    assert client.post("/api/sync", content=big).status_code == 413
 
     def chunks():  # sem Content-Length
         for i in range(0, len(big), 65536):
             yield big[i:i + 65536]
-    assert client.post("/api/login", content=chunks()).status_code == 413
+    assert client.post("/api/sync", content=chunks()).status_code == 413
     r = client.post("/api/planner/import", content=b" " * (2 << 20) + b"{}", headers={"Content-Type": "application/json"})
     assert r.status_code == 422  # importar aceita arquivo maior; este só está vazio
 
@@ -812,7 +820,6 @@ def test_odd_dates_are_refused_without_error(client, method, url, body):
 
 def test_odd_text_and_sync_dates(client):
     head = {"Content-Type": "application/json"}
-    assert client.post("/api/login", content='{"pin":"\\ud800"}', headers=head).status_code in (401, 422)
     assert client.patch("/api/day/2026-12-10", content='{"note":"\\ud800"}', headers=head).status_code == 422
     out = _send(client, _ev("antigo-001", "play", "0001-01-01T00:00:00"), _ev("antigo-002", "company", "9999-12-31T00:00:00"))
     assert [r["status"] for r in out["results"]] == ["invalid", "invalid"]
@@ -893,7 +900,6 @@ def test_answers_say_which_account_they_are_for(client, monkeypatch):
     assert web.get("/api/status?full=1").json()["owner"] == "google:eu@example.com"
     r = web.post("/api/sync", json={"events": [_ev("de-outra-1", "play", "2026-12-14T08:00:00", owner="pin")]}).json()
     assert (r["owner"], r["results"][0]["status"]) == ("google:eu@example.com", "other")
-    assert client.post("/api/login", json={"pin": "1234"}).json()["owner"] == "pin"
 
 
 def _friday_forgotten_and_monday(client):

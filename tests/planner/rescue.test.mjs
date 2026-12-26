@@ -52,13 +52,12 @@ test("marcação sem internet fica com a conta que marcou, mesmo se outra entrar
   const page = await a.open(), events = async (cookie) => (await a.call("GET", DAY, undefined, cookie)).events.length;
   await page.waitForSelector("#b-play"); await page.context().setOffline(true); await page.click("#b-play");
   await page.waitForSelector('#sync-pill:has-text("1 marcação esperando")');
-  const pin = (await page.context().cookies()).find((c) => c.name === "ponto_session").value;
-  await enter(page, a, null); await page.context().setOffline(false); await page.waitForSelector("#login-form"); // sessão vencida
+  await enter(page, a, null); await page.context().setOffline(false); await page.waitForSelector("#google-btn"); // sessão vencida
   await enter(page, a, a.admin); await page.reload();
   await page.waitForSelector('#b-play:has-text("Iniciar")'); assert.ok(await page.isHidden("#sync-pill")); // nada da outra conta à vista
   await page.click("#b-play"); await until(async () => await events(a.admin) === 1, "a marcação desta conta não saiu");
-  assert.equal(await events(pin), 0);
-  await enter(page, a, null); await page.reload(); await page.waitForSelector("#login-form"); await enter(page, a, pin); await page.reload();
-  await until(async () => await events(pin) === 1, "a marcação guardada não voltou"); assert.equal(await events(a.admin), 1);
+  assert.equal(await events(a.user), 0);
+  await enter(page, a, null); await page.reload(); await page.waitForSelector("#google-btn"); await enter(page, a, a.user); await page.reload();
+  await until(async () => await events(a.user) === 1, "a marcação guardada não voltou"); assert.equal(await events(a.admin), 1);
   await page.waitForSelector("#sync-pill", { state: "hidden" }); assert.deepEqual(page.errors, []);
 }));
