@@ -41,6 +41,24 @@ test("menu, título e botões cabem na mesma linha sem se encostar", opts, async
   }));
 });
 
+test("o menu fica no centro e não sai do lugar em nenhuma tela", opts, async () => {
+  await Promise.all([800, 960, 1099, 1100, 1536].map(async (width) => {
+    const page = await app.open("", { width, scrollbars: true }), seen = [];
+    for (const to of ["#/", "#/reports", "#/ano", "#/planos", "#/agenda", "#/settings"]) {
+      await page.evaluate((h) => { location.hash = h; }, to); await page.waitForTimeout(250); await page.waitForSelector("#v .bx");
+      for (const badge of [false, true]) {
+        seen.push(await page.evaluate((on) => {
+          document.querySelector(".sg-b")?.remove();
+          if (on) document.querySelector("#upd").insertAdjacentHTML("beforebegin", '<button class="gr sg-b">1</button>');
+          const r = document.querySelector("#tabs").getBoundingClientRect(), row = document.querySelector("header.row").getBoundingClientRect();
+          return { x: Math.round(r.left * 2) / 2, y: Math.round(r.top * 2) / 2, off: Math.abs((r.left + r.right) / 2 - (row.left + row.right) / 2) < 1 };
+        }, badge));
+      }
+    }
+    assert.ok(seen.every((s) => s.off && s.x === seen[0].x && s.y === seen[0].y), `${width}: ${JSON.stringify(seen)}`);
+  }));
+});
+
 test("no celular, a barra de baixo leva às cinco telas", opts, async () => {
   const page = await app.open("", { width: 390 });
   const boxes = await page.$$eval("#pb a", (a) => a.map((x) => [x.textContent.trim(), x.getBoundingClientRect().height, x.getBoundingClientRect().width]));

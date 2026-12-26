@@ -38,7 +38,7 @@ const I = {
   plus: icon('<path d="M12 6v12M6 12h12"/>'),
 };
 const EV_LABEL = { start: "Início", pause: "Pausa", resume: "Retorno", stop: "Fim" };
-const APP_VERSION = "1.7.14";  // igual a APP_VERSION em main.py
+const APP_VERSION = "1.7.15";  // igual a APP_VERSION em main.py
 
 const ST_LABEL = { idle: "Fora da jornada", working: "Trabalhando", paused: "Em pausa", closed: "Jornada encerrada" };
 
@@ -49,11 +49,13 @@ const S = {
   rep: { mode: "week", anchor: new Date(), tag: "" },
   pendingAction: new URLSearchParams(location.search).get("action") || sessionStorage.getItem("ponto-action"),
   authError: new URLSearchParams(location.search).get("auth_error"),
+  owner: localStorage.getItem("ponto-conta"),  // conta em uso neste aparelho
   authCfg: null, options: [], sug: [], agenda: null, agendaAt: 0,  // sugestões dos agentes esperando aprovação
 };
 
 // ---------------------------------------------------------------- api
 class ApiError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
+const ACCOUNT = "ponto-conta", RELOGIN = "ponto-entrada";
 const CACHE_KEY = (path) => `ponto-cache:${path}`;
 async function api(path, opts = {}) {
   const init = { credentials: "same-origin", headers: {}, ...opts };
@@ -86,6 +88,22 @@ async function api(path, opts = {}) {
   }
   if (isGet) { try { localStorage.setItem(CACHE_KEY(path), JSON.stringify(data)); } catch { /* cota cheia: ignora */ } }
   return data;
+}
+
+/** As cópias deste aparelho são da conta que saiu: não podem aparecer para outra. A fila fica: cada marcação leva a conta dela. */
+function dropCopies() {
+  Object.keys(localStorage).filter((k) => k.startsWith("ponto-cache:")).forEach((k) => localStorage.removeItem(k));
+  Object.assign(S, { day: null, settings: null, conflicts: [], bank: null, sug: [], agenda: null, agendaAt: 0, options: [] });
+}
+/** Depois de passar pela tela de entrada, confere quem entrou antes de mostrar ou marcar qualquer coisa. */
+async function checkAccount() {
+  if (S.owner && !localStorage.getItem(RELOGIN)) return true;
+  let me;
+  try { const r = await fetch("/api/me", { credentials: "same-origin", signal: AbortSignal.timeout(5000) }); if (r.status === 401) { renderLogin(); return false; } if (!r.ok) return true; me = await r.json(); } catch { return true; }  // sem internet: segue a última conta
+  if (S.owner && S.owner !== me.owner) dropCopies();
+  S.owner = me.owner;
+  localStorage.setItem(ACCOUNT, me.owner); localStorage.removeItem(RELOGIN);
+  return true;
 }
 
 function setOffline(v) {
@@ -149,7 +167,7 @@ function lineHTML(p, now = new Date()) {
   const l = dayLine(p, now), today = p.work_date === isoDate(now);
   if (l.state === "empty") return `<div class="tl solo"><div class="te"><span>Nenhuma marcação ${today ? "hoje" : "neste dia"}</span></div><div class="ln0 dl0"></div></div>`;
   const worked = computeLocal(p.events, now.getTime()).worked, extra = hm(worked - p.target_minutes * 60, true);
-  const [strong, side] = {
+  const [strong, side] = forgotten(p) ? ["Ficou aberta", "informe o fim"] : {
     closed: ["Dia encerrado", fmtClock(new Date(l.end))], free: ["Dia sem meta", "tudo conta como extra"], done: [`Meta cumprida, ${extra}`, "pode ir embora"],
   }[l.state] || [`Faltam ${hm(l.left * 60)}`, `saída às ${clock(l.end)}`];
   const pc = (n) => `${n.toFixed(1)}%`;
@@ -313,6 +331,7 @@ const GOOGLE_G = '<svg viewBox="0 0 48 48" width="18" height="18" aria-hidden="t
 
 async function renderLogin() {
   stopTimers(); leavePlanner(); closeSheet();
+  localStorage.setItem(RELOGIN, "1");
   if (!S.authCfg) S.authCfg = await fetch("/api/auth/config").then((r) => r.json()).catch(() => ({ pin: true, google: false }));
   const { pin, google } = S.authCfg;
   const sub = google && pin ? "Entre com sua conta Google ou com o PIN" : google ? "Entre com sua conta Google" : pin ? "Digite seu PIN para continuar" : "Nenhum método de login configurado no servidor.";
@@ -350,6 +369,9 @@ async function renderLogin() {
 // ---------------------------------------------------------------- cálculo local (funciona offline)
 const TRANS = { idle: { start: "working" }, working: { pause: "paused", stop: "closed" }, paused: { resume: "working", stop: "closed" }, closed: { resume: "working" } };
 const ACTION_MAP = { play: { idle: "start", paused: "resume", closed: "resume" }, pause: { working: "pause" }, stop_end: { working: "stop", paused: "stop" }, stop_pause: { working: "pause" } };
+/** Jornada de outro dia aberta há tempo demais: faltou encerrar. A mesma conta está em main.py (`is_forgotten`). */
+const forgotten = (p) => ["working", "paused"].includes(p.state) && p.work_date !== isoDate(new Date())
+  && Date.now() - tsMs(p.first_start) > Math.max(16 * 60, S.settings?.max_continuous_minutes ?? 600) * 60000;
 const tsMs = (ts) => new Date(ts).getTime();
 const nowIso = (d = new Date()) => `${isoDate(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 const replay = (events) => events.reduce((st, e) => TRANS[st]?.[e.event_type] ?? st, "idle");
@@ -375,8 +397,7 @@ function viewDay() {
   for (const it of S.pending) {
     if (known.has(it.client_id)) continue;
     if (it.task) { tasks.push({ id: `p-${it.client_id}`, client_id: it.client_id, ts: it.ts, kind: it.action, ...it.task, pending: true }); continue; }
-    const st = p ? replay(p.events) : "idle";
-    if (!p || (it.event_type === "start" && (st === "idle" || st === "closed") && p.work_date !== it.ts.slice(0, 10))) p = emptyDay(it.ts.slice(0, 10));
+    if (!p || (it.event_type === "start" && p.work_date !== it.ts.slice(0, 10))) p = emptyDay(it.ts.slice(0, 10));
     p.events.push({ id: `p-${it.client_id}`, client_id: it.client_id, event_type: it.event_type, ts: it.ts, note: it.note, source: "pending", pending: true });
   }
   if (!p || (p.work_date !== today && ["idle", "closed"].includes(replay(p.events)))) p = emptyDay(today);
@@ -419,7 +440,7 @@ function live(p) {
 }
 
 // ---------------------------------------------------------------- sincronização
-async function loadPending() { try { S.pending = await OUTBOX.all(); } catch { S.pending = []; } }
+async function loadPending() { try { S.pending = (await OUTBOX.all()).filter((i) => !i.owner || !S.owner || i.owner === S.owner); } catch { S.pending = []; } }
 
 function registerBackgroundSync() {
   navigator.serviceWorker?.ready.then((reg) => reg.sync?.register("ponto-sync")).catch(() => {});
@@ -606,7 +627,7 @@ function paintAgenda() {
 function renderHome() {
   if (!atHome()) return;
   const p = viewDay(), w = tasksOf(p), own = w.personal;
-  const st = p.state, today = p.work_date === isoDate(new Date()), on = own?.paused ? "paused" : own ? "working" : st;  // o que está na tela: o projeto pessoal ou a jornada
+  const st = p.state, today = p.work_date === isoDate(new Date()), old = forgotten(p), on = own?.paused ? "paused" : own ? "working" : st;  // o que está na tela: o projeto pessoal ou a jornada
   const button = (id, ic, label, on, cls = "") => `<button class="pt-b ${cls}" id="${id}" ${on ? "" : "disabled"}><span>${I[ic]}</span>${label}</button>`;
   shell(area(`<h2>${today ? "" : "Aberta desde "}${today ? longDate(parseDate(p.work_date)) : longDate(parseDate(p.work_date)).toLowerCase()}</h2>${dayOff(p)}${tagsHTML(p)}`, `
     <div class="pt-as"><p id="sync-pill" class="pt-al a-wait" role="status" hidden></p><div id="conflicts"></div><div id="alerts" role="status"></div></div>
@@ -615,7 +636,7 @@ function renderHome() {
         <p class="pt-s ${own ? "s-own" : `s-${st}`}" ${own ? `style="--c:${own.task.color || OWN_COLOR}"` : ""}><i></i><span id="st-label">${own ? `Projeto pessoal${own.paused ? " em pausa" : ""}` : ST_LABEL[st]}</span></p>
         <p class="pt-t" id="timer">00:00<small>:00</small></p>
         <p class="pt-u" id="timer-sub"></p>
-        <div class="pt-p">${button("b-pause", "pause", "Pausa", on === "working")}${button("b-play", "play", on === "idle" ? "Iniciar" : on === "closed" ? "Reabrir" : "Retomar", on !== "working", "go")}${button("b-stop", "stop", "Encerrar", on === "working" || on === "paused")}</div>
+        <div class="pt-p">${button("b-pause", "pause", "Pausa", !old && on === "working")}${button("b-play", "play", on === "idle" ? "Iniciar" : on === "closed" ? "Reabrir" : "Retomar", !old && on !== "working", "go")}${button("b-stop", "stop", "Encerrar", on === "working" || on === "paused")}</div>
         ${workingOn(p, w)}
       </section>
       ${agendaOn() ? '<section class="rn" id="rn"></section>' : ""}
@@ -627,7 +648,7 @@ function renderHome() {
   $("#rt")?.addEventListener("click", onRoutine);
   $("#b-play").onclick = () => (own ? doTask("personal", own.task) : doAction("play"));
   $("#b-pause").onclick = () => doAction("pause");
-  $("#swap").onclick = () => taskSheet();
+  $("#swap").onclick = () => (old ? askEnd() : taskSheet());
   const back = $("#back"); if (back) back.onclick = () => doAction("play");
   $("#b-stop").onclick = () => askStop();
   $$("#add-ev, [data-add]").forEach((b) => b.onclick = () => eventSheet(viewDay(), null, () => refreshHome()));
@@ -650,9 +671,9 @@ function tick() {
   const L = live(p);
   const t = hms(own ? own.seconds : L.worked);
   $("#timer").innerHTML = `${t.slice(0, -3)}<small>${t.slice(-3)}</small>`;
-  if (!own) $("#st-label").textContent = p.state === "paused" ? `Em pausa há ${hm(L.curPause)}` : p.state === "closed" ? `Jornada encerrada às ${p.last_event.ts.slice(11, 16)}` : ST_LABEL[p.state];
+  if (!own) $("#st-label").textContent = p.state === "paused" && !forgotten(p) ? `Em pausa há ${hm(L.curPause)}` : p.state === "closed" ? `Jornada encerrada às ${p.last_event.ts.slice(11, 16)}` : forgotten(p) ? "Ficou aberta" : ST_LABEL[p.state];
   if ($("#co-time")) $("#co-time").textContent = hm(L.worked);
-  $("#timer-sub").textContent = own ? "Não conta para a empresa" : L.target ? `Meta de ${hm(L.target)}, ${Math.floor((L.worked / L.target) * 100)}%` : "Sem meta hoje";
+  $("#timer-sub").textContent = forgotten(p) ? "Falta informar a hora em que terminou" : own ? "Não conta para a empresa" : L.target ? `Meta de ${hm(L.target)}, ${Math.floor((L.worked / L.target) * 100)}%` : "Sem meta hoje";
   $("#s-worked").textContent = hm(L.worked);
   paintAgenda();
   paintRoutines();
@@ -677,19 +698,21 @@ function tick() {
 
   // alertas (pausa longa / jornada longa / meta)
   const alerts = [];
-  const sset = S.settings;
-  if (sset) {
+  const sset = S.settings, old = forgotten(p);
+  if (old) alerts.push({ k: "long", ask: true, m: `A jornada de ${longDate(parseDate(p.work_date)).toLowerCase()} ficou aberta.` });
+  else if (sset) {
     if (p.state === "paused" && !own && L.curPause > sset.pause_alert_minutes * 60) alerts.push({ k: "pause", m: `Pausa passou de ${hm(sset.pause_alert_minutes * 60)} (agora ${hm(L.curPause)}).` });
     if (p.first_start && (p.state === "working" || p.state === "paused")) {
       const span = (Date.now() - new Date(p.first_start).getTime()) / 1000;
       if (span > sset.max_continuous_minutes * 60) alerts.push({ k: "long", m: `Jornada aberta há ${hm(span)}. Esqueceu de encerrar?` });
     }
   }
-  if (p.state === "working" && L.target && L.remaining <= 0) alerts.push({ k: "goal", ok: true, m: "Meta do dia cumprida. Pode ir embora." });
-  const key = alerts.map((a) => a.k).join(",");
+  if (!old && p.state === "working" && L.target && L.remaining <= 0) alerts.push({ k: "goal", ok: true, m: "Meta do dia cumprida. Pode ir embora." });
+  const key = alerts.map((a) => a.k + (a.ask ? "?" : "")).join(",");
   if ($("#alerts").dataset.k !== key) {
     $("#alerts").dataset.k = key;
-    $("#alerts").innerHTML = alerts.map((a) => `<p class="pt-al ${a.ok ? "a-ok" : "a-late"}">${esc(a.m)}</p>`).join("");
+    $("#alerts").innerHTML = alerts.map((a) => (a.ask ? `<div class="pt-al a-late"><span>${esc(a.m)}</span><button class="pt-l" id="ask-end">Informar o fim</button></div>` : `<p class="pt-al ${a.ok ? "a-ok" : "a-late"}">${esc(a.m)}</p>`)).join("");
+    if ($("#ask-end")) $("#ask-end").onclick = askEnd;
     alerts.forEach((a) => notify(a.k, a.m, p));
   }
   document.title = (own ? !own.paused : p.state === "working") ? `${t.slice(0, 5)} · Orbita` : "Orbita";
@@ -727,6 +750,7 @@ const lastStamp = (p) => [p.events.at(-1)?.ts, p.tasks.at(-1)?.ts].filter(Boolea
 /** Toque nos botões: grava na fila do aparelho (funciona offline) e tenta enviar na hora. */
 async function doAction(action) {
   if (S.busy) return;
+  if (forgotten(viewDay())) return askEnd();
   const own = tasksOf(viewDay()).personal;
   if (own && !own.paused && action === "pause") return doTask("personal_pause");
   S.busy = true; vibrate();
@@ -740,7 +764,7 @@ async function doAction(action) {
     let ts = nowIso(now);
     const lastTs = lastStamp(p);
     if (lastTs && ts <= lastTs) ts = nowIso(new Date(tsMs(lastTs) + 1000));  // ordem estritamente crescente
-    await OUTBOX.add({ client_id: crypto.randomUUID(), action, ts, event_type: evType, note: null });
+    await OUTBOX.add({ client_id: crypto.randomUUID(), owner: S.owner, action, ts, event_type: evType, note: null });
     await loadPending();
     if (location.hash && location.hash !== "#/") location.hash = "#/";
     renderHome();
@@ -754,7 +778,7 @@ async function doAction(action) {
 }
 
 const OWN_COLOR = "#2f7480";
-const heroKey = (p, w) => [p.state, w.personal ? w.personal.paused ? "own-paused" : "own" : "", (w.personal?.task || w.company)?.title || ""].join("|");
+const heroKey = (p, w) => [p.state, forgotten(p) ? "old" : "", w.personal ? w.personal.paused ? "own-paused" : "own" : "", (w.personal?.task || w.company)?.title || ""].join("|");
 const planDot = (t) => `<i class="${t?.title ? "" : "no"}" ${t?.color ? `style="--c:${t.color}"` : ""}></i>`;
 
 /** Embaixo dos botões: o plano de agora e, no projeto pessoal, como ficou a jornada da empresa. */
@@ -767,15 +791,16 @@ function workingOn(p, w) {
 /** Guarda na fila do aparelho uma troca de plano; `kind` como em tasks.js. */
 async function doTask(kind, pick = null, quiet = false) {
   if (S.busy) return;
+  if (forgotten(viewDay())) return askEnd();
   S.busy = true; vibrate();
   try {
     const p = viewDay();
     let ts = nowIso(new Date());
     const last = lastStamp(p);
     if (last && ts <= last) ts = nowIso(new Date(tsMs(last) + 1000));
-    if (kind === "personal" && p.state === "working") await OUTBOX.add({ client_id: crypto.randomUUID(), action: "pause", ts, event_type: "pause", note: null });
+    if (kind === "personal" && p.state === "working") await OUTBOX.add({ client_id: crypto.randomUUID(), owner: S.owner, action: "pause", ts, event_type: "pause", note: null });
     const id = pick?.item_id ?? pick?.id ?? null;
-    await OUTBOX.add({ client_id: crypto.randomUUID(), action: kind, ts, item_id: id, task: { item_id: id, title: pick?.title || null, category: pick?.category || null, color: pick?.color || null } });
+    await OUTBOX.add({ client_id: crypto.randomUUID(), owner: S.owner, action: kind, ts, item_id: id, task: { item_id: id, title: pick?.title || null, category: pick?.category || null, color: pick?.color || null } });
     await loadPending();
     renderHome();
     if (!quiet) toast({ company: pick ? `Trabalhando em ${pick.title}` : "Trabalhando sem plano", personal: "Projeto pessoal em andamento", personal_pause: "Projeto pessoal em pausa", personal_stop: "Projeto pessoal encerrado" }[kind] + (S.offline ? ", sem internet" : ""));
@@ -820,7 +845,44 @@ async function planSheet(p, task, after) {
   });
 }
 
+/** Jornada esquecida: a hora de agora não serve, então pergunta quando ela terminou. Funciona sem internet. */
+function askEnd() {
+  const p = viewDay(), own = tasksOf(p).personal, last = [p.events.at(-1).ts, own?.task.ts].filter(Boolean).sort().at(-1);
+  const L = live(p), left = Math.max(0, L.target - (L.worked - (Date.now() - tsMs(p.events.at(-1).ts)) / 1000));
+  const guess = p.state === "paused" || !L.target ? "" : nowIso(new Date(tsMs(last) + Math.max(60, left) * 1000));  // quando a meta teria sido cumprida
+  const next = isoDate(new Date(tsMs(`${p.work_date}T12:00:00`) + 864e5)), day = guess.slice(0, 10) === next ? next : p.work_date;
+  const option = (d) => `<option value="${d}" ${d === day ? "selected" : ""}>${WD_SHORT[(parseDate(d).getDay() + 6) % 7]}, ${d.slice(8)}/${d.slice(5, 7)}</option>`;
+  sheet("Quando a jornada terminou?", `<p class="mut">A jornada de ${longDate(parseDate(p.work_date)).toLowerCase()} ficou aberta. ${p.state === "paused" ? "A pausa" : "A última marcação"} foi às ${last.slice(11, 16)}.</p>
+    <form id="end-form" novalidate>
+      <div class="two2"><label>Dia<select name="day">${option(p.work_date)}${option(next)}</select></label><label>Horário<input type="time" name="time" value="${guess.slice(11, 16)}" autofocus></label></div>
+      ${guess ? '<p class="pt-n">Sugerimos a hora em que a meta seria cumprida. Corrija se foi outra.</p>' : ""}
+      <p class="err" id="end-err" role="alert"></p>
+      <div class="row" style="margin-top:14px"><span class="grow"></span><button type="button" class="btn" data-close>Cancelar</button><button class="btn go" id="end-save">Encerrar a jornada</button></div>
+    </form>`, (el, close) => {
+    const f = $("#end-form", el), error = (text) => { $("#end-err", el).textContent = text; };
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      if (S.busy) return;
+      if (!f.time.value) return error("Informe o horário.");
+      const ts = `${f.day.value}T${f.time.value.slice(0, 5)}:00`;
+      if (ts <= last) return error(`Precisa ser depois da última marcação, às ${last.slice(11, 16)}.`);
+      if (ts > nowIso()) return error("Esse horário ainda não chegou.");
+      S.busy = true;
+      try {
+        if (own) await OUTBOX.add({ client_id: crypto.randomUUID(), owner: S.owner, action: "personal_stop", ts, item_id: null, task: { item_id: null, title: null, category: null, color: null } });
+        await OUTBOX.add({ client_id: crypto.randomUUID(), owner: S.owner, action: "stop_end", ts, event_type: "stop", note: null, manual: true });
+        await loadPending();
+        S.bank = null; close(); renderHome();
+        toast(`Jornada encerrada às ${ts.slice(11, 16)}` + (S.offline ? ", sem internet" : ""));
+        registerBackgroundSync();
+        syncNow();
+      } catch (err) { error("Não foi possível registrar: " + (err.message || err)); } finally { S.busy = false; }
+    };
+  });
+}
+
 function askStop() {
+  if (forgotten(viewDay())) return askEnd();
   if (tasksOf(viewDay()).personal) return doTask("personal_stop");
   vibrate();
   sheet("Encerrar o expediente?", `<p class="mut">Encerre o dia ou registre só uma pausa.</p>
@@ -1156,9 +1218,7 @@ async function renderSettings() {
       if (S.pending.length) return toast("Há marcações ainda não enviadas. Conecte-se à internet antes de sair.", true);
     }
     await api("/api/logout", { method: "POST" }).catch(() => {});
-    // a cópia offline é da conta que saiu: não pode aparecer para outra conta neste aparelho
-    Object.keys(localStorage).filter((k) => k.startsWith("ponto-cache:")).forEach((k) => localStorage.removeItem(k));
-    S.day = null; S.settings = null; S.conflicts = []; S.bank = null; S.sug = []; S.agenda = null; S.agendaAt = 0;
+    dropCopies();
     renderLogin();
   };
 
@@ -1215,6 +1275,7 @@ async function route() {
   leavePlanner();
   closeSheet();
   const h = at();
+  if (!await checkAccount()) return;
   await loadPending();
   try {
     // com cópia guardada, abre na hora com ela e atualiza em segundo plano
