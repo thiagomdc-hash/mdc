@@ -1,6 +1,7 @@
 /* Ponto e Planner: estilos comuns e telas do Ponto. Visual de referência:
    docs/superpowers/specs/2026-12-24-planner-visual.html. O que é só do Planner fica em planner/planner.css.
-   Prefixos: pt- Ponto, bx/bh caixa e faixa de título, kf filtro, kt alternância, ck colunas, ln0 linha do ano, do mês e do dia. */
+   Prefixos: pt- Ponto, bx/bh caixa e faixa de título, kf filtro, kt alternância, ck colunas, ln0 linha do ano, do mês e do dia,
+   rn- reuniões, rt- rotinas. */
 @font-face { font-family: "Hanken Grotesk"; font-weight: 100 900; font-display: swap; src: url(/fonts/hanken-grotesk-latin-ext.woff2) format("woff2"); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
 @font-face { font-family: "Hanken Grotesk"; font-weight: 100 900; font-display: swap; src: url(/fonts/hanken-grotesk-latin.woff2) format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
 :root { color-scheme: light !important; --bg: #fff; --card: #fff; --soft: #ecece8; --ink: #111; --mut: #565652; --line: #d4d4cf; --go: #111; --goi: #fff; --ac: #edc662; --aci: #111; --hol: #a03f2f; --run: #1f5fa8; --stop: #b3261e; --num: #6c6c67; --day: #a3a39d; --wk: #111; --r: 0px; --f: "Hanken Grotesk",system-ui,sans-serif; }
@@ -473,4 +474,48 @@ dialog.sgd { width: min(560px,calc(100vw - 32px)); background: #f4f3ee; -webkit-
   .wrn>.pt-h { grid-column: 1; }
   .wrn>.rn { grid-area: 2/2; min-height: 0 !important; }
   .wrn>.rn+section { grid-area: 1/2; min-height: 0 !important; }
+}
+
+/* ---- rotinas (rt-): anel com a meta da semana, em Hoje e na Agenda */
+.rt-l { list-style: none; margin: 0; padding: 0; }
+.rt-l li { display: grid; grid-template-columns: 44px minmax(0,1fr) auto; gap: 0 14px; align-items: center; padding: 10px 0; border-top: 1px solid var(--sp); }
+.rt-c { width: 44px; height: 44px; border-radius: 50%; }
+.rt-c svg { display: block; width: 44px; height: 44px; fill: none; }
+.rt-c path { stroke: #d3d1c6; stroke-width: 5; }
+.rt-c .f { stroke: var(--c); }
+.rt-c circle { fill: #fff; stroke: #8f8f89; stroke-width: 1.3; }
+.rt-c .o { fill: var(--c); stroke: none; }
+.rt-c .k { stroke: #fff; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.rt-c:hover:not(:disabled) circle:not(.o) { stroke: #111; }
+.rt-c:disabled { cursor: default; }
+.rt-c:disabled circle:not(.o) { fill: none; stroke: #c4c2b7; }
+.rt-n { min-height: 44px; text-align: left; }
+.rt-n b { display: block; font-size: 13px; line-height: 19px; font-weight: 600; overflow-wrap: anywhere; }
+.rt-n:hover b { text-decoration: underline; text-underline-offset: 3px; }
+.rt-n small { display: block; font-size: 11.5px; line-height: 16px; color: #5d5d58; }
+.rt-n .s { color: #111; font-weight: 600; }
+.rt-l em { font-style: normal; font-size: 12px; color: #4c4c47; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.rt-i { grid-column: 2/4; display: flex; flex-wrap: wrap; align-items: center; gap: 0 18px; font-size: 12px; line-height: 17px; }
+.rt-i>span { flex: 1 1 170px; }
+.rt-i span span { white-space: nowrap; }
+.rt-i .pt-l { min-width: 0; color: #111; }
+.rt header h3 { flex: none; }
+.rt header small { font-size: 12px; color: #4c4c47; }
+.rt header .pt-l { margin-left: auto; }
+@media (min-width:800px) {
+  .rt-w { position: relative; display: flex; flex-direction: column-reverse; justify-content: flex-end; }
+  .rt-w>section { min-height: 0 !important; }
+  .rt-w>section::before { display: none; }
+  .rt-w::before { content: ""; position: absolute; left: -18px; top: 0; bottom: 0; width: 1px; background: var(--sp); }
+  .wrn>.rt-w { grid-row: 1/3; grid-column: 3; }
+}
+@media (max-width:799px) {
+  /* no celular, as rotinas vêm logo depois do cronômetro */
+  .wrt { display: flex; flex-direction: column; }
+  .rt-w { display: contents; }
+  .wrt>section { order: 2; }
+  .wrt>.pt-h { order: 0; }
+  .wrt .rt { order: 1; }
+  .rt-w>section { order: 3; }
+  .rt-w>.rt::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 1px; background: var(--sp); }
 }

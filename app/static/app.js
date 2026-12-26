@@ -38,7 +38,7 @@ const I = {
   plus: icon('<path d="M12 6v12M6 12h12"/>'),
 };
 const EV_LABEL = { start: "Início", pause: "Pausa", resume: "Retorno", stop: "Fim" };
-const APP_VERSION = "1.7.12";  // igual a APP_VERSION em main.py
+const APP_VERSION = "1.7.13";  // igual a APP_VERSION em main.py
 
 const ST_LABEL = { idle: "Fora da jornada", working: "Trabalhando", paused: "Em pausa", closed: "Jornada encerrada" };
 
@@ -186,6 +186,12 @@ function watchLine() {
 let closePlanner = null, plannerTurn = 0;
 function leavePlanner() { plannerTurn++; closePlanner?.(); closePlanner = null; }
 
+const plannerCss = () => $("#planner-css") || new Promise((ok, no) => {
+  const css = Object.assign(document.createElement("link"), { id: "planner-css", rel: "stylesheet", href: "/planner/planner.css", onload: ok });
+  css.onerror = () => { css.remove(); no(new Error("estilo do Planner")); };
+  document.head.append(css);
+});
+
 async function renderPlanner(screen) {
   stopTimers();
   const turn = ++plannerTurn;
@@ -193,11 +199,7 @@ async function renderPlanner(screen) {
   shell('<div class="be"><p class="mut">Abrindo…</p></div>', screen, {
     add: screen === "planos" ? addButton('data-a="new-plan"', "Categoria") : addButton('data-a="new"', "Data") });
   try {
-    if (!$("#planner-css")) await new Promise((ok, no) => {
-      const css = Object.assign(document.createElement("link"), { id: "planner-css", rel: "stylesheet", href: "/planner/planner.css", onload: ok });
-      css.onerror = () => { css.remove(); no(new Error("estilo do Planner")); };
-      document.head.append(css);
-    });
+    await plannerCss();
     const [{ mount }, me] = await Promise.all([import("/planner/planner.js"), api("/api/me")]);
     if (turn !== plannerTurn) return;
     const close = await mount($("#v"), { screen, me, app: { toast: plannerToast, expired: renderLogin } });
@@ -534,12 +536,64 @@ async function loadBank(date) {
 /** Reuniões de hoje: aparecem se a agenda estiver ligada (tela Agenda do Planner). */
 const agendaOn = () => !!S.agenda?.calendar && S.agenda.today === isoDate(new Date()) && typeof MEETINGS === "object";
 async function loadAgenda() {
-  const path = "/api/planner/agenda/today", copy = localStorage.getItem(CACHE_KEY(path)), redraw = () => { if ($("#timer") && !!$("#rn") !== agendaOn()) renderHome(); };
+  const path = "/api/planner/agenda/today", copy = localStorage.getItem(CACHE_KEY(path)), redraw = () => { if ($("#timer") && (!!$("#rn") !== agendaOn() || !!$("#rt") !== routinesOn())) renderHome(); };
+  sendMarks();
   if (Date.now() - S.agendaAt < 300000) return;
-  S.agendaAt = Date.now();
+  const at = S.agendaAt = Date.now();
   if (!S.agenda && copy) { S.agenda = JSON.parse(copy); redraw(); }
-  try { S.agenda = await api(path); } catch { return; }  // a jornada segue sem as reuniões
-  redraw(); paintAgenda();
+  try {
+    S.agenda = await api(path);
+    // quando foi buscada: diz quais marcações do aparelho ela já traz. A cópia usada sem internet já tem a dela
+    if (!S.agenda.at) { S.agenda.at = at; localStorage.setItem(CACHE_KEY(path), JSON.stringify(S.agenda)); }
+  } catch { return; }  // a jornada segue sem as reuniões
+  redraw(); paintAgenda(); paintRoutines();
+}
+
+/** Rotinas da semana: aparecem quando existe alguma. Marcar funciona sem internet (routines.js). */
+const routinesOn = () => typeof ROUTINES === "object" && !!S.agenda?.routines?.items.length;
+const deviceNow = () => { const d = new Date(); return { date: isoDate(d), min: d.getHours() * 60 + d.getMinutes() }; };
+function routinesNow() {
+  const now = deviceNow(), w = ROUTINES.week(S.agenda.routines, ROUTINES.mondayOf(now.date), S.agenda.at), p = viewDay(), L = live(p);
+  // a saída prevista daqui acompanha as marcações que ainda não chegaram ao servidor
+  const end = p.state === "closed" ? new Date(p.last_event.ts) : L.exitLunch || L.exit;
+  w.leave = !end || p.state === "closed" && p.work_date !== now.date ? null : isoDate(end) > now.date ? "24:00" : fmtClock(end);
+  return { w, now, sug: ROUTINES.suggest(w, S.agenda.meetings, now) };
+}
+async function sendMarks() {
+  if (!routinesOn()) return;
+  const { error } = await ROUTINES.flush(S.agenda.routines.items.map((r) => r.id));
+  if (error) toast(error, true);
+  paintRoutines();
+}
+function paintRoutines() {
+  const el = $("#rt"); if (!el || !routinesOn()) return;
+  const { w, now, sug } = routinesNow();
+  if (S.agenda.today !== now.date && S.agendaDay !== now.date) { S.agendaDay = now.date; S.agendaAt = 0; loadAgenda(); }  // virou o dia
+  const html = `<header><h3>Rotinas</h3><small>nesta semana</small><button class="pt-l" data-a="rt-new">+ Rotina</button></header>${ROUTINES.rows(w, sug, now.date, now)}`;
+  if (paintRoutines.el === el && paintRoutines.html === html) return;
+  const { a, v } = el.contains(document.activeElement) ? document.activeElement.dataset : {};
+  el.innerHTML = html; paintRoutines.el = el; paintRoutines.html = html;
+  if (a) $$(`[data-a="${a}"]`, el).find((b) => b.dataset.v === v)?.focus({ preventScroll: true });
+}
+async function onRoutine(e) {
+  const b = e.target.closest("[data-a]"); if (!b) return;
+  const act = b.dataset.a, [id, date] = (b.dataset.v || "").split("|"), { w, now } = routinesNow(), r = w.items.find((x) => x.id === +id);
+  if (act === "rt-mark") { ROUTINES.toggle(w, id, date, now); vibrate(); paintRoutines(); return sendMarks(); }
+  const reload = async () => { S.agendaAt = 0; await loadAgenda(); };
+  const ctx = {
+    fail: (err) => (err.status === 401 ? renderLogin() : fail(err)),
+    commit: async ({ message, undo } = {}) => {
+      await reload();
+      if (message) toast(message, false, undo && (async () => { try { await undo(); await reload(); } catch (err) { ctx.fail(err); } }));
+    },
+  };
+  try {
+    await plannerCss();
+    const { answer, openMark, openRoutine } = await import("/planner/routines.js"), edit = (x) => openRoutine(ctx, x, w.items);
+    if (act === "rt-new") edit();
+    if (act === "rt-open") { if (r.marks.some((m) => m.date === date)) openMark(ctx, r, date, () => edit(r)); else edit(r); }
+    if (act === "rt-yes" || act === "rt-no") await answer(ctx, id, w.start, act === "rt-yes");
+  } catch (err) { ctx.fail(err.status === undefined ? new ApiError(0, "Sem conexão. Tente de novo quando a internet voltar.") : err); }
 }
 function paintAgenda() {
   const el = $("#rn"); if (!el) return;
@@ -558,7 +612,7 @@ function renderHome() {
   const button = (id, ic, label, on, cls = "") => `<button class="pt-b ${cls}" id="${id}" ${on ? "" : "disabled"}><span>${I[ic]}</span>${label}</button>`;
   shell(area(`<h2>${today ? "" : "Aberta desde "}${today ? longDate(parseDate(p.work_date)) : longDate(parseDate(p.work_date)).toLowerCase()}</h2>${dayOff(p)}${tagsHTML(p)}`, `
     <div class="pt-as"><p id="sync-pill" class="pt-al a-wait" role="status" hidden></p><div id="conflicts"></div><div id="alerts" role="status"></div></div>
-    <div class="ck pt-c ${agendaOn() ? "wrn" : ""}">
+    <div class="ck pt-c ${agendaOn() ? "wrn" : ""} ${routinesOn() ? "wrt" : ""}">
       <section class="pt-h" id="hero" data-state="${heroKey(p, w)}" data-date="${p.work_date}">
         <p class="pt-s ${own ? "s-own" : `s-${st}`}" ${own ? `style="--c:${own.task.color || OWN_COLOR}"` : ""}><i></i><span id="st-label">${own ? `Projeto pessoal${own.paused ? " em pausa" : ""}` : ST_LABEL[st]}</span></p>
         <p class="pt-t" id="timer">00:00<small>:00</small></p>
@@ -568,10 +622,11 @@ function renderHome() {
       </section>
       ${agendaOn() ? '<section class="rn" id="rn"></section>' : ""}
       <section><header><h3>Linha do tempo</h3><a class="pt-l" href="#/day/${p.work_date}">Ver o dia</a><button class="pt-l" data-add>+ Marcação</button></header>${timelineHTML(p)}</section>
-      <section><header><h3>Resumo</h3><a class="pt-l" href="#/reports">Ver a semana</a></header>
-        <dl class="pt-d">${row("Trabalhado", "", 'id="s-worked"')}${row("Pausas", "", 'id="s-pause"')}<div id="s-own" hidden></div>${row("Saldo do dia", "", 'id="s-bal"')}<div id="exit-card" hidden></div><div id="s-bank" hidden></div></dl></section>
+      ${routinesOn() ? '<div class="rt-w"><section id="rt" class="rt"></section>' : ""}<section><header><h3>Resumo</h3><a class="pt-l" href="#/reports">Ver a semana</a></header>
+        <dl class="pt-d">${row("Trabalhado", "", 'id="s-worked"')}${row("Pausas", "", 'id="s-pause"')}<div id="s-own" hidden></div>${row("Saldo do dia", "", 'id="s-bal"')}<div id="exit-card" hidden></div><div id="s-bank" hidden></div></dl></section>${routinesOn() ? "</div>" : ""}
     </div>`), "home", { title: "Hoje", add: ADD });
 
+  $("#rt")?.addEventListener("click", onRoutine);
   $("#b-play").onclick = () => (own ? doTask("personal", own.task) : doAction("play"));
   $("#b-pause").onclick = () => doAction("pause");
   $("#swap").onclick = () => taskSheet();
@@ -602,6 +657,7 @@ function tick() {
   $("#timer-sub").textContent = own ? "Não conta para a empresa" : L.target ? `Meta de ${hm(L.target)}, ${Math.floor((L.worked / L.target) * 100)}%` : "Sem meta hoje";
   $("#s-worked").textContent = hm(L.worked);
   paintAgenda();
+  paintRoutines();
   $("#s-pause").textContent = hm(L.pause - w.inPause);
   $("#s-own").hidden = !w.personalSeconds;
   if (w.personalSeconds) $("#s-own").innerHTML = `<dt>Projeto pessoal</dt><dd>${hm(w.personalSeconds)}</dd>`;
@@ -1104,7 +1160,7 @@ async function renderSettings() {
     await api("/api/logout", { method: "POST" }).catch(() => {});
     // a cópia offline é da conta que saiu: não pode aparecer para outra conta neste aparelho
     Object.keys(localStorage).filter((k) => k.startsWith("ponto-cache:")).forEach((k) => localStorage.removeItem(k));
-    S.day = null; S.settings = null; S.conflicts = []; S.bank = null; S.sug = [];
+    S.day = null; S.settings = null; S.conflicts = []; S.bank = null; S.sug = []; S.agenda = null; S.agendaAt = 0;
     renderLogin();
   };
 

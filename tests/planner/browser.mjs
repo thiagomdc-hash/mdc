@@ -55,6 +55,7 @@ export async function start({ now = "2026-12-24T12:00:00", data } = {}) {
       contexts.push(context);
       if (cookie) await context.addCookies([{ name: "ponto_session", value: cookie, url: base }]);
       const page = await context.newPage();
+      page.setDefaultTimeout(10000); // falha logo, em vez de esperar 30 s por algo que não vem
       page.errors = [];
       page.on("pageerror", (e) => page.errors.push(String(e)));
       await page.clock.install({ time: new Date(`${now}-03:00`) });

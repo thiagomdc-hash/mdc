@@ -35,12 +35,13 @@ Os dois usam o mesmo login, o mesmo banco e o mesmo backup. Cada conta vê só o
 │   ├── worklog.py               # plano em que se trabalha e tempo em projetos pessoais
 │   ├── agents.py                # agentes de IA: chaves por pessoa e o endereço /mcp
 │   ├── suggestions.py           # sugestões dos agentes, que a pessoa aprova
-│   ├── planner/                 # backend do Planner: tabelas planner_*, rotas em /api/planner; meetings.py lê a agenda de reuniões
+│   ├── planner/                 # backend do Planner: tabelas planner_*, rotas em /api/planner; meetings.py lê a agenda de reuniões; routines.py, as rotinas da semana
 │   └── static/                  # PWA servido pelo próprio FastAPI
 │       ├── index.html
 │       ├── app.js               # moldura dos dois espaços e telas Hoje / Dia / Relatórios / Ajustes
 │       ├── dayline.js           # linha do dia: da entrada até a saída prevista
 │       ├── meetings.js          # reuniões do dia: a de agora, a próxima, o tempo total
+│       ├── routines.js          # rotinas: onde cabe na semana, a lista com anéis e a fila para marcar sem internet
 │       ├── tasks.js             # a mesma conta de worklog.py, no aparelho
 │       ├── planner/             # telas Ano, Planos e Agenda, carregadas só quando abertas
 │       ├── fonts/               # Hanken Grotesk (licença OFL)
@@ -130,7 +131,7 @@ Autenticação (qualquer uma serve):
 | GET | `/api/report?start=&end=&tag=` | Dias + resumo (média, banco de horas, dias acima da meta) |
 | GET | `/api/export/csv?month=YYYY-MM` | Espelho de ponto (`;` + BOM UTF-8, abre direto no Excel) |
 | GET | `/api/backup` | Cópia consistente do SQLite |
-| — | `/api/planner/*` | Planner: `year/{ano}`, `events`, `types`, `work-periods`, `plans`, `plan-items`, `plan-subitems`, `settings`, `export`, `import`, `agenda`, `agenda/today`, `calendar`, `calendar/sync` |
+| — | `/api/planner/*` | Planner: `year/{ano}`, `events`, `types`, `work-periods`, `plans`, `plan-items`, `plan-subitems`, `settings`, `export`, `import`, `agenda`, `agenda/today`, `calendar`, `calendar/sync`, `routines`, `routines/{id}/marks/{dia}`, `routines/{id}/makeup` |
 | POST | `/api/sync` | Recebe marcações feitas offline (`client_id`, `action`, `ts`); idempotente |
 | GET · POST | `/api/conflicts` · `/api/conflicts/{id}/dismiss` | Marcações offline que não couberam no dia · dispensar |
 | GET/PUT | `/api/settings` | Metas por dia da semana, almoço, alertas, etiquetas, webhook |
@@ -169,6 +170,21 @@ Se a opção de publicar não aparecer, a empresa a desativou. O servidor lê o 
 (`CALENDAR_SYNC_MINUTES`; `0` desativa), e o botão de atualizar da tela Agenda lê na hora; o Outlook pode demorar mais para publicar uma mudança.
 São guardados título, lugar, início e fim, de dois meses atrás a seis à frente. As reuniões não entram nas datas do Planner,
 na exportação, nas metas do Ponto nem no que os agentes de IA leem.
+
+### Rotinas
+
+Academia, corrida, leitura: cada rotina tem uma meta de vezes por semana (segunda a domingo), uma duração e um horário
+preferido. Crie a primeira em **Planner → Agenda** ou em **Ajustes do Planner → Rotinas**; ela passa a aparecer na tela Hoje.
+
+- Tocar no centro do anel marca o dia, mesmo sem internet. Tocar no nome corrige o horário ou edita a rotina.
+- A Agenda sugere onde o próximo cabe, desviando das reuniões. As sugestões são calculadas na hora e nunca gravadas.
+  Funciona também sem calendário ligado.
+- Se faltou na semana passada, de segunda a quarta aparece o convite para repor: aceitar soma 1 à meta só daquela semana.
+- Férias, viagens e datas "sem meta no Ponto" diminuem a meta na proporção dos dias. Cada tipo de data tem a opção
+  **Pausar rotinas nestes dias**.
+
+As rotinas não mudam as horas nem as metas do Ponto, não aparecem no ano nem nos planos, os agentes de IA não as leem, e elas
+vão junto na exportação do Planner.
 
 ### Agentes de IA (Muse e outros)
 

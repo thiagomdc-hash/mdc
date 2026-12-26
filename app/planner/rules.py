@@ -5,6 +5,8 @@ from calendar import isleap
 from collections.abc import Collection
 from datetime import date, timedelta
 
+BIRTHDAY = ("Aniversário", "#a3557a")
+RESTFUL = ("Férias", "férias", "Viagem", "viagem")  # tipos que já nascem pausando as rotinas
 FIXED = (
     (1, 1, "Confraternização Universal"),
     (4, 21, "Tiradentes"),

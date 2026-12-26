@@ -7,8 +7,7 @@ from datetime import date, timedelta
 from typing import Any, Optional
 
 from . import models as m
-from .rules import business_days, holidays_br, next_year, occurrences
-from .schema import BIRTHDAY
+from .rules import BIRTHDAY, RESTFUL, business_days, holidays_br, next_year, occurrences
 
 DEFAULT_TYPES = (
     ("Feriado", "#a84a39", "holiday"),
@@ -34,9 +33,14 @@ def shift(iso: str, days: int) -> str:
 
 
 def days_off(conn: sqlite3.Connection, owner: str, start: date, end: date) -> dict[str, str]:
-    """Dias marcados como folga, com o título da data. Data cancelada não vale."""
+    """Dias marcados como folga, com o título da data."""
+    return event_days(conn, owner, start, end, "no_target = 1")
+
+
+def event_days(conn: sqlite3.Connection, owner: str, start: date, end: date, where: str) -> dict[str, str]:
+    """Dias cobertos pelas datas que atendem à condição, com o título. Data cancelada não vale."""
     rows = conn.execute(
-        "SELECT title, start_date, end_date, yearly FROM planner_events WHERE owner = ? AND no_target = 1"
+        f"SELECT title, start_date, end_date, yearly FROM planner_events WHERE owner = ? AND {where}"
         " AND status <> 'cancelled' AND start_date <= ? AND (end_date >= ? OR yearly = 1) ORDER BY start_date DESC, id DESC",
         (owner, end.isoformat(), start.isoformat()))
     out = {}
@@ -53,8 +57,8 @@ class Store:
         self.conn, self.owner = conn, owner
         if create and conn.execute("INSERT OR IGNORE INTO planner_settings (owner) VALUES (?)", (owner,)).rowcount:
             conn.executemany(
-                "INSERT INTO planner_types (owner, name, color, kind, position) VALUES (?, ?, ?, ?, ?)",
-                [(owner, name, color, kind, n) for n, (name, color, kind) in enumerate(DEFAULT_TYPES)],
+                "INSERT INTO planner_types (owner, name, color, kind, position, pause_routines) VALUES (?, ?, ?, ?, ?, ?)",
+                [(owner, name, color, kind, n, int(name in RESTFUL)) for n, (name, color, kind) in enumerate(DEFAULT_TYPES)],
             )
 
     # ------------------------------------------------------------ apoio
@@ -101,7 +105,7 @@ class Store:
 
     @staticmethod
     def _type(row: sqlite3.Row) -> dict:
-        return {k: row[k] for k in ("id", "name", "color", "kind")}
+        return {**{k: row[k] for k in ("id", "name", "color", "kind")}, "pause_routines": bool(row["pause_routines"])}
 
     def types(self) -> list[dict]:
         return [self._type(r) for r in self._all("planner_types")]
@@ -109,7 +113,8 @@ class Store:
     def add_type(self, body: m.TypeIn) -> dict:
         last = self.conn.execute("SELECT COALESCE(MAX(position), -1) FROM planner_types WHERE owner = ?",
                                  (self.owner,)).fetchone()[0]
-        type_id = self._insert("planner_types", name=body.name, color=body.color, position=last + 1)
+        type_id = self._insert("planner_types", name=body.name, color=body.color, position=last + 1,
+                               pause_routines=int(body.name in RESTFUL if body.pause_routines is None else body.pause_routines))
         for event_id in body.event_ids:
             self._own("planner_events", event_id)
             self._update("planner_events", event_id, type_id=type_id)
@@ -117,7 +122,8 @@ class Store:
 
     def save_type(self, type_id: int, body: m.TypeIn) -> dict:
         self._own("planner_types", type_id)
-        self._update("planner_types", type_id, name=body.name, color=body.color)
+        extra = {} if body.pause_routines is None else {"pause_routines": int(body.pause_routines)}
+        self._update("planner_types", type_id, name=body.name, color=body.color, **extra)
         return self._type(self._own("planner_types", type_id))
 
     def delete_type(self, type_id: int) -> list[int]:

@@ -3,9 +3,9 @@ from __future__ import annotations
 
 import sqlite3
 
-from . import meetings
+from . import meetings, routines
+from .rules import BIRTHDAY, RESTFUL
 
-BIRTHDAY = ("Aniversário", "#a3557a")
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS planner_settings (
@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS planner_types (
     color     TEXT NOT NULL,
     kind      TEXT CHECK (kind IN ('holiday', 'optional')),                -- controla os feriados automáticos
     position  INTEGER NOT NULL DEFAULT 0,
+    pause_routines  INTEGER NOT NULL DEFAULT 0 CHECK (pause_routines IN (0, 1)),  -- os dias deste tipo diminuem a meta das rotinas
     UNIQUE (owner, name)
 );
 
@@ -94,6 +95,10 @@ def init(conn: sqlite3.Connection) -> None:
     """Cria o que falta. Só acrescenta tabelas e colunas: nunca toca nas do Ponto."""
     conn.executescript(SCHEMA)
     conn.executescript(meetings.SCHEMA)
+    conn.executescript(routines.SCHEMA)
+    if "pause_routines" not in {c[1] for c in conn.execute("PRAGMA table_info(planner_types)")}:  # banco da 1.7.12 ou anterior
+        conn.execute("ALTER TABLE planner_types ADD COLUMN pause_routines INTEGER NOT NULL DEFAULT 0 CHECK (pause_routines IN (0, 1))")
+        conn.execute(f"UPDATE planner_types SET pause_routines = 1 WHERE name IN ({', '.join('?' * len(RESTFUL))})", RESTFUL)
     if "no_target" not in {c[1] for c in conn.execute("PRAGMA table_info(planner_events)")}:  # banco da 1.7.3 ou anterior
         conn.execute("ALTER TABLE planner_events ADD COLUMN no_target INTEGER NOT NULL DEFAULT 0 CHECK (no_target IN (0, 1))")
     if "yearly" not in {c[1] for c in conn.execute("PRAGMA table_info(planner_events)")}:  # banco da 1.7.10 ou anterior

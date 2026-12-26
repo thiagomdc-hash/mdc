@@ -1,10 +1,11 @@
 /* Entrada do Planner: guarda o estado, desenha a tela pedida e trata os cliques. Carregado por app.js só quando aberto. */
-import { agendaHTML, mondayOf, openCalendar, openMeeting, weekTitle } from "./agenda.js";
+import { agendaHTML, mondayOf, openCalendar, openMeeting, routinesOf, weekTitle } from "./agenda.js";
 import { ApiError, bestCopy, copyOf, request, saveCopy, saveWeek, weekCopy } from "./api.js";
 import { closeDialog, findItem, findSubitem, openDay, openEvent, openItem, openPlan, openSubitem, openType, openWorkPeriod, toggleItem, toggleSubitem } from "./dialogs.js";
 import { addDays, iso, eventOf } from "./calendar.js";
 import { $, $$, esc } from "./dom.js";
 import { planGestures, plansHTML } from "./plans.js";
+import { answer, openMark, openRoutine, openSuggestion } from "./routines.js";
 import { openSettings } from "./settings.js";
 import { paintBackdrop, paintRange, scrollToToday, yearGestures, yearHTML, yearLine } from "./year.js";
 
@@ -88,8 +89,9 @@ export async function mount(root, { screen, me, app }) {
     const mine = ++weekTurn, start = mondayOf(state.date), copy = start === mondayOf(deviceToday()) && weekCopy(owner, start);
     const use = (week, saved) => { Object.assign(state, { week, weekSaved: saved }); if (state.data) draw(); };
     if (copy && !state.week) use(copy.data, null);
+    sendMarks();
     try {
-      const week = await request("GET", `/agenda?start=${start}`, undefined, copy ? 5000 : 12000);
+      const at = Date.now(), week = { ...await request("GET", `/agenda?start=${start}`, undefined, copy ? 5000 : 12000), at };
       if (start === mondayOf(deviceToday())) saveWeek(owner, start, week);
       if (mine === weekTurn && alive) use(week, null);
     } catch (e) {
@@ -98,6 +100,15 @@ export async function mount(root, { screen, me, app }) {
       use(copy.data, copy.saved);
     }
   };
+  /** Envia os treinos marcados neste aparelho; sem conexão, ficam para depois. */
+  const sendMarks = async () => {
+    const ids = state.week?.routines?.items.map((r) => r.id); if (!ids?.length) return;
+    const { error } = await globalThis.ROUTINES.flush(ids);
+    if (error && alive) { draw(); app.toast(error, { error: true }); }
+  };
+  const routineAt = (v) => { const [id, date] = v.split("|"), { w, sug } = routinesOf(state.week, deviceNow()); return { id: +id, date, w, r: w.items.find((r) => r.id === +id), sug: sug[id] }; };
+  const markRoutine = (v) => { const { id, date, w } = routineAt(v); globalThis.ROUTINES.toggle(w, id, date, deviceNow()); navigator.vibrate?.(12); draw(); sendMarks(); };
+  const editRoutine = (r) => openRoutine(ctx, r, state.data.routines || state.week?.routines?.items);
   /** Troca o dia; se mudar a semana, busca as reuniões dela, e se mudar o ano, a linha do ano. */
   const pickDay = (date) => {
     const year = +date.slice(0, 4), before = { date: state.date, week: state.week }; if (year < 1970 || year > 2100) return;
@@ -177,6 +188,14 @@ export async function mount(root, { screen, me, app }) {
     meeting: (v) => openMeeting(ctx, state.week.meetings[+v]),
     year: (v) => { if (agenda) return pickDay(addDays(state.date, 7 * +v)); const year = Math.min(2100, Math.max(1970, state.year + +v)); if (year !== state.year) attempt(() => load(year)); },
     settings: () => openSettings(ctx),
+    // rotinas
+    "rt-new": () => editRoutine(),
+    "rt-edit": (v) => editRoutine(byId(state.data.routines, v)),
+    "rt-mark": (v) => markRoutine(v),
+    "rt-open": (v) => { const { r, date } = routineAt(v); if (r.marks.some((m) => m.date === date)) openMark(ctx, r, date, () => editRoutine(r)); else editRoutine(r); },
+    "rt-slot": (v) => { const { r, date, sug } = routineAt(v); if (sug.days[date]) openSuggestion(ctx, r, date, sug.days[date], { today: deviceToday(), mark: () => markRoutine(v) }); },
+    "rt-yes": (v) => attempt(() => answer(ctx, v, state.week.start, true)),
+    "rt-no": (v) => attempt(() => answer(ctx, v, state.week.start, false)),
     // ano
     month: (v) => gestures.select(v),
     "zoom-month": (v) => { state.month = v; draw(); $('.cr [data-a="zoom-month"]', root)?.focus({ preventScroll: true }); },

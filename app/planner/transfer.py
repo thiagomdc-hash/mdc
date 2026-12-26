@@ -2,7 +2,8 @@
 from __future__ import annotations
 
 from . import models as m
-from .schema import BIRTHDAY
+from .routines import Routines
+from .rules import BIRTHDAY
 from .store import DEFAULT_TYPES, Conflict, Store
 
 
@@ -28,13 +29,14 @@ def export_data(store: Store) -> dict:
         "events": [{**_clean(e), "type": names.get(e["type_id"])} for e in events],
         "work_periods": [{"name": r["name"], "start": r["start_date"], "end": r["end_date"]} for r in periods],
         "plans": _clean(plans),
+        "routines": Routines(store, "").export(),
     }
 
 
 def import_data(store: Store, data: m.Transfer) -> dict:
     """Grava tudo na transação aberta; qualquer erro desfaz tudo."""
-    if store._all("planner_events", order="id") or store._all("planner_plan_categories"):
-        raise Conflict("Só dá para importar numa conta sem datas e sem planos.")
+    if store._all("planner_events", order="id") or store._all("planner_plan_categories") or store._all("planner_routines"):
+        raise Conflict("Só dá para importar numa conta sem datas, sem planos e sem rotinas.")
     store.save_settings(data.settings)
     known = {t["name"]: t for t in store.types()}
     ids = {}
@@ -63,4 +65,5 @@ def import_data(store: Store, data: m.Transfer) -> dict:
             raise ValueError(f"A categoria “{plan.name}” aparece duas vezes em {plan.year}.")
         seen.add((plan.year, plan.name))
         store.add_plan(plan.model_copy(update={"position": None}))
+    Routines(store, "").restore(data.routines)
     return {"events": len(data.events), "plans": len(data.plans), "items": sum(len(p.items) for p in data.plans)}

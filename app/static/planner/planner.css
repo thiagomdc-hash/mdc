@@ -664,6 +664,8 @@ dialog .p-cc.fo input { flex: none; align-self: flex-start; margin-top: 1px; }
 .re-h b { font-size: 20px; line-height: 44px; font-weight: 300; letter-spacing: -.03em; }
 .re-h span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .re-h .td span { font-weight: 600; }
+.re-h i { font-style: normal; }
+@media (max-width:1100px) { .re-h i { display: none; } }
 .re-h button:hover span { text-decoration: underline; text-underline-offset: 4px; }
 .re-n>div { padding: 0 8px 8px 10px; font-size: 12px; line-height: 17px; }
 .re-n :is(b,button) { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -717,3 +719,16 @@ dialog .p-cc.fo input { flex: none; align-self: flex-start; margin-top: 1px; }
   .re-t :is(b,button) { display: block; width: 100%; min-height: 24px; }
 }
 .re-b .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+/* treinos na Agenda: feito é um bloco cheio; sugestão, um contorno tracejado */
+.re-b.rt { border-color: var(--c); background: color-mix(in srgb,var(--c) 20%,#f1f0ea); }
+.re-b.rt:hover { background: color-mix(in srgb,var(--c) 32%,#f1f0ea); }
+.re-b.sg { border: 1.5px dashed var(--c); background: #faf9f6; padding-left: 9px; }
+.re-b.sg.ur { border-width: 2.5px; background: color-mix(in srgb,var(--c) 10%,#faf9f6); }
+.re-c .sg { fill: #faf9f6; stroke-width: 1.8; stroke-dasharray: 4 3; }
+.re-c .sg.ur { stroke-width: 3; }
+.re-r { margin-top: 20px; }
+.re-r header { display: flex; align-items: center; justify-content: space-between; min-height: 44px; }
+.re-r header .lk { padding: 0 !important; }
+.re-l { border-top: 1px solid var(--sp); margin-top: 6px; }
+.re-n .rt, .re-t .rt { color: color-mix(in srgb,var(--c) 80%,#111); font-weight: 600; }
