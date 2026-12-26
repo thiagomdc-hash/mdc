@@ -21,6 +21,13 @@ export function bestCopy(owner, year) {
   return [year, ...years].reduce((found, y) => found || copyOf(owner, y), null);
 }
 
+/** A semana de hoje na tela Agenda. */
+const WEEK = "ponto-cache:agenda";
+export function saveWeek(owner, start, data) {
+  try { localStorage.setItem(WEEK, JSON.stringify({ owner, start, saved: Date.now(), data })); } catch { /* sem espaço: segue sem cópia */ }
+}
+export const weekCopy = (owner, start) => { const copy = read(WEEK); return copy?.owner === owner && copy.start === start ? copy : null; };
+
 export async function request(method, path, body, limit = 12000) {
   const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), limit);
   let res, data = null;

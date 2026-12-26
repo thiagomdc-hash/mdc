@@ -1,7 +1,8 @@
 /* Entrada do Planner: guarda o estado, desenha a tela pedida e trata os cliques. Carregado por app.js só quando aberto. */
-import { ApiError, bestCopy, copyOf, request, saveCopy } from "./api.js";
+import { agendaHTML, mondayOf, openCalendar, openMeeting, weekTitle } from "./agenda.js";
+import { ApiError, bestCopy, copyOf, request, saveCopy, saveWeek, weekCopy } from "./api.js";
 import { closeDialog, findItem, findSubitem, openDay, openEvent, openItem, openPlan, openSubitem, openType, openWorkPeriod, toggleItem, toggleSubitem } from "./dialogs.js";
-import { iso, eventOf } from "./calendar.js";
+import { addDays, iso, eventOf } from "./calendar.js";
 import { $, $$, esc } from "./dom.js";
 import { planGestures, plansHTML } from "./plans.js";
 import { openSettings } from "./settings.js";
@@ -14,10 +15,12 @@ const fresh = (owner) => ({
   owner, year: null, data: null, offline: null, // offline: quando a cópia em uso foi guardada
   screen: "ano", month: null, zoom: false, hidden: readHidden(), // tela Ano
   filter: 0, view: 0, open: new Set(), previous: new Map(), // tela Planos: categoria, forma de ver, itens abertos, situação antes de "Feito"
+  date: null, week: null, weekSaved: null, // tela Agenda: dia escolhido, reuniões da semana e, se for cópia, de quando é
   toggleType(id) { toggle(this.hidden, id); localStorage.setItem(HIDDEN_KEY, JSON.stringify([...this.hidden])); },
   unhide(id) { if (this.hidden.has(id)) this.toggleType(id); },
 });
 const deviceToday = () => { const d = new Date(); return iso(d.getFullYear(), d.getMonth() + 1, d.getDate()); };
+const deviceNow = () => { const d = new Date(); return { date: deviceToday(), min: d.getHours() * 60 + d.getMinutes() }; };
 const offlineNotice = (saved) => {
   const d = new Date(saved), day = iso(d.getFullYear(), d.getMonth() + 1, d.getDate()), time = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
   return `<div class="pt-al a-wait pl-off" role="status"><span><b>Sem internet.</b> Esta é a cópia de ${day === deviceToday() ? "hoje" : day.split("-").reverse().join("/")}, ${time}. Dá para consultar, mas não para alterar.</span><button class="lk" data-a="refresh">Tentar de novo</button></div>`;
@@ -26,7 +29,7 @@ let state = fresh(null);
 let reload = null; // recarrega a tela que estiver aberta: "Desfazer" vale mesmo depois de trocar de aba
 
 /** Alguém mudou os dados fora do Planner (uma sugestão aprovada): a tela aberta se atualiza. */
-export const refreshOpen = async () => { try { await reload?.(); } catch (e) { if (!(e instanceof ApiError)) throw e; } };
+export const refreshOpen = async ({ sync = false } = {}) => { try { await reload?.(undefined, { sync }); } catch (e) { if (!(e instanceof ApiError)) throw e; } };
 
 /** Desenha dentro de `root` e devolve a função que desliga tudo.
     `app` traz o que é do Ponto: toast(texto, {error, undo}) e expired(), que mostra o login. */
@@ -36,18 +39,25 @@ export async function mount(root, { screen, me, app }) {
   state.screen = screen;
   // no celular, doze rodas pedem muita rolagem: Ano abre sempre na roda do mês de hoje
   if (screen === "ano" && matchMedia("(max-width:799px)").matches) Object.assign(state, { zoom: true, month: null });
+  const agenda = screen === "agenda";
+  if (agenda) {
+    Object.assign(state, { date: deviceToday() }); // abre sempre em hoje
+    if (state.week?.start !== mondayOf(state.date)) state.week = null;
+    if (state.year !== +state.date.slice(0, 4)) Object.assign(state, { year: null, data: null });
+  }
   const ctrl = new AbortController(), title = $("#yl"), line = $("#hd");
-  let alive = true, drawnMonth = null;
+  let alive = true, drawnMonth = null, drawn = "";
 
   const draw = () => {
     if (!alive) return;
     // o foco volta para o mesmo botão depois de redesenhar
     const { a, v } = root.contains(document.activeElement) ? document.activeElement.dataset : {};
-    title.textContent = state.year;
-    line.innerHTML = (state.offline ? offlineNotice(state.offline) : "") + yearLine(state);
+    title.textContent = agenda ? weekTitle(state, deviceNow()) : state.year;
+    const saved = state.offline || (agenda && state.weekSaved);
+    line.innerHTML = (saved ? offlineNotice(saved) : "") + yearLine(state);
     line.lastElementChild.classList.toggle("solo", screen !== "ano");
     const ruler = $(".sr", root)?.scrollLeft;
-    root.innerHTML = screen === "ano" ? yearHTML(state) : plansHTML(state);
+    root.innerHTML = drawn = agenda ? agendaHTML(state, deviceNow()) : screen === "ano" ? yearHTML(state) : plansHTML(state);
     if (a) $$(`[data-a="${a}"]`, root).find((b) => b.dataset.v === v)?.focus({ preventScroll: true });
     if (screen !== "ano") return;
     if (ruler != null && drawnMonth === state.month) $(".sr", root).scrollLeft = ruler; else scrollToToday(root);
@@ -72,6 +82,35 @@ export async function mount(root, { screen, me, app }) {
       throw new ApiError(0, `Sem conexão, e ${year} não está guardado neste aparelho.`);
     }
   };
+  /** Semana da data escolhida. Só a de hoje fica guardada para abrir sem conexão. */
+  let weekTurn = 0;
+  const loadWeek = async () => {
+    const mine = ++weekTurn, start = mondayOf(state.date), copy = start === mondayOf(deviceToday()) && weekCopy(owner, start);
+    const use = (week, saved) => { Object.assign(state, { week, weekSaved: saved }); if (state.data) draw(); };
+    if (copy && !state.week) use(copy.data, null);
+    try {
+      const week = await request("GET", `/agenda?start=${start}`, undefined, copy ? 5000 : 12000);
+      if (start === mondayOf(deviceToday())) saveWeek(owner, start, week);
+      if (mine === weekTurn && alive) use(week, null);
+    } catch (e) {
+      if (mine !== weekTurn || !alive) return;
+      if (e.status !== 0 || !copy) throw e;
+      use(copy.data, copy.saved);
+    }
+  };
+  /** Troca o dia; se mudar a semana, busca as reuniões dela, e se mudar o ano, a linha do ano. */
+  const pickDay = (date) => {
+    const year = +date.slice(0, 4), before = { date: state.date, week: state.week }; if (year < 1970 || year > 2100) return;
+    state.date = date;
+    if (mondayOf(date) === state.week?.start) return draw();
+    state.week = null; draw();
+    attempt(async () => {
+      try { await Promise.all([loadWeek(), year !== state.year && load(year)]); } catch (e) {
+        if (state.date === date && !state.week) { Object.assign(state, before); draw(); } // sem conexão: volta para a semana que estava aberta
+        throw e;
+      }
+    });
+  };
   const fail = (e) => {
     if (!(e instanceof ApiError)) throw e;
     if (!alive) return;
@@ -86,13 +125,18 @@ export async function mount(root, { screen, me, app }) {
       if (e.status === 401) app.expired(); else app.toast(e.message, { error: true });
     }
   };
+  /** Tudo o que a tela mostra. `sync` manda o servidor ler o calendário agora, sem esperar os 15 minutos. */
+  const loadAll = async (year, { sync = false } = {}) => {
+    if (agenda && sync && state.week?.calendar) await request("POST", "/calendar/sync", undefined, 40000).catch((e) => { if (e.status === 401) throw e; });
+    await Promise.all([load(year), agenda && loadWeek()]);
+  };
   /** Atualização sem ninguém pedir: com uma janela aberta, um erro não pode apagar o que está sendo digitado. */
-  const refresh = () => attempt(() => load().catch((e) => { if (!$("dialog[open]")) throw e; }));
+  const refresh = () => attempt(() => loadAll().catch((e) => { if (!$("dialog[open]")) throw e; }));
   /** Depois de gravar: recarrega o ano e avisa, com "Desfazer" quando houver como. */
   const commit = async ({ message, undo } = {}) => {
     await attempt(async () => {
       // já gravou: uma cópia de antes da gravação confundiria
-      try { await load(undefined, { copy: false }); } catch (e) {
+      try { await Promise.all([load(undefined, { copy: false }), agenda && loadWeek()]); } catch (e) {
         if (e.status !== 0) throw e;
         if (alive) app.toast(`${message || "Gravado."} A tela se atualiza quando a internet voltar.`);
         return;
@@ -125,8 +169,13 @@ export async function mount(root, { screen, me, app }) {
   const showPlans = (filter) => { state.filter = filter; location.hash = "#/planos"; };
   const actions = {
     retry: open,
-    refresh: () => attempt(() => load()),
-    year: (v) => { const year = Math.min(2100, Math.max(1970, state.year + +v)); if (year !== state.year) attempt(() => load(year)); },
+    refresh: () => attempt(() => loadAll()),
+    // agenda
+    day: (v) => pickDay(v),
+    today: () => pickDay(deviceToday()),
+    calendar: () => openCalendar(ctx),
+    meeting: (v) => openMeeting(ctx, state.week.meetings[+v]),
+    year: (v) => { if (agenda) return pickDay(addDays(state.date, 7 * +v)); const year = Math.min(2100, Math.max(1970, state.year + +v)); if (year !== state.year) attempt(() => load(year)); },
     settings: () => openSettings(ctx),
     // ano
     month: (v) => gestures.select(v),
@@ -134,7 +183,7 @@ export async function mount(root, { screen, me, app }) {
     back: () => gestures.back(),
     filter: (v) => { state.toggleType(+v); draw(); },
     plans: (v) => showPlans(+v),
-    new: (v) => { const start = v || inYear(); openEvent(ctx, { start }); },
+    new: (v) => { const start = v || (agenda ? state.date : inYear()); openEvent(ctx, { start }); },
     event: (v) => openEvent(ctx, { event: eventOf(state.data.events, v, state.month) }),
     work: (v) => openWorkPeriod(ctx, byId(state.data.work_periods, v)),
     "new-work": () => openWorkPeriod(ctx),
@@ -166,7 +215,17 @@ export async function mount(root, { screen, me, app }) {
   // a faixa do período só some quando a janela fecha
   document.addEventListener("close", () => paintRange(root), { capture: true, signal: ctrl.signal });
 
-  reload = load;
-  await open();
-  return () => { alive = false; if (reload === load) reload = null; ctrl.abort(); gestures.stop(); dragging.stop(); closeDialog(); };
+  // o relógio anda sozinho; a cada 5 minutos, as reuniões também
+  const mine = agenda ? loadAll : load;
+  let beats = 0;
+  const beat = agenda && setInterval(() => {
+    if (document.hidden || !state.data || !state.week) return;
+    if (++beats % 20 === 0) attempt(() => loadWeek().catch((e) => { if (e.status === 401) throw e; }));
+    else if (agendaHTML(state, deviceNow()) !== drawn) draw();
+  }, 15000);
+  if (agenda) document.addEventListener("visibilitychange", () => { if (!document.hidden && state.data) attempt(() => loadWeek().catch((e) => { if (e.status === 401) throw e; })); }, { signal: ctrl.signal });
+
+  reload = mine;
+  await Promise.all([open(), agenda && attempt(loadWeek)]);
+  return () => { alive = false; clearInterval(beat); if (reload === mine) reload = null; ctrl.abort(); gestures.stop(); dragging.stop(); closeDialog(); };
 }

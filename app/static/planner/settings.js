@@ -13,6 +13,7 @@ export function openSettings(ctx) {
     <h3>Períodos de trabalho</h3>${data.work_periods.map(period).join("") || '<p class="mut">Nenhum neste ano.</p>'}<div class="row"><button type="button" class="btn" data-a="new-work">+ Período</button></div>
     <h3>Tipos de data</h3><div class="two2">${data.types.map(type).join("")}</div><div class="row"><button type="button" class="btn" data-a="new-type">+ Tipo de data</button></div>
     <h3>Categorias dos planos de ${year}</h3>${data.plans.length ? `<div class="two2">${data.plans.map(plan).join("")}</div>` : '<p class="mut">Nenhuma neste ano.</p>'}<div class="row"><button type="button" class="btn" data-a="new-plan">+ Categoria</button></div>
+    <h3>Agenda de reuniões</h3><p class="mut">${data.calendar ? `Ligada a ${esc(data.calendar.host)}` : "Mostra as reuniões do Outlook no Ponto e na tela Agenda."}</p><div class="row"><button type="button" class="btn" data-a="calendar">${data.calendar ? "Trocar ou desligar" : "Ligar"}</button></div>
     <h3>Seus dados do Planner</h3><div class="row"><button type="button" class="btn" id="exp">Exportar</button><button type="button" class="btn" id="impb">Importar</button><input type="file" id="imp" accept=".json,application/json" hidden></div>
     <p class="mut" style="margin-top:10px">Feriados, conta, convites e backup ficam nos <a href="#/settings">Ajustes do Ponto</a>.</p>`);
 

@@ -138,6 +138,10 @@ class PlanPatch(BaseModel):
     color: Optional[Color] = None
 
 
+class CalendarIn(BaseModel):
+    url: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+
+
 class CarryIn(BaseModel):
     year: Year
 

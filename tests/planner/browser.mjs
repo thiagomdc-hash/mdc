@@ -1,6 +1,6 @@
 /* Apoio dos testes de tela: sobe o servidor com banco temporário e abre o navegador com o mesmo relógio. */
 import { execFileSync, spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -41,6 +41,14 @@ export async function start({ now = "2026-12-24T12:00:00", data } = {}) {
   const contexts = [];
   return {
     base, call, admin,
+    /** Liga uma agenda: [["2026-12-24", "08:30", "09:00", "Título", "Lugar"], …]; sem horas, o dia inteiro. `null` tira o calendário do ar. */
+    async agenda(list, { connect = true } = {}) {
+      const file = join(dir, "agenda.ics"), flat = (s) => s.replace(/[-:]/g, "");
+      if (!list) return rmSync(file);
+      const events = list.map(([day, from, to, title, place = ""], i) => `BEGIN:VEVENT\r\nUID:${i}\r\nSUMMARY:${title}\r\nLOCATION:${place}\r\n${from ? `DTSTART:${flat(day)}T${flat(from)}00\r\nDTEND:${flat(day)}T${flat(to)}00` : `DTSTART;VALUE=DATE:${flat(day)}`}\r\nEND:VEVENT\r\n`);
+      writeFileSync(file, `BEGIN:VCALENDAR\r\nVERSION:2.0\r\n${events.join("")}END:VCALENDAR\r\n`);
+      if (connect) await call("PUT", "/api/planner/calendar", { url: "https://outlook.office365.com/owa/calendar/x/calendar.ics" });
+    },
     /** Abre uma página já com login. `width` até 640 vira celular. */
     async open(hash = "", { width = 1280, height = 900, cookie = pin, workers = "block", ...options } = {}) {
       const context = await (await browser).newContext({ viewport: { width, height }, timezoneId: "America/Sao_Paulo", locale: "pt-BR", serviceWorkers: workers, hasTouch: width <= 640, isMobile: width <= 640, acceptDownloads: true, ...options });
@@ -52,7 +60,7 @@ export async function start({ now = "2026-12-24T12:00:00", data } = {}) {
       await page.clock.install({ time: new Date(`${now}-03:00`) });
       await page.goto(`${base}/${hash}`);
       await page.waitForSelector("#v, .login");
-      if (/^#\/(ano|planos)/.test(hash)) await page.waitForSelector("#v .bx, #v [role=alert]");
+      if (/^#\/(ano|planos|agenda)/.test(hash)) await page.waitForSelector("#v .bx, #v [role=alert]");
       return page;
     },
     async stop() {

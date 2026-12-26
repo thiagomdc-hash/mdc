@@ -1,12 +1,12 @@
 /* Orbita — service worker: app shell offline, API sempre pela rede,
    e envio em segundo plano das marcações feitas sem internet. */
 importScripts("/outbox.js");
-const CACHE = "ponto-1.7.11";  // acompanha APP_VERSION; muda a cada troca de arquivo estático
-const SHELL = ["/", "/index.html", "/styles.css", "/app.js", "/dayline.js", "/tasks.js", "/outbox.js", "/manifest.webmanifest",
+const CACHE = "ponto-1.7.12";  // acompanha APP_VERSION; muda a cada troca de arquivo estático
+const SHELL = ["/", "/index.html", "/styles.css", "/app.js", "/dayline.js", "/tasks.js", "/meetings.js", "/outbox.js", "/manifest.webmanifest",
   "/icons/icon.svg", "/icons/icon-192.png", "/icons/icon-512.png"];
 // Guardados um a um: se algum faltar, o Ponto instala e funciona do mesmo jeito.
 const EXTRA = ["/icons/logo.svg", "/icons/logo-small.svg", "/icons/favicon.svg", "/fonts/hanken-grotesk-latin.woff2", "/fonts/hanken-grotesk-latin-ext.woff2",
-  ...["planner.css", "planner.js", "api.js", "calendar.js", "dialogs.js", "dom.js", "hours.js", "plans.js", "ruler.js", "settings.js", "timeline.js", "weeks.js", "wheel.js", "year.js"].map((f) => `/planner/${f}`)];
+  ...["planner.css", "planner.js", "agenda.js", "api.js", "calendar.js", "dialogs.js", "dom.js", "hours.js", "plans.js", "ruler.js", "settings.js", "timeline.js", "weeks.js", "wheel.js", "year.js"].map((f) => `/planner/${f}`)];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => Promise.all([

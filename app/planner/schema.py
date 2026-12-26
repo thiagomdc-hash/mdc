@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import sqlite3
 
+from . import meetings
+
 BIRTHDAY = ("Aniversário", "#a3557a")
 
 SCHEMA = """
@@ -91,6 +93,7 @@ CREATE INDEX IF NOT EXISTS planner_idx_subitems ON planner_plan_subitems(item_id
 def init(conn: sqlite3.Connection) -> None:
     """Cria o que falta. Só acrescenta tabelas e colunas: nunca toca nas do Ponto."""
     conn.executescript(SCHEMA)
+    conn.executescript(meetings.SCHEMA)
     if "no_target" not in {c[1] for c in conn.execute("PRAGMA table_info(planner_events)")}:  # banco da 1.7.3 ou anterior
         conn.execute("ALTER TABLE planner_events ADD COLUMN no_target INTEGER NOT NULL DEFAULT 0 CHECK (no_target IN (0, 1))")
     if "yearly" not in {c[1] for c in conn.execute("PRAGMA table_info(planner_events)")}:  # banco da 1.7.10 ou anterior

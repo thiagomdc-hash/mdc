@@ -51,6 +51,7 @@ SECRET_KEY = os.getenv("SECRET_KEY") or hashlib.sha256(f"ponto:{API_TOKEN}:{APP_
 COOKIE_SECURE = os.getenv("COOKIE_SECURE", "false").lower() in ("1", "true", "yes")
 SESSION_DAYS = int(os.getenv("SESSION_DAYS", "90"))
 ALERT_INTERVAL = int(os.getenv("ALERT_CHECK_SECONDS", "60"))
+CALENDAR_INTERVAL = int(os.getenv("CALENDAR_SYNC_MINUTES", "15")) * 60  # agendas de reuniões; 0 desativa
 STATIC_DIR = Path(__file__).parent / "static"
 COOKIE_NAME = "ponto_session"
 
@@ -95,7 +96,7 @@ TRANSITIONS: dict[str, dict[str, str]] = {
     "closed": {"resume": "working"},
 }
 # Versão do app. Ao mudar, atualize também APP_VERSION em static/app.js e o CACHE em static/sw.js.
-APP_VERSION = "1.7.11"
+APP_VERSION = "1.7.12"
 
 WEEKDAYS_PT = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"]
 
@@ -947,6 +948,15 @@ async def alert_loop() -> None:
         await asyncio.sleep(ALERT_INTERVAL)
 
 
+async def calendar_loop() -> None:
+    while True:
+        try:
+            await asyncio.to_thread(calendars.sync_all)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("atualização das agendas falhou: %s", exc)
+        await asyncio.sleep(CALENDAR_INTERVAL)
+
+
 def _prune_failed_logins() -> None:
     """_failed_logins nunca é limpo sozinho (uma entrada só some quando aquele
     IP loga com sucesso), então, sem isso, ele cresce sem limite com o tempo —
@@ -988,10 +998,13 @@ async def lifespan(_: FastAPI):
         log.warning("ADMIN_EMAILS vazio: /api/backup só pode ser usado com o token de API.")
     task = asyncio.create_task(alert_loop()) if ALERT_INTERVAL > 0 else None
     prune_task = asyncio.create_task(failed_login_prune_loop())
+    calendar_task = asyncio.create_task(calendar_loop()) if CALENDAR_INTERVAL > 0 else None
     yield
     if task:
         task.cancel()
     prune_task.cancel()
+    if calendar_task:
+        calendar_task.cancel()
 
 
 app = FastAPI(title="Orbita", version=APP_VERSION, lifespan=lifespan, docs_url="/api/docs", redoc_url=None,
@@ -1827,6 +1840,7 @@ def remove_user(email: str, _: str = Depends(require_admin)):
     with db() as conn:
         conn.execute("DELETE FROM invited_emails WHERE email = ?", (email,))
         agents.forget(conn, f"google:{email}")
+        planner.forget_calendar(conn, f"google:{email}")
     return {"ok": True}
 
 
@@ -1921,7 +1935,9 @@ def planner_hours(conn: sqlite3.Connection, owner: str, start: str, end: str) ->
             "plans": worklog.item_totals(conn, owner, now_local())}
 
 
-app.include_router(planner.create_router(db, identity, lambda: now_local(), planner_hours), prefix="/api/planner")
+# lê os links .ics das agendas de reuniões; a trava contra a rede interna é a mesma dos webhooks
+calendars = planner.Calendars(db, lambda: now_local(), TZ, lambda url: _is_safe_webhook_url(url))
+app.include_router(planner.create_router(db, identity, lambda: now_local(), planner_hours, calendars), prefix="/api/planner")
 
 
 # ---------------------------------------------------------------------------

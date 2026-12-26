@@ -35,13 +35,14 @@ Os dois usam o mesmo login, o mesmo banco e o mesmo backup. Cada conta vê só o
 │   ├── worklog.py               # plano em que se trabalha e tempo em projetos pessoais
 │   ├── agents.py                # agentes de IA: chaves por pessoa e o endereço /mcp
 │   ├── suggestions.py           # sugestões dos agentes, que a pessoa aprova
-│   ├── planner/                 # backend do Planner: tabelas planner_*, rotas em /api/planner
+│   ├── planner/                 # backend do Planner: tabelas planner_*, rotas em /api/planner; meetings.py lê a agenda de reuniões
 │   └── static/                  # PWA servido pelo próprio FastAPI
 │       ├── index.html
 │       ├── app.js               # moldura dos dois espaços e telas Hoje / Dia / Relatórios / Ajustes
 │       ├── dayline.js           # linha do dia: da entrada até a saída prevista
+│       ├── meetings.js          # reuniões do dia: a de agora, a próxima, o tempo total
 │       ├── tasks.js             # a mesma conta de worklog.py, no aparelho
-│       ├── planner/             # telas Ano e Planos, carregadas só quando abertas
+│       ├── planner/             # telas Ano, Planos e Agenda, carregadas só quando abertas
 │       ├── fonts/               # Hanken Grotesk (licença OFL)
 │       ├── styles.css           # estilos comuns e do Ponto
 │       ├── outbox.js            # fila offline de marcações (IndexedDB), usada pela página e pelo SW
@@ -69,6 +70,8 @@ time_events    (id, session_id → daily_sessions, event_type start|pause|resume
 sync_conflicts (id, owner, client_id UNIQUE, action, ts, reason, dismissed, created_at)
 settings       (key PRIMARY KEY, value JSON)
 holidays       (id, date UNIQUE, name)
+planner_calendars (owner PRIMARY KEY, url, synced_at, error, from_date, until_date, digest)
+planner_meetings  (id, owner, title, place, start, end, all_day)
 agent_keys     (id, owner, name, key_hash UNIQUE, planner 0|1, ponto 0|1, created_at, last_used, propose 0|1)
 agent_suggestions (id, owner, agent_id, action, target, changes, before, kind, title, rows,
                 status pending|approved|refused|undone, result, created_at, decided_at)
@@ -127,7 +130,7 @@ Autenticação (qualquer uma serve):
 | GET | `/api/report?start=&end=&tag=` | Dias + resumo (média, banco de horas, dias acima da meta) |
 | GET | `/api/export/csv?month=YYYY-MM` | Espelho de ponto (`;` + BOM UTF-8, abre direto no Excel) |
 | GET | `/api/backup` | Cópia consistente do SQLite |
-| — | `/api/planner/*` | Planner: `year/{ano}`, `events`, `types`, `work-periods`, `plans`, `plan-items`, `plan-subitems`, `settings`, `export`, `import` |
+| — | `/api/planner/*` | Planner: `year/{ano}`, `events`, `types`, `work-periods`, `plans`, `plan-items`, `plan-subitems`, `settings`, `export`, `import`, `agenda`, `agenda/today`, `calendar`, `calendar/sync` |
 | POST | `/api/sync` | Recebe marcações feitas offline (`client_id`, `action`, `ts`); idempotente |
 | GET · POST | `/api/conflicts` · `/api/conflicts/{id}/dismiss` | Marcações offline que não couberam no dia · dispensar |
 | GET/PUT | `/api/settings` | Metas por dia da semana, almoço, alertas, etiquetas, webhook |
@@ -152,6 +155,20 @@ Modificadores das ações e do status: `?plain=1` devolve só uma linha de texto
   "text": "▶ Trabalhando · 04:44 · sai 17:50"
 }
 ```
+
+### Agenda de reuniões (Outlook e outros)
+
+O Orbita lê o calendário publicado por um link ICS e mostra as reuniões na tela Hoje do Ponto e na tela **Agenda** do
+Planner. Ele só lê: nada muda no Outlook. Para ligar:
+
+1. No Outlook da web, abra **Configurações → Calendário → Calendários compartilhados**.
+2. Em **Publicar um calendário**, escolha o calendário e **Pode exibir todos os detalhes**, e toque em **Publicar**.
+3. Copie o link **ICS**. No Orbita, abra **Planner → Agenda** e cole em **Colar o link**.
+
+Se a opção de publicar não aparecer, a empresa a desativou. O servidor lê o link a cada 15 minutos
+(`CALENDAR_SYNC_MINUTES`; `0` desativa), e o botão de atualizar da tela Agenda lê na hora; o Outlook pode demorar mais para publicar uma mudança.
+São guardados título, lugar, início e fim, de dois meses atrás a seis à frente. As reuniões não entram nas datas do Planner,
+na exportação, nas metas do Ponto nem no que os agentes de IA leem.
 
 ### Agentes de IA (Muse e outros)
 
@@ -497,6 +514,8 @@ DB_PATH=./data/ponto.db APP_PIN=1234 API_TOKEN=dev uvicorn app.main:app --reload
   pessoa marcou. Elas não alteram nada: no máximo, deixam
   até 50 sugestões esperando, que só o login da pessoa no app aprova. O banco guarda apenas o SHA-256 delas. Remover o agente, ou remover a pessoa, corta o acesso na
   hora. Após 20 chaves erradas em 15 min, o endereço recebe `429` para novas chaves erradas.
+- O link da agenda de reuniões dá acesso ao calendário: fica só no banco, por pessoa, e a API nunca o devolve. O servidor só
+  busca endereços `https` fora da rede interna, conferindo também cada redirecionamento.
 - Tokens são comparados em tempo constante. Respostas da API saem com `Cache-Control: no-store`
   e o service worker nunca guarda `/api/*` em cache.
 - O container roda como usuário sem privilégios (uid 1000) e o app só fica exposto em
