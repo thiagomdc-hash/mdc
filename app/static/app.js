@@ -38,14 +38,14 @@ const I = {
   plus: icon('<path d="M12 6v12M6 12h12"/>'),
 };
 const EV_LABEL = { start: "Início", pause: "Pausa", resume: "Retorno", stop: "Fim" };
-const APP_VERSION = "1.7.13";  // igual a APP_VERSION em main.py
+const APP_VERSION = "1.7.14";  // igual a APP_VERSION em main.py
 
 const ST_LABEL = { idle: "Fora da jornada", working: "Trabalhando", paused: "Em pausa", closed: "Jornada encerrada" };
 
 // ---------------------------------------------------------------- state
 const S = {
   day: null, settings: null, holidays: [], pending: [], conflicts: [], offline: !navigator.onLine,
-  syncing: false, ticker: null, poller: null, busy: false, bank: null,
+  syncing: null, syncAgain: false, ticker: null, poller: null, busy: false, bank: null,
   rep: { mode: "week", anchor: new Date(), tag: "" },
   pendingAction: new URLSearchParams(location.search).get("action") || sessionStorage.getItem("ponto-action"),
   authError: new URLSearchParams(location.search).get("auth_error"),
@@ -425,25 +425,34 @@ function registerBackgroundSync() {
   navigator.serviceWorker?.ready.then((reg) => reg.sync?.register("ponto-sync")).catch(() => {});
 }
 
-async function syncNow() {
-  if (S.syncing) return;
-  S.syncing = true; updateSyncPill();
+/** Envia a fila. Pedido feito durante um envio não se perde: a fila sai de novo assim que ele termina. */
+function syncNow() {
+  if (S.syncing) S.syncAgain = true; else S.syncing = sendQueue();
+  return S.syncing;
+}
+
+async function sendQueue() {
+  await null;  // S.syncing já vale quando o aviso é desenhado
+  updateSyncPill();
   try {
-    const data = await OUTBOX.flush();
-    setOffline(false);
-    if (data) {
-      S.day = data.status;
-      try { localStorage.setItem(CACHE_KEY("/api/status?full=1"), JSON.stringify(data.status)); } catch { /* ignora */ }
-      await loadPending();
-      const n = data.results.filter((r) => r.status === "applied").length;
-      if (data.results.some((r) => r.status === "conflict")) await loadConflicts();
-      if (n) toast(`${n} marcaç${n === 1 ? "ão enviada" : "ões enviadas"} ao servidor`);
-      if ($("#timer")) renderHome();
-    }
+    do {
+      S.syncAgain = false;
+      const data = await OUTBOX.flush();
+      setOffline(false);
+      if (data) {
+        S.day = data.status;
+        try { localStorage.setItem(CACHE_KEY("/api/status?full=1"), JSON.stringify(data.status)); } catch { /* ignora */ }
+        await loadPending();
+        const n = data.results.filter((r) => r.status === "applied").length;
+        if (data.results.some((r) => r.status === "conflict")) await loadConflicts();
+        if (n) toast(`${n} marcaç${n === 1 ? "ão enviada" : "ões enviadas"} ao servidor`);
+        if ($("#timer")) renderHome();
+      }
+    } while (S.syncAgain);
   } catch (e) {
     if (e.status === 401) renderLogin();
     else if (!e.status) setOffline(true);
-  } finally { S.syncing = false; updateSyncPill(); }
+  } finally { S.syncing = null; S.syncAgain = false; updateSyncPill(); }
 }
 
 async function loadConflicts() {

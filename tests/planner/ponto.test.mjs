@@ -176,6 +176,20 @@ test("sem internet: abre, registra e envia uma única vez", opts, () => alone(as
   assert.deepEqual(events.map((e) => e.event_type), ["start", "pause"]);
 }));
 
+test("dois toques seguidos: o segundo sai assim que o primeiro envio termina", opts, () => alone(async (a) => {
+  const page = await a.open(), sent = [];
+  let release; const held = new Promise((r) => { release = r; });
+  await page.context().route("**/api/sync", async (r) => { sent.push(r.request().postDataJSON().events.map((e) => e.action)); if (sent.length === 1) await held; await r.continue(); });
+  await page.click("#b-play"); await until(() => sent.length === 1, "o primeiro envio não saiu");
+  await page.waitForSelector("#b-pause:enabled"); await page.click("#b-pause"); await page.waitForSelector("#b-pause:disabled");
+  assert.equal(sent.length, 1);
+  release();
+  await until(async () => (await a.call("GET", "/api/status")).state === "paused", "a pausa ficou presa na fila");
+  await page.waitForSelector("#sync-pill", { state: "hidden" });
+  assert.deepEqual(sent, [["play"], ["pause"]]);
+  assert.deepEqual(page.errors, []);
+}));
+
 test("atalho do ícone registra uma vez e limpa o endereço", opts, () => alone(async (a) => {
   await workday(a, "2026-12-24", "start 08:04");
   const page = await a.open("?action=pause");
