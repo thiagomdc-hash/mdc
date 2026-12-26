@@ -7,7 +7,7 @@
 :root { color-scheme: light !important; --bg: #fff; --card: #fff; --soft: #ecece8; --ink: #111; --mut: #565652; --line: #d4d4cf; --go: #111; --goi: #fff; --ac: #edc662; --aci: #111; --hol: #a03f2f; --run: #1f5fa8; --stop: #b3261e; --num: #6c6c67; --day: #a3a39d; --wk: #111; --r: 0px; --f: "Hanken Grotesk",system-ui,sans-serif; }
 * { box-sizing: border-box; min-width: 0; }
 [hidden] { display: none !important; }
-html { -webkit-tap-highlight-color: transparent; }
+html { -webkit-tap-highlight-color: transparent; overflow-y: scroll; }  /* a barra de rolagem existe sempre: tela curta não desloca o topo */
 body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.45 var(--f); overflow-x: clip; }
 h1, h2, h3, p { margin: 0; }
 h1 { line-height: 1.1; }
@@ -185,10 +185,12 @@ dialog .err { font-size: 11.5px; color: #7d2216; }
 .tabs a:hover svg { box-shadow: inset 0 0 0 1px #c4c2b7; }
 .tabs [aria-current] { color: #111; font-weight: 600; }
 .tabs [aria-current] svg { box-shadow: inset 0 0 0 2px #edc662 !important; }
-@media (min-width:1100px) { .fld header .tabs { position: absolute; left: 50%; top: 50%; transform: translate(-50%,-50%); } }
+/* fora da fila: o que muda no título ou nos botões não move o menu */
+.fld header .tabs { position: absolute; left: 50%; top: 50%; transform: translate(-50%,-50%); }
 @media (min-width:800px) and (max-width:1099px) {
   header.row { gap: 2px; }
-  .tabs { gap: 0; margin: 0 4px; }
+  .tabs { gap: 0; }
+  .fld header h1 { font-size: 28px; }
   .tabs a { width: 58px; }
   header .btn.ad { display: flex; align-items: center; justify-content: center; width: 44px; padding: 0; }
   header .btn.ad svg { display: block; }

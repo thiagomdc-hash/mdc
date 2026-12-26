@@ -20,7 +20,7 @@ const playwright = findPlaywright();
 export const skip = playwright ? false : "Playwright não instalado";
 
 const freePort = () => new Promise((ok) => { const s = createServer().listen(0, "127.0.0.1", () => { const { port } = s.address(); s.close(() => ok(port)); }); });
-let browser;
+let browser, barred; // `barred`: com a barra de rolagem à vista, como no computador
 
 /** Sobe um servidor. `now` é a hora local dos dois lados, "AAAA-MM-DDTHH:MM:SS". */
 export async function start({ now = "2026-12-24T12:00:00", data } = {}) {
@@ -50,8 +50,9 @@ export async function start({ now = "2026-12-24T12:00:00", data } = {}) {
       if (connect) await call("PUT", "/api/planner/calendar", { url: "https://outlook.office365.com/owa/calendar/x/calendar.ics" });
     },
     /** Abre uma página já com login. `width` até 640 vira celular. */
-    async open(hash = "", { width = 1280, height = 900, cookie = pin, workers = "block", ...options } = {}) {
-      const context = await (await browser).newContext({ viewport: { width, height }, timezoneId: "America/Sao_Paulo", locale: "pt-BR", serviceWorkers: workers, hasTouch: width <= 640, isMobile: width <= 640, acceptDownloads: true, ...options });
+    async open(hash = "", { width = 1280, height = 900, cookie = pin, workers = "block", scrollbars = false, ...options } = {}) {
+      if (scrollbars) barred ??= playwright.chromium.launch({ ignoreDefaultArgs: ["--hide-scrollbars"] });
+      const context = await (await (scrollbars ? barred : browser)).newContext({ viewport: { width, height }, timezoneId: "America/Sao_Paulo", locale: "pt-BR", serviceWorkers: workers, hasTouch: width <= 640, isMobile: width <= 640, acceptDownloads: true, ...options });
       contexts.push(context);
       if (cookie) await context.addCookies([{ name: "ponto_session", value: cookie, url: base }]);
       const page = await context.newPage();
@@ -72,7 +73,7 @@ export async function start({ now = "2026-12-24T12:00:00", data } = {}) {
     },
   };
 }
-export const closeBrowser = async () => { await (await browser)?.close(); browser = null; };
+export const closeBrowser = async () => { await Promise.all([browser, barred].map(async (b) => (await b)?.close())); browser = barred = null; };
 
 /** Mostra as doze rodas: no celular, Ano abre no mês de hoje. */
 export const twelve = async (page) => { if (await page.locator(".bk0").count()) await page.click(".bk0"); await page.waitForSelector(".tw:not(.bw)"); };
