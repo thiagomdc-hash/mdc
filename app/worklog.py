@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import sqlite3
 from datetime import date, datetime, timedelta
-from typing import Iterable, Optional
+from typing import Callable, Iterable, Optional
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS time_tasks (
@@ -32,6 +32,7 @@ CREATE INDEX IF NOT EXISTS idx_tasks_owner_ts ON time_tasks(owner, ts);
 PERSONAL = ("personal", "personal_pause", "personal_stop")
 NEXT = {"start": "working", "resume": "working", "pause": "paused", "stop": "closed"}
 Span = tuple[datetime, datetime]
+Check = Callable[[list[dict]], bool]  # jornada esquecida aberta: main.is_forgotten
 
 
 def init(conn: sqlite3.Connection) -> None:
@@ -146,8 +147,10 @@ def split_company(tasks: list[dict], worked: list[Span]) -> list[tuple[Optional[
     return out
 
 
-def summary(conn: sqlite3.Connection, owner: str, start: str, end: str, now: datetime, included: Optional[set[str]] = None) -> dict:
-    """Horas por plano dos dias de `start` a `end`: { plans: [...], days: { dia: [pessoal, pessoal dentro da pausa] } }."""
+def summary(conn: sqlite3.Connection, owner: str, start: str, end: str, now: datetime, included: Optional[set[str]] = None,
+            forgotten: Check = lambda _: False) -> dict:
+    """Horas por plano dos dias de `start` a `end`: { plans: [...], days: { dia: [pessoal, pessoal dentro da pausa] } }.
+    A jornada esquecida não dá horas a plano nenhum até a pessoa informar o fim."""
     events: dict[int, list[dict]] = {}
     days: dict[int, str] = {}
     before = (date.fromisoformat(start) - timedelta(days=1)).isoformat()  # jornada da véspera que virou a noite
@@ -157,7 +160,8 @@ def summary(conn: sqlite3.Connection, owner: str, start: str, end: str, now: dat
         events.setdefault(r["id"], []).append(dict(r))
         days[r["id"]] = r["work_date"]
     tasks = rows(conn, owner, before)
-    parts = {k: intervals(v, now) for k, v in events.items()}
+    missing = {k for k, v in events.items() if forgotten(v)}
+    parts = {k: intervals(v, _ts(v[-1]["ts"]) if k in missing else now) for k, v in events.items()}
     totals: dict[tuple, dict] = {}
 
     def add(pick: Optional[dict], personal: bool, seconds: float) -> None:
@@ -167,7 +171,7 @@ def summary(conn: sqlite3.Connection, owner: str, start: str, end: str, now: dat
         row["seconds"] += seconds
 
     for k, spans in parts.items():
-        if days[k] >= start and (included is None or days[k] in included):
+        if days[k] >= start and k not in missing and (included is None or days[k] in included):
             for pick, seconds in split_company(tasks, [(a, b) for state, a, b in spans if state == "working"]):
                 add(pick, False, seconds)
     worked = sorted((a, b) for spans in parts.values() for state, a, b in spans if state == "working")
@@ -187,14 +191,14 @@ def summary(conn: sqlite3.Connection, owner: str, start: str, end: str, now: dat
             "days": {k: [int(a), int(b)] for k, (a, b) in per_day.items()}}
 
 
-def item_totals(conn: sqlite3.Connection, owner: str, now: datetime) -> dict[str, list[int]]:
+def item_totals(conn: sqlite3.Connection, owner: str, now: datetime, forgotten: Check = lambda _: False) -> dict[str, list[int]]:
     """Por item, [segundos da empresa, segundos pessoais], desde o começo."""
     first = conn.execute("SELECT MIN(ts) AS ts FROM time_tasks WHERE owner = ?", (owner,)).fetchone()["ts"]
     if not first:
         return {}
     out: dict[str, list[int]] = {}
     start = (date.fromisoformat(first[:10]) - timedelta(days=1)).isoformat()  # jornada que já vinha da véspera
-    for p in summary(conn, owner, start, "9999-12-31", now)["plans"]:
+    for p in summary(conn, owner, start, "9999-12-31", now, forgotten=forgotten)["plans"]:
         if p["item_id"] is not None:
             out.setdefault(str(p["item_id"]), [0, 0])[p["personal"]] += p["seconds"]
     return out
@@ -237,5 +241,19 @@ def end_row(conn: sqlite3.Connection, owner: str, row: sqlite3.Row) -> Optional[
     return nxt if nxt and nxt["kind"] != "personal" else None
 
 
-def clear_day(conn: sqlite3.Connection, owner: str, day: str) -> None:
-    conn.execute("DELETE FROM time_tasks WHERE owner = ? AND substr(ts, 1, 10) = ?", (owner, day))
+def clear_day(conn: sqlite3.Connection, owner: str, low: str, high: str, now: datetime) -> None:
+    """Apaga os registros de `low` até `high`, sem mudar as horas dos outros dias. O projeto pessoal sai inteiro ou fica
+    inteiro, conforme onde começou, e o plano que valia no fim continua valendo dali em diante."""
+    plan = "SELECT * FROM time_tasks WHERE owner = ? AND kind = 'company' AND ts < ? ORDER BY ts DESC, id DESC LIMIT 1"
+    was, last = conn.execute(plan, (owner, low)).fetchone(), conn.execute(plan, (owner, high)).fetchone()
+    gone, inside = [], False
+    for r in conn.execute("SELECT id, ts, kind FROM time_tasks WHERE owner = ? ORDER BY ts, id", (owner,)).fetchall():
+        if r["kind"] == "personal":
+            inside = low <= r["ts"] < high
+        if inside if r["kind"] != "company" else low <= r["ts"] < high:
+            gone.append((r["id"],))
+    after = conn.execute("SELECT 1 FROM time_tasks WHERE owner = ? AND kind = 'company' AND ts = ?", (owner, high)).fetchone()
+    if last and (last["id"],) in gone and high <= _text(now) and not after and last["item_id"] != (was and was["item_id"]):
+        gone.remove((last["id"],))
+        conn.execute("UPDATE time_tasks SET ts = ? WHERE id = ?", (high, last["id"]))
+    conn.executemany("DELETE FROM time_tasks WHERE id = ?", gone)

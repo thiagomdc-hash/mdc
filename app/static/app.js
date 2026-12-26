@@ -38,7 +38,7 @@ const I = {
   plus: icon('<path d="M12 6v12M6 12h12"/>'),
 };
 const EV_LABEL = { start: "Início", pause: "Pausa", resume: "Retorno", stop: "Fim" };
-const APP_VERSION = "1.7.16";  // igual a APP_VERSION em main.py
+const APP_VERSION = "1.7.17";  // igual a APP_VERSION em main.py
 
 const ST_LABEL = { idle: "Fora da jornada", working: "Trabalhando", paused: "Em pausa", closed: "Jornada encerrada" };
 
@@ -55,7 +55,7 @@ const S = {
 
 // ---------------------------------------------------------------- api
 class ApiError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
-const ACCOUNT = "ponto-conta", RELOGIN = "ponto-entrada";
+const ACCOUNT = "ponto-conta", RELOGIN = "ponto-entrada";  // RELOGIN: "1", passou pela tela de entrada; "2", alguém entrou por ela
 const CACHE_KEY = (path) => `ponto-cache:${path}`;
 async function api(path, opts = {}) {
   const init = { credentials: "same-origin", headers: {}, ...opts };
@@ -93,16 +93,43 @@ async function api(path, opts = {}) {
 /** As cópias deste aparelho são da conta que saiu: não podem aparecer para outra. A fila fica: cada marcação leva a conta dela. */
 function dropCopies() {
   Object.keys(localStorage).filter((k) => k.startsWith("ponto-cache:")).forEach((k) => localStorage.removeItem(k));
+  forget();
+}
+function forget() {
   Object.assign(S, { day: null, settings: null, conflicts: [], bank: null, sug: [], agenda: null, agendaAt: 0, options: [] });
+}
+/** A conta deste aparelho passa a ser `owner`; se era outra, as cópias dela saem. */
+function setAccount(owner) {
+  if (S.owner && S.owner !== owner) dropCopies();
+  S.owner = owner;
+  localStorage.setItem(ACCOUNT, owner); localStorage.removeItem(RELOGIN);
+}
+/** O servidor respondeu por outra conta: abre de novo a tela, agora com ela. */
+function otherAccount(owner) {
+  if (!owner || owner === S.owner) return false;
+  const had = S.owner;
+  setAccount(owner);
+  if (!had) return false;
+  toast("Outra conta entrou neste aparelho. Confira antes de marcar.", true);
+  route();
+  return true;
+}
+/** Entrou, mas a rede não deixou saber quem: sem isso, a marcação poderia ir para a conta de antes. */
+function renderWho() {
+  stopTimers();
+  $("#root").innerHTML = `<div class="login"><div class="box"><img class="logo" src="/icons/logo.svg" alt="">
+    <h1>Falta conferir a conta</h1><p>A conexão caiu logo depois da entrada. Assim que ela voltar, o Orbita abre na sua conta.</p>
+    <button class="btn go" id="who-retry">Tentar de novo</button></div></div>`;
+  $("#who-retry").onclick = () => route();
+  clearTimeout(renderWho.again); renderWho.again = setTimeout(() => $("#who-retry") && route(), 5000);
 }
 /** Depois de passar pela tela de entrada, confere quem entrou antes de mostrar ou marcar qualquer coisa. */
 async function checkAccount() {
   if (S.owner && !localStorage.getItem(RELOGIN)) return true;
   let me;
-  try { const r = await fetch("/api/me", { credentials: "same-origin", signal: AbortSignal.timeout(5000) }); if (r.status === 401) { renderLogin(); return false; } if (!r.ok) return true; me = await r.json(); } catch { return true; }  // sem internet: segue a última conta
-  if (S.owner && S.owner !== me.owner) dropCopies();
-  S.owner = me.owner;
-  localStorage.setItem(ACCOUNT, me.owner); localStorage.removeItem(RELOGIN);
+  const unsure = () => { if (localStorage.getItem(RELOGIN) !== "2") return true; renderWho(); return false; };  // ninguém entrou de novo: segue a última conta
+  try { const r = await fetch("/api/me", { credentials: "same-origin", signal: AbortSignal.timeout(5000) }); if (r.status === 401) { renderLogin(); return false; } if (!r.ok) return unsure(); me = await r.json(); } catch { return unsure(); }
+  setAccount(me.owner);
   return true;
 }
 
@@ -164,6 +191,7 @@ const ADD = addButton('id="add-ev"', "Marcação");
 const clock = (ms) => fmtClock(new Date(ms + 59000));  // para cima, como o que falta
 function lineHTML(p, now = new Date()) {
   if (typeof dayLine !== "function") return "";  // arquivo não chegou: a linha some, as marcações continuam
+  if (forgotten(p)) now = new Date(tsMs(p.last_event.ts));
   const l = dayLine(p, now), today = p.work_date === isoDate(now);
   if (l.state === "empty") return `<div class="tl solo"><div class="te"><span>Nenhuma marcação ${today ? "hoje" : "neste dia"}</span></div><div class="ln0 dl0"></div></div>`;
   const worked = computeLocal(p.events, now.getTime()).worked, extra = hm(worked - p.target_minutes * 60, true);
@@ -350,6 +378,7 @@ async function renderLogin() {
   S.authError = null;
   $("#google-btn")?.addEventListener("click", (e) => {
     if (S.pendingAction) sessionStorage.setItem("ponto-action", S.pendingAction);
+    localStorage.setItem(RELOGIN, "2");
   });
   const f = $("#login-form");
   if (!f) return;
@@ -357,7 +386,8 @@ async function renderLogin() {
   f.addEventListener("submit", async (e) => {
     e.preventDefault();
     try {
-      await api("/api/login", { method: "POST", body: { pin: $("#pin").value } });
+      const { owner } = await api("/api/login", { method: "POST", body: { pin: $("#pin").value } });
+      if (owner) setAccount(owner); else localStorage.setItem(RELOGIN, "2");
       route();
     } catch (err) {
       f.classList.remove("shake"); void f.offsetWidth; f.classList.add("shake");
@@ -372,6 +402,11 @@ const ACTION_MAP = { play: { idle: "start", paused: "resume", closed: "resume" }
 /** Jornada de outro dia aberta há tempo demais: faltou encerrar. A mesma conta está em main.py (`is_forgotten`). */
 const forgotten = (p) => ["working", "paused"].includes(p.state) && p.work_date !== isoDate(new Date())
   && Date.now() - tsMs(p.first_start) > Math.max(16 * 60, S.settings?.max_continuous_minutes ?? 600) * 60000;
+/** A jornada esquecida que ficou atrás da atual, se o fim dela ainda não está na fila do aparelho. */
+function unfinished() {
+  const p = S.day?.unfinished;
+  return p && !S.pending.some((i) => i.manual && i.action === "stop_end" && i.ts > p.last_event.ts && (!p.next_start || i.ts < p.next_start)) ? p : null;
+}
 const tsMs = (ts) => new Date(ts).getTime();
 const nowIso = (d = new Date()) => `${isoDate(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 const replay = (events) => events.reduce((st, e) => TRANS[st]?.[e.event_type] ?? st, "idle");
@@ -426,7 +461,7 @@ function computeLocal(events, nowMs = Date.now()) {
 }
 
 function live(p) {
-  const c = computeLocal(p.events);
+  const c = computeLocal(p.events, forgotten(p) ? tsMs(p.last_event.ts) : Date.now());  // sem o fim, só conta até a última marcação
   const working = c.state === "working", paused = c.state === "paused";
   const target = p.target_minutes * 60;
   const remaining = Math.max(0, target - c.worked);
@@ -462,6 +497,7 @@ async function sendQueue() {
       const data = await OUTBOX.flush();
       setOffline(false);
       if (data) {
+        if (otherAccount(data.owner)) return;
         S.day = data.status;
         try { localStorage.setItem(CACHE_KEY("/api/status?full=1"), JSON.stringify(data.status)); } catch { /* ignora */ }
         await loadPending();
@@ -501,7 +537,9 @@ function updateSyncPill() {
 
 // ---------------------------------------------------------------- home / day
 async function loadToday() {
-  S.day = await api("/api/status?full=1");
+  const day = await api("/api/status?full=1");
+  if (!S.offline && otherAccount(day.owner)) throw new ApiError(401, "Outra conta");  // a tela já está abrindo de novo
+  S.day = day;
   // resposta de agora, não a cópia do aparelho: dá para comparar os relógios
   if (!S.offline) { const min = Math.round((tsMs(nowIso()) - tsMs(S.day.server_time)) / 60000); S.skew = Math.abs(min) >= 5 ? min : 0; }
   return S.day;
@@ -525,7 +563,7 @@ function timelineHTML(p) {
     const mark = e.pending ? "esperando internet" : own && e.kind === "personal" ? "pessoal" : e.original_ts ? "editado" : e.source === "manual" ? "manual" : e.source === "offline" ? "sem internet" : "";
     const name = x.event ? EV_LABEL[e.event_type] : { personal_pause: "Pausa do projeto pessoal", personal_stop: "Fim do projeto pessoal" }[e.kind] || esc(e.title || "Sem plano");
     const quiet = x.state === "closed" && x.live || x.state === "out" || x.state === "paused" && !x.live && x.seconds < 60;  // pausa que já abriu o projeto pessoal
-    const gap = quiet ? "" : `<small ${x.live ? 'id="tl-live"' : ""}>${hm(x.seconds)} ${x.state === "closed" ? "fora" : spanText(x)}</small>`;
+    const gap = x.live && forgotten(p) && x.state !== "closed" ? "<small>falta o fim</small>" : quiet ? "" : `<small ${x.live ? 'id="tl-live"' : ""}>${hm(x.seconds)} ${x.state === "closed" ? "fora" : spanText(x)}</small>`;
     const cls = x.task ? (e.kind === "personal" ? "o-pe" : own ? "o-pp" : "o-tr") : { pause: "o-pa", stop: "o-fi" }[e.event_type] || "";
     return `<li class="${cls}" ${x.task && e.color ? `style="--c:${e.color}"` : ""}><i></i><span><button ${x.event ? `data-ev="${e.id}"` : `data-task="${e.id}"`}><b>${name}</b></button>${mark ? `<em ${e.original_ts ? `title="Era ${esc(e.original_ts.slice(11))}"` : ""}>${mark}</em>` : ""}</span><time title="${e.ts.slice(11, 19)}">${e.ts.slice(11, 16)}</time>${gap}${e.note ? `<small class="nt">${esc(e.note)}</small>` : ""}</li>`;
   }).join("")}</ol>`;
@@ -683,28 +721,29 @@ function tick() {
   $("#s-pause").textContent = hm(L.pause - w.inPause);
   $("#s-own").hidden = !w.personalSeconds;
   if (w.personalSeconds) $("#s-own").innerHTML = `<dt>Projeto pessoal</dt><dd>${hm(w.personalSeconds)}</dd>`;
-  const bal = $("#s-bal"), counted = L.target || L.worked;
+  const old = forgotten(p), late = old ? null : unfinished();
+  const bal = $("#s-bal"), counted = !old && (L.target || L.worked);
   bal.textContent = counted ? hm(L.balance, true) : "—";
   bal.className = L.balance >= 0 ? "ps" : p.state === "closed" ? "ng" : "";
   const live1 = $("#tl-live");
   const lastEntry = w.entries?.at(-1);
   if (live1 && lastEntry) live1.innerHTML = `${hm(lastEntry.seconds)} ${spanText(lastEntry)}`;
   const exit = $("#exit-card"), bank = $("#s-bank");
-  exit.hidden = !(L.exit && L.remaining > 0);
+  exit.hidden = old || !(L.exit && L.remaining > 0);
   if (!exit.hidden) {
     const note = L.exitLunch ? `${p.pauses_count === 0 ? "com almoço" : "com o resto do almoço"}, ${clock(L.exitLunch.getTime())}` : p.state === "paused" ? "se retomar agora" : "";
     exit.innerHTML = `<dt>Saída prevista${note ? `<small>${note}</small>` : ""}</dt><dd>${clock(L.exit.getTime())}</dd>`;
   }
-  bank.hidden = S.bank?.date !== p.work_date;
+  bank.hidden = old || S.bank?.date !== p.work_date;
   if (!bank.hidden) { const total = S.bank.seconds + L.balance; bank.innerHTML = `<dt>Banco de horas do mês</dt><dd class="${sign(total)}">${hm(total, true)}</dd>`; }
   paintLine();
 
   // alertas (pausa longa / jornada longa / meta)
   const alerts = [];
-  const sset = S.settings, old = forgotten(p);
+  const sset = S.settings;
   if (S.skew) alerts.push({ k: "clock", m: `O relógio deste aparelho está ${hm(Math.abs(S.skew) * 60)} ${S.skew > 0 ? "adiantado" : "atrasado"} em relação ao Orbita. As marcações saem com a hora do aparelho.` });
-  if (old) alerts.push({ k: "long", ask: true, m: `A jornada de ${longDate(parseDate(p.work_date)).toLowerCase()} ficou aberta.` });
-  else if (sset) {
+  if (old || late) alerts.push({ k: old ? "long" : `late${late.work_date}`, ask: true, m: `A jornada de ${longDate(parseDate((late || p).work_date)).toLowerCase()} ficou aberta.` });
+  if (!old && sset) {
     if (p.state === "paused" && !own && L.curPause > sset.pause_alert_minutes * 60) alerts.push({ k: "pause", m: `Pausa passou de ${hm(sset.pause_alert_minutes * 60)} (agora ${hm(L.curPause)}).` });
     if (p.first_start && (p.state === "working" || p.state === "paused")) {
       const span = (Date.now() - new Date(p.first_start).getTime()) / 1000;
@@ -716,7 +755,7 @@ function tick() {
   if ($("#alerts").dataset.k !== key) {
     $("#alerts").dataset.k = key;
     $("#alerts").innerHTML = alerts.map((a) => (a.ask ? `<div class="pt-al a-late"><span>${esc(a.m)}</span><button class="pt-l" id="ask-end">Informar o fim</button></div>` : `<p class="pt-al ${a.ok ? "a-ok" : "a-late"}">${esc(a.m)}</p>`)).join("");
-    if ($("#ask-end")) $("#ask-end").onclick = askEnd;
+    if ($("#ask-end")) $("#ask-end").onclick = () => askEnd(unfinished() || viewDay());
     alerts.filter((a) => a.k !== "clock").forEach((a) => notify(a.k, a.m, p));
   }
   document.title = (own ? !own.paused : p.state === "working") ? `${t.slice(0, 5)} · Orbita` : "Orbita";
@@ -850,11 +889,11 @@ async function planSheet(p, task, after) {
 }
 
 /** Jornada esquecida: a hora de agora não serve, então pergunta quando ela terminou. Funciona sem internet. */
-function askEnd() {
-  const p = viewDay(), own = tasksOf(p).personal, last = [p.events.at(-1).ts, own?.task.ts].filter(Boolean).sort().at(-1);
-  const L = live(p), left = Math.max(0, L.target - (L.worked - (Date.now() - tsMs(p.events.at(-1).ts)) / 1000));
+function askEnd(p = viewDay(), after = null) {
+  const next1 = p.next_start || null, own = tasksOf({ ...p, tasks: p.tasks.filter((t) => !next1 || t.ts < next1) }).personal, last = [p.events.at(-1).ts, own?.task.ts].filter(Boolean).sort().at(-1);
+  const L = live(p), left = Math.max(0, L.target - L.worked);
   const guess = p.state === "paused" || !L.target ? "" : nowIso(new Date(tsMs(last) + Math.max(60, left) * 1000));  // quando a meta teria sido cumprida
-  const next = isoDate(new Date(tsMs(`${p.work_date}T12:00:00`) + 864e5)), day = guess.slice(0, 10) === next ? next : p.work_date;
+  const next = isoDate(new Date(tsMs(`${p.work_date}T12:00:00`) + 864e5)), day = (guess || last).slice(0, 10) === next ? next : p.work_date;
   const option = (d) => `<option value="${d}" ${d === day ? "selected" : ""}>${WD_SHORT[(parseDate(d).getDay() + 6) % 7]}, ${d.slice(8)}/${d.slice(5, 7)}</option>`;
   sheet("Quando a jornada terminou?", `<p class="mut">A jornada de ${longDate(parseDate(p.work_date)).toLowerCase()} ficou aberta. ${p.state === "paused" ? "A pausa" : "A última marcação"} foi às ${last.slice(11, 16)}.</p>
     <form id="end-form" novalidate>
@@ -871,6 +910,7 @@ function askEnd() {
       const ts = `${f.day.value}T${f.time.value.slice(0, 5)}:00`;
       if (ts <= last) return error(`Precisa ser depois da última marcação, às ${last.slice(11, 16)}.`);
       if (ts > nowIso()) return error("Esse horário ainda não chegou.");
+      if (next1 && ts >= next1) return error(`Precisa ser antes da jornada seguinte, que começou às ${next1.slice(11, 16)} de ${next1.slice(8, 10)}/${next1.slice(5, 7)}.`);
       S.busy = true;
       try {
         if (own) await OUTBOX.add({ client_id: crypto.randomUUID(), owner: S.owner, action: "personal_stop", ts, item_id: null, task: { item_id: null, title: null, category: null, color: null } });
@@ -879,7 +919,7 @@ function askEnd() {
         S.bank = null; close(); renderHome();
         toast(`Jornada encerrada às ${ts.slice(11, 16)}` + (S.offline ? ", sem internet" : ""));
         registerBackgroundSync();
-        syncNow();
+        syncNow().then(after);
       } catch (err) { error("Não foi possível registrar: " + (err.message || err)); } finally { S.busy = false; }
     };
   });
@@ -958,18 +998,19 @@ function eventSheet(p, ev, after) {
 async function renderDay(dateStr) {
   stopTimers();
   try {
-    const p = await api(`/api/day/${dateStr}`), d = parseDate(dateStr), w = tasksOf(p);
+    const p = await api(`/api/day/${dateStr}`), d = parseDate(dateStr), w = tasksOf(p), old = forgotten(p);
     if (at() !== `/day/${dateStr}`) return;
     loadOptions();
     shell(area(`<button class="pt-ar" id="day-back" aria-label="Voltar">${I.left}</button><h2>${longDate(d)}${d.getFullYear() === new Date().getFullYear() ? "" : ` de ${d.getFullYear()}`}</h2>${dayOff(p)}${tagsHTML(p)}`, `
-      <div class="ck pt-c">
-        <section><header><h3>Resumo</h3></header><dl class="pt-d gde">${row("Trabalhado", hm(p.worked_seconds))}${row("Pausas", hm(p.pause_seconds - w.inPause))}${w.personalSeconds ? row("Projeto pessoal", hm(w.personalSeconds)) : ""}${row("Meta", hm(p.target_minutes * 60))}${row("Saldo do dia", hm(p.balance_seconds, true), `class="${sign(p.balance_seconds)}"`)}</dl></section>
+      ${old ? '<div class="pt-as"><div class="pt-al a-late"><span>Falta informar a hora em que esta jornada terminou. Até lá, ela fica fora das horas e do saldo.</span><button class="pt-l" id="day-end">Informar o fim</button></div></div>' : ""}<div class="ck pt-c">
+        <section><header><h3>Resumo</h3></header><dl class="pt-d gde">${row("Trabalhado", old ? "Falta o fim" : hm(p.worked_seconds))}${old ? "" : row("Pausas", hm(p.pause_seconds - w.inPause))}${w.personalSeconds ? row("Projeto pessoal", hm(w.personalSeconds)) : ""}${row("Meta", hm(p.target_minutes * 60))}${old ? "" : row("Saldo do dia", hm(p.balance_seconds, true), `class="${sign(p.balance_seconds)}"`)}</dl></section>
         <section><header><h3>Linha do tempo</h3>${p.events?.length ? '<button class="pt-l" id="clear-day">Limpar o dia</button>' : ""}<button class="pt-l" data-add>+ Marcação</button></header>${timelineHTML(p)}</section>
         <section class="pt-f"><header><h3>Observação do dia</h3></header><textarea id="day-note" rows="4" aria-label="Observação do dia" placeholder="Ex.: reunião externa, compensação de horas">${esc(p.note || "")}</textarea></section>
       </div>`), "day", { title: "Dia", add: ADD, line: lineHTML(p) });
     const again = () => { S.bank = null; renderDay(dateStr); };
     $("#day-back").onclick = () => (history.length > 1 ? history.back() : (location.hash = "#/reports"));
     $$("#add-ev, [data-add]").forEach((b) => b.onclick = () => eventSheet(p, null, again));
+    if (old) $("#day-end").onclick = () => askEnd(p, again);
     const clearBtn = $("#clear-day");
     if (clearBtn) clearBtn.onclick = async () => {
       if (clearBtn.dataset.armed !== "1") { clearBtn.dataset.armed = "1"; clearBtn.textContent = "Clique de novo para limpar"; return; }
@@ -1027,7 +1068,7 @@ async function renderReports() {
     const csv = `<a class="pt-l" href="/api/export/csv?month=${isoDate(s).slice(0, 7)}${tag}">${week ? `CSV de ${MONTHS[s.getMonth()]}` : "Baixar CSV"}</a>`;
     const more = list.length > 10;
     $("#rep-body").innerHTML = `<div class="ck pt-c rp">
-      <section><header><h3>Resumo</h3></header><dl class="pt-d gde">${row("Média por dia", sm.average)}${row("Total", sm.total_worked)}${row("Banco de horas", hm(sm.bank_seconds, true), `class="${sign(sm.bank_seconds)}"`)}${row("Dias na meta", `${met} de ${worked.length}`)}${sm.days_on_off_days ? row("Dias em folga ou feriado", sm.days_on_off_days) : ""}</dl>${plansHTML(rep.plans)}</section>
+      <section><header><h3>Resumo</h3></header><dl class="pt-d gde">${row("Média por dia", sm.average)}${row("Total", sm.total_worked)}${row("Banco de horas", hm(sm.bank_seconds, true), `class="${sign(sm.bank_seconds)}"`)}${row("Dias na meta", `${met} de ${worked.length}`)}${sm.days_on_off_days ? row("Dias em folga ou feriado", sm.days_on_off_days) : ""}</dl>${sm.missing_end ? `<p class="pt-n">Falta o fim de ${sm.missing_end} dia${sm.missing_end > 1 ? "s" : ""}, fora destas contas. Abra o dia no Histórico e informe a hora.</p>` : ""}${plansHTML(rep.plans)}</section>
       <section class="pt-g"><header><h3>Horas por dia</h3><p><i class="a"></i>Na meta<i class="b"></i>Abaixo<i class="h"></i>Hoje${rep.days.some((d) => d.included && d.personal_seconds) ? '<i class="p"></i>Pessoal' : ""}</p></header>${chartHTML(rep.days, week)}</section>
       <section id="hist"><header><h3>Histórico</h3>${csv}</header>${list.length ? list.map(rowHTML).join("") : '<p>Nenhum registro neste período.</p>'}${more ? `<button class="pt-l" id="hist-all">Mostrar os outros ${list.length - 10} dias</button>` : ""}</section></div>`;
     $("#hist").classList.toggle("cut", more);
@@ -1048,9 +1089,9 @@ function plansHTML(plans) {
 
 function rowHTML(d) {
   const dt = parseDate(d.date), open = d.state === "working" || d.state === "paused";
-  const span = d.first_in ? `${d.first_in} a ${open ? "agora" : d.last_out || "…"}` : d.is_weekend || offName(d) ? "Folga" : "Sem registro";
+  const span = d.first_in ? `${d.first_in}${d.missing_end ? ", falta o fim" : ` a ${open ? "agora" : d.last_out || "…"}`}` : d.is_weekend || offName(d) ? "Folga" : "Sem registro";
   const notes = [WD3[dt.getDay()], offName(d), d.pause_seconds - (d.personal_pause_seconds || 0) >= 60 ? `pausa de ${hm(d.pause_seconds - (d.personal_pause_seconds || 0))}` : "", d.personal_seconds ? `${hm(d.personal_seconds)} pessoal` : "", d.tag].filter(Boolean).map(esc).join(", ");
-  const balance = d.target_minutes || d.worked_seconds ? hm(d.balance_seconds, true) : "";
+  const balance = d.missing_end ? "" : d.target_minutes || d.worked_seconds ? hm(d.balance_seconds, true) : "";
   return `<button class="pt-r hs" data-date="${d.date}"><var>${dt.getDate()}</var><span><b>${span}</b><small>${notes}</small></span><em>${d.worked_seconds ? hm(d.worked_seconds) : ""}<small class="${open || !balance ? "" : sign(d.balance_seconds)}">${balance}</small></em></button>`;
 }
 
@@ -1171,7 +1212,7 @@ async function renderSettings() {
       ${block("Notificações", `<label class="p-cc"><input type="checkbox" id="notify" ${notifyOn ? "checked" : ""}>Avisar no navegador com o app aberto</label>
         <label>Endereço do ntfy ou webhook, para avisos com o app fechado<input id="webhook" type="url" value="${esc(st.webhook_url)}" placeholder="https://ntfy.sh/meu-topico-secreto"></label>
         <div class="two2 pt-en"><label>Formato<select id="wh-format"><option value="ntfy" ${st.webhook_format === "ntfy" ? "selected" : ""}>ntfy (texto)</option><option value="json" ${st.webhook_format === "json" ? "selected" : ""}>JSON</option></select></label><button class="btn" id="wh-test">Enviar um teste</button></div>`)}
-      ${block("Exportação e backup", `<div class="two2 pt-en"><label>Espelho de ponto do mês<input type="month" id="exp-month" value="${isoDate(new Date()).slice(0, 7)}"></label><button class="btn" id="exp-csv">Baixar CSV</button></div>${listRow("Backup do banco", "Ponto e Planner, em um arquivo SQLite", '<a class="pt-l" href="/api/backup">Baixar</a>')}${copies?.keep ? listRow("Backup automático", lastCopy ? `Um por dia, os ${copies.keep} últimos. O mais novo é de ${br(lastCopy.date)}` : "O primeiro sai em até meia hora", lastCopy ? `<a class="pt-l" href="/api/backups/${lastCopy.name}">Baixar</a>` : "") + '<p class="pt-n">As cópias automáticas ficam no próprio servidor. De vez em quando, baixe uma para guardar fora dele.</p>' : ""}`)}
+      ${block(isAdmin ? "Exportação e backup" : "Exportação", `<div class="two2 pt-en"><label>Espelho de ponto do mês<input type="month" id="exp-month" value="${isoDate(new Date()).slice(0, 7)}"></label><button class="btn" id="exp-csv">Baixar CSV</button></div>${isAdmin ? listRow("Backup do banco", "Ponto e Planner, em um arquivo SQLite", '<a class="pt-l" href="/api/backup">Baixar</a>') : ""}${copies?.keep ? listRow("Backup automático", lastCopy ? `Um por dia, os ${copies.keep} últimos. O mais novo é de ${br(lastCopy.date)}` : "O primeiro sai em até meia hora", lastCopy ? `<a class="pt-l" href="/api/backups/${lastCopy.name}">Baixar</a>` : "") + '<p class="pt-n">As cópias automáticas ficam no próprio servidor. De vez em quando, baixe uma para guardar fora dele.</p>' : ""}`)}
       ${isAdmin ? block("Acesso ao app", `<div class="two2 pt-en iv"><label>Convidar uma conta Google<input id="inv-email" type="email" placeholder="nome@gmail.com"></label><button class="btn go" id="inv-add">Convidar</button></div><p class="pt-n">Cada pessoa vê só os próprios registros.</p><div id="user-list">${users.map(userRowHTML).join("") || '<p class="pt-n">Ninguém convidado ainda.</p>'}</div>`) : ""}
       ${block("Agentes de IA", `<div id="agents"><p class="pt-n">Ligue o Muse ou outro agente à sua conta. Ele consulta e, se você permitir, propõe mudanças. Nunca apaga nada.</p>${agents ? agents.map(agentRowHTML).join("") || '<p class="pt-n">Nenhum agente ligado.</p>' : '<p class="pt-n">Não foi possível carregar os agentes.</p>'}</div><div class="row pt-ac"><span class="grow"></span><button class="btn go" id="agent-add">Ligar um agente</button></div>`)}
       ${block("Sessão", listRow("Sair deste aparelho", '<span id="me"></span>', '<button class="pt-l" id="logout">Sair</button>') + `<p class="pt-n">Fuso: ${esc(st.timezone)}</p><p class="pt-n" id="app-version">Ponto v${APP_VERSION}</p>`)}
@@ -1348,6 +1389,8 @@ function renderOfflineFirstRun() {
 
 window.addEventListener("online", () => { setOffline(false); syncNow().then(() => $("#timer") && refreshHome(true)); });
 window.addEventListener("offline", () => setOffline(true));
+// outra aba entrou com outra conta: esta não pode continuar marcando na de antes
+window.addEventListener("storage", (e) => { if (e.key === ACCOUNT && e.newValue && e.newValue !== S.owner) { forget(); S.owner = e.newValue; route(); } });
 navigator.serviceWorker?.addEventListener("message", (e) => { if (e.data?.type === "synced") loadPending().then(() => $("#timer") && refreshHome(true)); });
 
 if (S.authError) history.replaceState(null, "", "/" + location.hash);

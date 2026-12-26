@@ -99,7 +99,7 @@ TRANSITIONS: dict[str, dict[str, str]] = {
     "closed": {"resume": "working"},
 }
 # Versão do app. Ao mudar, atualize também APP_VERSION em static/app.js e o CACHE em static/sw.js.
-APP_VERSION = "1.7.16"
+APP_VERSION = "1.7.17"
 
 MAX_BODY_BYTES, MAX_IMPORT_BYTES = 1 << 20, 8 << 20  # 8 MB só para importar o Planner
 WEEKDAYS_PT = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"]
@@ -307,11 +307,10 @@ def _repair_dangling_time_events_fk(conn: sqlite3.Connection) -> None:
 
 
 def _seed_invited_emails(conn: sqlite3.Connection) -> None:
-    """Compatibilidade: na primeira vez que a tabela `invited_emails` existe,
-    usa ALLOWED_EMAILS (variável de ambiente) para popular os convidados
-    iniciais. Idempotente (ON CONFLICT DO NOTHING) — depois da primeira
-    execução, a lista passa a ser gerenciada pela tela de Ajustes e esta
-    variável de ambiente não tem mais nenhum efeito."""
+    """Compatibilidade: quando a tabela `invited_emails` acaba de ser criada, usa
+    ALLOWED_EMAILS (variável de ambiente) para popular os convidados iniciais.
+    Depois disso a lista é gerenciada pela tela de Ajustes e a variável não tem
+    mais nenhum efeito."""
     if not ALLOWED_EMAILS:
         return
     now = fmt_ts(now_local())
@@ -327,13 +326,15 @@ def init_db() -> None:
     with db() as conn:
         _migrate_to_per_owner(conn)
         _repair_dangling_time_events_fk(conn)
+        first_time = not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='invited_emails'").fetchone()
         conn.executescript(SCHEMA)
         # migração de bancos criados antes da sincronização offline
         cols = {r["name"] for r in conn.execute("PRAGMA table_info(time_events)")}
         if "client_id" not in cols:
             conn.execute("ALTER TABLE time_events ADD COLUMN client_id TEXT")
         conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_events_client ON time_events(client_id)")
-        _seed_invited_emails(conn)
+        if first_time:
+            _seed_invited_emails(conn)
         planner.init(conn)
         worklog.init(conn)
         agents.init(conn)
@@ -392,6 +393,8 @@ def hm(seconds: int | float, signed: bool = False) -> str:
 # ---------------------------------------------------------------------------
 def get_settings(conn: sqlite3.Connection, owner: str) -> dict[str, Any]:
     out = dict(DEFAULT_SETTINGS)
+    if not (can_edit_holidays(owner) or owner == WIDGET_OWNER):
+        out["webhook_url"] = ""  # o endereço do servidor é de quem cuida dele: convidado informa o seu
     for row in conn.execute("SELECT key, value FROM settings WHERE owner = ?", (owner,)):
         if row["key"] in DEFAULT_SETTINGS:
             out[row["key"]] = json.loads(row["value"])
@@ -598,7 +601,7 @@ def day_payload(conn: sqlite3.Connection, owner: str, session: dict, now: Option
     hol, off = holidays_between(conn, d, d), planner.days_off(conn, owner, d, d)
     target = target_minutes_for(d, settings, hol, off)
     evs = session_events(conn, session["id"]) if session.get("id") else []
-    calc = compute_day(evs, now, target, settings)
+    calc = journey(evs, now, target, settings)
     active = worklog.running(conn, owner, fmt_ts(now))
     if active and active["kind"] == "personal":  # a pausa da empresa é de propósito
         calc["alerts"] = [a for a in calc["alerts"] if a["kind"] != "pause_too_long"]
@@ -612,6 +615,7 @@ def day_payload(conn: sqlite3.Connection, owner: str, session: dict, now: Option
         "holiday": hol.get(d.isoformat()),
         "day_off": off.get(d.isoformat()),
         **calc,
+        "next_start": next_start(conn, owner, session["work_date"]) if calc["missing_end"] else None,
         "tasks": worklog.around(conn, owner, session["work_date"]),
         "worked_hms": hms(calc["worked_seconds"]),
         "pause_hms": hms(calc["pause_seconds"]),
@@ -620,6 +624,24 @@ def day_payload(conn: sqlite3.Connection, owner: str, session: dict, now: Option
         "events": evs,
         "server_time": fmt_ts(now),
     }
+
+
+def next_start(conn: sqlite3.Connection, owner: str, work_date: str) -> Optional[str]:
+    """A primeira marcação depois da jornada de `work_date`: ela terminou antes disso."""
+    return conn.execute("SELECT MIN(e.ts) AS ts FROM time_events e JOIN daily_sessions s ON s.id = e.session_id"
+                        " WHERE s.owner = ? AND s.work_date > ?", (owner, work_date)).fetchone()["ts"]
+
+
+def current_payload(conn: sqlite3.Connection, owner: str, now: Optional[datetime] = None) -> dict:
+    """A jornada atual e, em `unfinished`, a esquecida mais recente que ficou para trás de uma mais nova."""
+    now = now or now_local()
+    p = day_payload(conn, owner, active_session(conn, owner, now), now)
+    older = [] if p["missing_end"] else conn.execute(
+        "SELECT * FROM daily_sessions WHERE owner = ? AND status IN ('working','paused') AND work_date < ? ORDER BY work_date DESC",
+        (owner, p["work_date"])).fetchall()
+    settings = get_settings(conn, owner)
+    old = next((s for s in older if is_forgotten(session_events(conn, s["id"]), now, settings)), None)
+    return {**p, "unfinished": day_payload(conn, owner, dict(old), now) if old else None}
 
 
 # ação do usuário -> evento gravado, conforme o estado da jornada naquele momento
@@ -640,6 +662,17 @@ def is_forgotten(events: list[dict], ts: datetime, settings: dict[str, Any]) -> 
         return False
     first = parse_ts(events[0]["ts"])
     return first.date() < ts.date() and ts - first > timedelta(minutes=max(FORGOTTEN_MINUTES, settings["max_continuous_minutes"]))
+
+
+def journey(events: list[dict], now: datetime, target_minutes: int, settings: dict[str, Any]) -> dict[str, Any]:
+    """As contas do dia. Sem o fim não se sabe quanto foi trabalhado: a jornada esquecida fica fora das horas e do saldo."""
+    calc = compute_day(events, now, target_minutes, settings)
+    calc["missing_end"] = is_forgotten(events, now, settings)
+    if calc["missing_end"]:
+        zero = ("worked_seconds", "pause_seconds", "current_pause_seconds", "current_stint_seconds", "remaining_seconds", "balance_seconds")
+        calc.update({k: 0 for k in zero}, expected_exit=None, expected_exit_with_lunch=None,
+                    alerts=[a for a in calc["alerts"] if a["kind"] == "long_journey"])
+    return calc
 
 
 def forgotten_text(work_date: str) -> str:
@@ -1017,12 +1050,24 @@ def _copy_db(target: str) -> None:
 def backup_files() -> list[Path]:
     """As cópias automáticas, da mais nova para a mais antiga. Outros arquivos da pasta não são nossos."""
     files = BACKUP_DIR.glob("orbita-*.db") if BACKUP_DIR.is_dir() else []
-    return sorted((f for f in files if re.fullmatch(r"orbita-\d{4}-\d\d-\d\d\.db", f.name)), reverse=True)
+    ours = [f for f in files if re.fullmatch(r"orbita-\d{4}-\d\d-\d\d(-antes-[\d.]+)?\.db", f.name)]
+    return sorted(ours, key=lambda f: (f.name[7:17], f.stat().st_mtime_ns), reverse=True)
 
 
-def daily_backup() -> Optional[Path]:
-    """Guarda a cópia de hoje, se ainda não existe, e apaga as que passam de BACKUP_KEEP."""
-    target = BACKUP_DIR / f"orbita-{now_local():%Y-%m-%d}.db"
+def startup_backup() -> None:
+    """Antes de uma versão nova mexer no banco, guarda uma cópia de agora, mesmo que já exista a de hoje."""
+    marker = BACKUP_DIR / "versao.txt"
+    made, last = daily_backup(), marker.read_text().strip() if marker.exists() else ""
+    if BACKUP_KEEP <= 0 or last == APP_VERSION or not Path(DB_PATH).exists():
+        return
+    if not made:
+        daily_backup(f"-antes-{APP_VERSION}")
+    marker.write_text(APP_VERSION)
+
+
+def daily_backup(suffix: str = "") -> Optional[Path]:
+    """Guarda a cópia de hoje, se ainda não existe, e apaga as dos dias que passam de BACKUP_KEEP."""
+    target = BACKUP_DIR / f"orbita-{now_local():%Y-%m-%d}{suffix}.db"
     if BACKUP_KEEP <= 0 or target.exists() or not Path(DB_PATH).exists():
         return None
     BACKUP_DIR.mkdir(mode=0o700, exist_ok=True)
@@ -1033,9 +1078,12 @@ def daily_backup() -> Optional[Path]:
         os.replace(tmp, target)  # só vira backup depois de pronto e conferido
     finally:
         Path(tmp).unlink(missing_ok=True)
-    for old in backup_files()[BACKUP_KEEP:]:
-        old.unlink(missing_ok=True)
-    log.info("backup do dia guardado: %s", target.name)
+    files = backup_files()
+    kept = sorted({f.name[7:17] for f in files}, reverse=True)[:BACKUP_KEEP]
+    for old in files:
+        if old.name[7:17] not in kept:
+            old.unlink(missing_ok=True)
+    log.info("backup guardado: %s", target.name)
     return target
 
 
@@ -1091,7 +1139,7 @@ async def failed_login_prune_loop() -> None:
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     try:
-        daily_backup()  # antes de uma versão nova mexer no banco
+        startup_backup()
     except Exception as exc:  # noqa: BLE001
         log.warning("backup automático falhou: %s", exc)
     init_db()
@@ -1337,7 +1385,7 @@ def login(body: LoginIn, request: Request, response: Response):
         raise HTTPException(401, "PIN incorreto")
     _failed_logins.pop(ip, None)
     set_session(response, "pin")
-    return {"ok": True}
+    return {"ok": True, "owner": "pin"}
 
 
 @app.post("/api/logout")
@@ -1464,10 +1512,10 @@ STATE_LABEL = {"idle": "Não iniciado", "working": "Trabalhando", "paused": "Em 
 
 def compact_status(p: dict) -> dict:
     exit_hm = p["expected_exit"][11:16] if p["expected_exit"] else None
-    parts = [f"{STATE_ICON[p['state']]} {STATE_LABEL[p['state']]}", hm(p["worked_seconds"])]
+    parts = [f"Falta o fim da jornada de {date.fromisoformat(p['work_date']):%d/%m}"] if p["missing_end"] else [f"{STATE_ICON[p['state']]} {STATE_LABEL[p['state']]}", hm(p["worked_seconds"])]
     if exit_hm and p["remaining_seconds"] > 0:
         parts.append(f"sai {exit_hm}")
-    elif p["target_minutes"]:
+    elif p["target_minutes"] and not p["missing_end"]:
         parts.append(f"saldo {hm(p['balance_seconds'], signed=True)}")
     return {
         "state": p["state"],
@@ -1499,9 +1547,11 @@ def _render(p: dict, full: bool, plain: bool):
 
 @app.get("/api/status")
 def status(full: bool = False, plain: bool = False, ident: tuple[str, str] = Depends(status_identity)):
-    _, owner = ident
+    who, owner = ident
     with db() as conn:
-        p = day_payload(conn, owner, active_session(conn, owner, now_local()))
+        p = current_payload(conn, owner)
+    if who == "web":  # a tela confere se ainda é a conta dela
+        p["owner"] = owner
     return _render(p, full, plain)
 
 
@@ -1573,8 +1623,8 @@ def sync(body: SyncIn, ident: tuple[str, str] = Depends(identity)):
                 results.append(sync_task(conn, owner, item.client_id, item.action, item.ts, item.item_id, now))
                 continue
             results.append(sync_event(conn, owner, item.client_id, item.action, item.ts, item.note, now, item.manual))
-        status_payload = day_payload(conn, owner, active_session(conn, owner, now), now)
-    return {"results": results, "status": status_payload}
+        status_payload = current_payload(conn, owner, now)
+    return {"results": results, "status": status_payload, "owner": owner}
 
 
 @app.get("/api/conflicts")
@@ -1723,6 +1773,22 @@ def patch_event(event_id: int, body: EventPatch, ident: tuple[str, str] = Depend
         return day_payload(conn, owner, _session_by_date(conn, owner, s["work_date"]))
 
 
+def _day_span(conn: sqlite3.Connection, owner: str, work_date: str, session: Optional[dict], now: datetime) -> tuple[str, str]:
+    """De quando a quando vão os registros de um dia: da meia-noite, ou do fim do turno da véspera que a passou,
+    até a meia-noite seguinte, ou até o fim da jornada que a passou."""
+    midnight = datetime.fromisoformat(work_date)
+    settings = get_settings(conn, owner)
+
+    def end(s: Optional[dict]) -> datetime:
+        evs = session_events(conn, s["id"]) if s else []
+        if not evs:
+            return datetime.min
+        still = replay_state(evs) in ("working", "paused") and not is_forgotten(evs, now, settings)
+        return now if still else parse_ts(evs[-1]["ts"])
+    eve = _session_by_date(conn, owner, (midnight - timedelta(days=1)).date().isoformat()) if work_date > "1970-01-01" else None
+    return fmt_ts(max(midnight, end(eve))), fmt_ts(max(midnight + timedelta(days=1), end(session)))
+
+
 @app.delete("/api/day/{work_date}/events")
 def clear_day(work_date: str, ident: tuple[str, str] = Depends(identity)):
     """Apaga todas as marcações do dia de uma vez (sem validar sequência passo a
@@ -1730,7 +1796,9 @@ def clear_day(work_date: str, ident: tuple[str, str] = Depends(identity)):
     _, owner = ident
     with db(write=True) as conn:
         s = _session_by_date(conn, owner, work_date)
-        worklog.clear_day(conn, owner, work_date)
+        now = now_local()
+        low, high = _day_span(conn, owner, work_date, s, now)
+        worklog.clear_day(conn, owner, low, high, now)
         if not s:
             return day_payload(conn, owner, {"work_date": work_date, "id": None, "tag": None, "note": None})
         conn.execute("DELETE FROM time_events WHERE session_id = ?", (s["id"],))
@@ -1868,16 +1936,16 @@ def build_report(conn: sqlite3.Connection, owner: str, start: date, end: date, t
         target = target_minutes_for(d, settings, hol, off)
         if s:
             evs = session_events(conn, s["id"])
-            calc = compute_day(evs, now, target, settings)
+            calc = journey(evs, now, target, settings)
             first = evs[0]["ts"][11:16] if evs else None
             last = evs[-1]["ts"][11:16] if evs and calc["state"] == "closed" else None
         else:
-            calc = {"worked_seconds": 0, "pause_seconds": 0, "state": "idle"}
+            calc = {"worked_seconds": 0, "pause_seconds": 0, "state": "idle", "missing_end": False}
             first = last = None
         future = d > today
         include = (not tag) or (s is not None and s.get("tag") == tag)
         worked = calc["worked_seconds"]
-        balance = 0 if future else worked - target * 60
+        balance = 0 if future or calc["missing_end"] else worked - target * 60
         days.append({
             "date": iso,
             "weekday": WEEKDAYS_PT[d.weekday()],
@@ -1887,6 +1955,7 @@ def build_report(conn: sqlite3.Connection, owner: str, start: date, end: date, t
             "tag": s.get("tag") if s else None,
             "note": s.get("note") if s else None,
             "state": calc["state"],
+            "missing_end": calc["missing_end"],
             "first_in": first,
             "last_out": last,
             "worked_seconds": worked,
@@ -1898,7 +1967,8 @@ def build_report(conn: sqlite3.Connection, owner: str, start: date, end: date, t
         })
         d += timedelta(days=1)
 
-    work = worklog.summary(conn, owner, start.isoformat(), end.isoformat(), now, {x["date"] for x in days if x["included"]} if tag else None)
+    work = worklog.summary(conn, owner, start.isoformat(), end.isoformat(), now, {x["date"] for x in days if x["included"]} if tag else None,
+                           lambda evs: is_forgotten(evs, now, settings))
     for x in days:
         x["personal_seconds"], x["personal_pause_seconds"] = work["days"].get(x["date"], [0, 0])
 
@@ -1923,7 +1993,8 @@ def build_report(conn: sqlite3.Connection, owner: str, start: date, end: date, t
             "bank": hm(bank, signed=True),
             "days_above_target": above,
             "days_on_off_days": above_free,
-            "expected_seconds": sum(x["target_minutes"] * 60 for x in inc),
+            "expected_seconds": sum(x["target_minutes"] * 60 for x in inc if not x["missing_end"]),
+            "missing_end": sum(x["missing_end"] for x in inc),
         },
         "days": days,
         "plans": work["plans"],
@@ -1979,7 +2050,8 @@ def export_csv(month: str, tag: Optional[str] = None, ident: tuple[str, str] = D
             continue
         kind = _csv_safe(f"Feriado: {d['holiday']}") if d["holiday"] else "Folga" if d["day_off"] else "Fim de semana" if d["is_weekend"] else "Útil"
         marks = " | ".join(f"{labels[r['event_type']]} {r['ts'][11:19]}" for r in by_day.get(d["date"], []))
-        notes = [d["note"]] if d["note"] else []
+        notes = ["Falta o fim da jornada"] if d["missing_end"] else []
+        notes += [d["note"]] if d["note"] else []
         notes += [f"{r['ts'][11:16]} {r['note']}" for r in by_day.get(d["date"], []) if r["note"]]
         w.writerow([
             date.fromisoformat(d["date"]).strftime("%d/%m/%Y"), d["weekday"], kind,
@@ -2167,14 +2239,18 @@ def delete_holiday(holiday_id: int, _: str = Depends(require_holidays)):
 # Planner (app/planner): mesmas contas, mesmo banco, tabelas próprias
 # ---------------------------------------------------------------------------
 def planner_hours(conn: sqlite3.Connection, owner: str, start: str, end: str) -> dict:
-    """Por dia, [segundos trabalhados, segundos da meta], vazio se não houve trabalho no período;
+    """Por dia, [segundos trabalhados, segundos da meta], vazio se não houve trabalho no período; em `missing`, os
+    dias em que falta informar o fim da jornada, fora dessa conta;
     por plano, [segundos da empresa, segundos pessoais] desde o começo."""
     days = build_report(conn, owner, date.fromisoformat(start), date.fromisoformat(end), None)["days"]
-    rows = {d["date"]: [d["worked_seconds"], d["target_minutes"] * 60] for d in days}
+    rows = {d["date"]: [d["worked_seconds"], d["target_minutes"] * 60] for d in days if not d["missing_end"]}
     used = any(worked for worked, _ in rows.values())
-    return {"targets": get_settings(conn, owner)["weekday_targets"],
+    now, settings = now_local(), get_settings(conn, owner)
+    missing = [d["date"] for d in days if d["missing_end"]]
+    return {"targets": settings["weekday_targets"],
             "days": {k: v for k, v in rows.items() if any(v)} if used else {},
-            "plans": worklog.item_totals(conn, owner, now_local())}
+            **({"missing": missing} if missing else {}),
+            "plans": worklog.item_totals(conn, owner, now, lambda evs: is_forgotten(evs, now, settings))}
 
 
 def planner_workdays(conn: sqlite3.Connection, owner: str, start: str) -> dict:

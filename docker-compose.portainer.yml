@@ -35,6 +35,9 @@ services:
       WEBHOOK_URL: ${WEBHOOK_URL:-}
       WEBHOOK_FORMAT: ${WEBHOOK_FORMAT:-ntfy}
       ALERT_CHECK_SECONDS: ${ALERT_CHECK_SECONDS:-60}
+      # Leitura das agendas de reuniões, em minutos, e dias de backup guardados em /data/backups; 0 desativa.
+      CALENDAR_SYNC_MINUTES: ${CALENDAR_SYNC_MINUTES:-15}
+      BACKUP_KEEP: ${BACKUP_KEEP:-14}
     volumes:
       - ponto_data:/data
     mem_limit: 256m
