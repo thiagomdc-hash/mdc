@@ -137,7 +137,9 @@ test("cronograma: abrir, concluir subitens e fechar o plano", opts, async () => 
   assert.equal(await page.locator("text=Marcar plano como feito").count(), 0);
   await row(page, t).locator('.w-sr:has-text("Primeira venda") .ckb').click(); await page.waitForSelector("text=Marcar plano como feito");
   assert.equal((await item(t)).status, "partial");
+  await page.waitForSelector("#toast button"); const before = await page.textContent("#toast");
   await page.click("text=Marcar plano como feito"); await until(async () => (await item(t)).status === "done", "feito");
+  await page.waitForFunction((old) => document.querySelector("#toast").textContent !== old, before); // o aviso novo: antes dele, "Desfazer" é o da ação anterior
   await undo(page); await until(async () => (await item(t)).status === "partial", "voltou");
   for (const s of old.subitems) await app.call("PUT", `/api/planner/plan-subitems/${(await item(t)).subitems.find((x) => x.title === s.title).id}`, { title: s.title, start: s.start, end: s.end, done: s.done });
 });
