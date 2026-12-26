@@ -88,3 +88,24 @@ test("propor depende de ver o Planner e vem desligado; sem internet nada se perd
   assert.deepEqual(page.errors, []); await page.close();
   page = await app.open("#/ano", { cookie: app.admin }); assert.equal(await page.locator("#sug").count(), 0); await page.close();
 });
+
+for (const width of [1280, 390]) test(`observações do subitem em tópicos e tarefas novas (${width})`, opts, async () => {
+  const agent = await link(), find = async () => (await app.call("GET", "/api/planner/year/2026")).plans.flatMap((p) => p.items).flatMap((i) => i.subitems)[0];
+  const sub = await find(), before = "ver o <b>frete</b> e pedir orçamento";
+  await app.call("PUT", `/api/planner/plan-subitems/${sub.id}`, { ...sub, note: before, checks: [{ text: "Medir", done: true }] });
+  await propose(agent.key, "propor_mudar_subitem", { id: sub.id, feito: !sub.done, observacao: "• Ver o <b>frete</b>\n• Pedir orçamento", checklist: ["Ligar para a gráfica"] });
+  const page = await app.open("#/planos", { width });
+  await page.click("#sug"); await page.waitForSelector("dialog[open]");
+  const blocks = page.locator(".sg-t");
+  assert.equal(await blocks.count(), 2);
+  assert.equal(await blocks.nth(0).locator("del").textContent(), before);
+  assert.deepEqual((await blocks.nth(0).locator("p").innerText()).split("\n"), ["• Ver o <b>frete</b>", "• Pedir orçamento"]);
+  assert.match(await blocks.nth(1).innerText(), /Tarefas a acrescentar\s+• Ligar para a gráfica/); assert.equal(await blocks.nth(1).locator("del").count(), 0);
+  await page.click('[data-do="approve"]'); await page.locator("text=Aprovada").waitFor();
+  assert.deepEqual((await find()).checks.map((c) => [c.text, c.done]), [["Medir", true], ["Ligar para a gráfica", false]]);
+  await page.click('[data-do="undo"]'); await page.locator("text=Desfeita").waitFor();
+  assert.equal((await find()).note, before);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+  assert.deepEqual(page.errors, []); await page.close();
+  await app.call("DELETE", `/api/agents/${agent.id}`);
+});

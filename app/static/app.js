@@ -38,7 +38,7 @@ const I = {
   plus: icon('<path d="M12 6v12M6 12h12"/>'),
 };
 const EV_LABEL = { start: "Início", pause: "Pausa", resume: "Retorno", stop: "Fim" };
-const APP_VERSION = "1.7.18";  // igual a APP_VERSION em main.py
+const APP_VERSION = "1.7.19";  // igual a APP_VERSION em main.py
 
 const ST_LABEL = { idle: "Fora da jornada", working: "Trabalhando", paused: "Em pausa", closed: "Jornada encerrada" };
 
@@ -263,7 +263,11 @@ async function loadSug() {
 }
 const whenText = (iso) => { const [day, time] = iso.split("T"); return day === isoDate(new Date()) ? `hoje às ${time.slice(0, 5)}` : day.split("-").reverse().join("/"); };
 /** O que muda. Criação em uma linha; mudança com o antes riscado, um campo por linha. */
-function sugRowsHTML(rows) {
+/** Textos longos ocupam a largura toda, embaixo dos botões. */
+const sugLongHTML = (rows) => rows.filter((r) => r.block).map((r) => `<div class="sg-t"><small>${esc(r.label)}</small>${r.old == null ? "" : `<del>${esc(r.old)}</del>`}<p>${esc(r.new)}</p></div>`).join("");
+function sugRowsHTML(all) {
+  const rows = all.filter((r) => !r.block);
+  if (!rows.length) return "";
   if (!rows.some((r) => r.old != null)) return `<small>${rows.map((r) => (r.label ? `${r.label.toLowerCase()}: ${esc(r.new)}` : esc(r.new))).join(", ")}</small>`;
   return rows.map((r) => `<small>${r.label}: <del>${esc(r.old)}</del> → ${esc(r.new)}</small>`).join("");
 }
@@ -274,7 +278,7 @@ function sugSheet() {
   if (!list.length) return;
   const title = agents.size > 1 ? `${list.length} sugestões dos agentes` : `${esc(list[0].agent)} sugeriu ${many ? `${list.length} alterações` : "uma alteração"}`;
   sheet(title, `<p class="pt-n">Nada muda até você aprovar.</p>
-    ${list.map((s) => `<div class="sgi" data-s="${s.id}"><span><small>${agents.size > 1 ? `${esc(s.agent)}: ` : ""}${esc(s.kind)}</small><b>${esc(s.title)}</b>${sugRowsHTML(s.rows)}${s.stale ? `<small class="err">${SUG_STALE[s.stale]}</small>` : ""}</span><span class="ac"><button type="button" class="pt-l" data-do="refuse">Recusar</button>${s.stale ? "" : '<button type="button" class="btn go" data-do="approve">Aprovar</button>'}</span></div>`).join("")}
+    ${list.map((s) => `<div class="sgi" data-s="${s.id}"><span><small>${agents.size > 1 ? `${esc(s.agent)}: ` : ""}${esc(s.kind)}</small><b>${esc(s.title)}</b>${sugRowsHTML(s.rows)}${s.stale ? `<small class="err">${SUG_STALE[s.stale]}</small>` : ""}</span><span class="ac"><button type="button" class="pt-l" data-do="refuse">Recusar</button>${s.stale ? "" : '<button type="button" class="btn go" data-do="approve">Aprovar</button>'}</span>${sugLongHTML(s.rows)}</div>`).join("")}
     <div class="row sg-f">${many ? '<button type="button" class="btn" id="sg-all">Recusar todas</button>' : ""}<span class="grow"></span><button type="button" class="btn" data-close>Decidir depois</button>${list.filter((s) => !s.stale).length > 1 ? '<button type="button" class="btn go" id="sug-ok">Aprovar todas</button>' : ""}</div>`, (el) => {
     el.classList.add("sgd");
     const left = () => list.filter((s) => S.sug.includes(s));
@@ -1151,7 +1155,7 @@ function agentRowHTML(a) {
 function agentSheet() {
   sheet("Ligar um agente", `<label>Nome<input id="ag-name" value="Muse" maxlength="40" autocomplete="off"></label>
     <p class="pt-n ag-h">O que ele pode ver</p>
-    <label class="p-cc"><input type="checkbox" id="ag-planner" checked>Planner: datas, períodos e planos</label>
+    <label class="p-cc"><input type="checkbox" id="ag-planner" checked>Planner: datas, períodos e planos, com observações e checklists</label>
     <label class="p-cc"><input type="checkbox" id="ag-ponto">Ponto: marcações, horas e banco</label>
     <p class="pt-n ag-h">O que ele pode propor</p>
     <label class="p-cc"><input type="checkbox" id="ag-propose">Mudanças no Planner</label>

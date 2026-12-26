@@ -47,7 +47,7 @@ TABLES = {"event": "planner_events", "item": "planner_plan_items", "sub": "plann
 FIELDS = {  # nome no agente -> nome no Planner
     "event": {"titulo": "title", "inicio": "start", "fim": "end", "tipo": "type_id", "recorrencia": "yearly", "situacao": "status", "observacao": "note"},
     "item": {"titulo": "title", "inicio": "start", "prazo": "end", "situacao": "status", "observacao": "note"},
-    "sub": {"titulo": "title", "inicio": "start", "prazo": "end", "feito": "done"},
+    "sub": {"titulo": "title", "inicio": "start", "prazo": "end", "feito": "done", "observacao": "note", "checklist": "checks"},
 }
 
 
@@ -69,9 +69,12 @@ def explain(exc: Exception) -> str:
     if err["type"] == "value_error":
         return str(err["ctx"]["error"])
     field = str(err["loc"][-1]) if err["loc"] else ""
+    field = "checks" if field == "text" else field  # uma tarefa do checklist
     name = "categoria" if field == "name" else next((pt for names in FIELDS.values() for pt, en in names.items() if en == field), field)
     if err["type"] == "string_too_long":
         return f"'{name}' passa do limite de {err['ctx']['max_length']} letras."
+    if err["type"] == "too_long":
+        return f"'{name}' passa do limite de {err['ctx']['max_length']}."
     return f"'{name}' está vazio ou tem um valor inválido."
 
 
@@ -91,6 +94,15 @@ def _row(label: Optional[str], new: str, old: Optional[str] = None) -> dict:
 def _subitem_text(sub: dict) -> str:
     notes = [t for t in (_period(sub["start"], sub["end"]) if sub["start"] else "", "feito" if sub["done"] else "") if t]
     return sub["title"] + (f" ({', '.join(notes)})" if notes else "")
+
+
+def _long(label: str, new: str, old: Optional[str] = None) -> dict:
+    """Texto que pode ter várias linhas: a tela mostra em bloco."""
+    return {**_row(label, new, old), "block": True}
+
+
+def _tasks(checks: list[dict]) -> str:
+    return "\n".join(f"• {c['text']}" for c in checks)
 
 
 def _rows(store: Store, what: str, new: dict, old: Optional[dict]) -> list[dict]:
@@ -113,13 +125,21 @@ def _rows(store: Store, what: str, new: dict, old: Optional[dict]) -> list[dict]
         if new.get("yearly"):
             out.append(_row(None, "todo ano"))
         out += [_row(texts[k][0], texts[k][1](new[k])) for k in ("type_id", "status", "note", "done")
-                if new.get(k) and not (what == "item" and k == "status")]
+                if new.get(k) and not (what == "item" and k == "status") and not (what == "sub" and k == "note")]
+        for sub, of in [(new, "")] if what == "sub" else [(s, f" de {s['title']}") for s in new.get("subitems", [])]:
+            out += [_long(f"Observações{of}", sub["note"])] if sub["note"] else []
+            out += [_long(f"Checklist{of}", _tasks(sub["checks"]))] if sub["checks"] else []
         if new.get("subitems"):
             out.append(_row("Subitens", "; ".join(map(_subitem_text, new["subitems"]))))
         return out
     if "start" in new:
         out.append(_row("Data" if what == "event" else "Prazo", _period(new["start"], new["end"]), _period(old["start"], old["end"])))
-    return out + [_row(label, text(new[k]), text(old[k])) for k, (label, text) in texts.items() if k in new]
+    out += [_row(label, text(new[k]), text(old[k])) for k, (label, text) in texts.items() if k in new and not (what == "sub" and k == "note")]
+    if what == "sub" and "note" in new:
+        out.append(_long("Observações", new["note"] or "vazias", old["note"] or None))
+    if "checks" in new:
+        out.append(_long("Tarefas a acrescentar", _tasks(new["checks"][len(old["checks"]):])))
+    return out
 
 
 # ---------------------------------------------------------------- argumentos do agente
@@ -142,6 +162,10 @@ def _fields(store: Store, what: str, args: dict, extra: tuple = ()) -> dict:
         if field == "done":
             if type(value) is not bool:
                 raise BadArgument("'feito' precisa ser true ou false.")
+        elif field == "checks":
+            if not isinstance(value, list) or not all(isinstance(t, str) for t in value):
+                raise BadArgument("'checklist' precisa ser uma lista de textos, um por tarefa.")
+            value = [{"text": " ".join(t.split()), "done": False} for t in value]
         elif value is None and field in ("note", "type_id", "start", "end"):
             value = "" if field == "note" else None
         elif not isinstance(value, str):
@@ -284,6 +308,9 @@ def _prepare(store: Store, action: str, args: dict, this_year: int) -> tuple:
             new["title"] = _title(args)
         if "note" in new:
             new["note"] = new["note"].strip()
+        if "checks" in new:  # só acrescenta: o agente não tira, não muda e não desmarca o que já está lá
+            seen = {c["text"].casefold() for c in old["checks"]}
+            new["checks"] = old["checks"] + [c for c in new["checks"] if c["text"].casefold() not in seen]
         if what == "event" and old["yearly"] and new.get("yearly", True):  # o agente vê o dia no ano consultado; a repetição guarda o da primeira vez
             back = int((new.get("start") or new.get("end") or old["start"])[:4]) - int(old["start" if new.get("start") else "end"][:4])
             new = {k: in_year(v, int(v[:4]) - back) if k in ("start", "end") and v else v for k, v in new.items()}

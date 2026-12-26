@@ -54,6 +54,7 @@ INSTRUCTIONS = ("Orbita: jornada de trabalho (Ponto) e planejamento do ano (Plan
 READ_ONLY = "Só consulta: não é possível criar, alterar nem apagar."
 CAN_PROPOSE = ("Você pode propor mudanças no Planner, só quando a pessoa pedir. Nada muda até ela aprovar no Orbita: diga que a sugestão "
                "espera aprovação, nunca que já está feita. Consulte antes de mudar, para usar o 'id' certo. Não é possível apagar. "
+               "Para organizar um texto em tópicos, use a observação do subitem; para tarefas a fazer, o checklist dele. "
                "Para o que se repete todo ano, como aniversários, use recorrencia 'anual' uma vez só: não crie uma data por ano.")
 
 
@@ -144,7 +145,8 @@ def plans(conn: sqlite3.Connection, agent: dict, today: date, args: dict) -> dic
         raise BadArgument("'ano' precisa ser um número entre 2000 e 2100.")
     return {"ano": year, "categorias": [{"nome": c["name"], "planos": [
         {**_ident(agent, i), "titulo": i["title"], "situacao": PLAN_STATUS[i["status"]], "inicio": i["start"], "prazo": i["end"], "observacao": i["note"],
-         "subitens": [{**_ident(agent, s), "titulo": s["title"], "feito": s["done"], "inicio": s["start"], "prazo": s["end"]} for s in i["subitems"]]}
+         "subitens": [{**_ident(agent, s), "titulo": s["title"], "feito": s["done"], "inicio": s["start"], "prazo": s["end"],
+                       "observacao": s["note"], "checklist": [{"tarefa": c["text"], "feito": c["done"]} for c in s["checks"]]} for s in i["subitems"]]}
         for i in c["items"]]} for c in Store(conn, agent["owner"], create=False).plans(year)]}
 
 
@@ -168,7 +170,11 @@ def _proposals() -> dict[str, tuple[str, str, str, dict]]:
              "observacao": {**note, "description": "O Planner não guarda hora: se houver, escreva aqui."}}
     plan = {"situacao": {**text, "enum": list(PLAN_STATUS.values())}, "observacao": note}
     subitem = {"titulo": title, "inicio": _date("Opcional, dentro do prazo do plano."), "prazo": _date("Opcional, dentro do prazo do plano."),
-               "feito": {"type": "boolean"}}
+               "feito": {"type": "boolean"},
+               "observacao": {**text, "maxLength": 2000, "description": "Texto puro, sem Markdown. Para tópicos, uma linha por tópico, começando com '• '. Em uma mudança, "
+                                                                        "substitui o texto atual: mantenha tudo o que a pessoa escreveu."},
+               "checklist": {"type": "array", "maxItems": 100, "items": {**text, "maxLength": 200},
+                             "description": "Tarefas a fazer, uma por texto. Em um subitem que já existe, só acrescenta no fim: envie apenas as novas."}}
     wait = " Fica esperando a aprovação da pessoa no Orbita."
     return {
         "propor_nova_data": ("event.new", "Propor data nova", "Sugere uma data no Planner: compromisso, viagem, prazo." + wait,
