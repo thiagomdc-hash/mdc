@@ -11,7 +11,7 @@
 # =============================================================================
 
 # ---------------------------- AJUSTE AQUI ------------------------------------
-APP_PIN="482915"            # PIN de entrada (troque!). Vazio = só login com Google
+APP_PIN="auto"              # "auto" = sorteia um PIN. Ou ponha o seu. Vazio = só login com Google
 DOMAIN=""                   # vazio = usa <ip>.sslip.io automaticamente (HTTPS grátis)
 GOOGLE_CLIENT_ID=""         # opcional (README, seção 3.4)
 GOOGLE_CLIENT_SECRET=""
@@ -31,6 +31,9 @@ fi
 
 APP_USER="$(id -un 1000 2>/dev/null || echo ubuntu)"
 APP_DIR="/home/${APP_USER}/ponto"
+if [ "$APP_PIN" = "auto" ]; then
+  APP_PIN="$(shuf -i 100000-999999 -n 1 --random-source=/dev/urandom)"
+fi
 export DEBIAN_FRONTEND=noninteractive
 
 # --- 1. Swap (a E2.1.Micro tem só 1 GB de RAM; ajuda no build da imagem) ------
@@ -123,5 +126,6 @@ cat > /etc/cron.d/ponto-backup <<EOF
 EOF
 
 echo "==> Pronto! Acesse: https://${DOMAIN}"
+echo "    PIN de entrada: sudo grep APP_PIN ${ENV_FILE}"
 echo "    Segredos (API_TOKEN para widgets etc.): sudo cat ${ENV_FILE}"
 echo "==> Fim da instalação $(date -Is)"

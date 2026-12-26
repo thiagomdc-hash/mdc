@@ -190,7 +190,7 @@ def test_plain_and_status_token(client):
 def _google_flow(client, claims_override=None, tamper_state=False):
     import time, urllib.parse
     m = client.m
-    c = TestClient(m.app, follow_redirects=False)
+    c = TestClient(m.app, base_url="https://ponto.test", follow_redirects=False)
     r = c.get("/api/auth/google/login")
     assert r.status_code == 302
     q = urllib.parse.parse_qs(urllib.parse.urlparse(r.headers["location"]).query)

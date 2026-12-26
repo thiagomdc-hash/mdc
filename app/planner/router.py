@@ -6,9 +6,9 @@ import sqlite3
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import date, timedelta
-from typing import Annotated
+from typing import Annotated, Any, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query
 
 from .. import worklog
 from . import meetings
@@ -46,6 +46,12 @@ def create_router(db: Callable, identity: Callable, now_local: Callable, hours: 
 
     Owner = Annotated[str, Depends(owner)]
     RowId = Annotated[int, Path(ge=1, le=2**62)]
+    Key = Annotated[Optional[str], Header(alias="Idempotency-Key", min_length=1, max_length=64)]
+
+    def once(who: str, key: Optional[str], make: Callable[[Store], Any]) -> Any:
+        """Grava uma vez só por chave: se a resposta se perdeu e a tela repetiu o pedido, devolve a mesma resposta."""
+        with store(who) as s:
+            return s.once(key, now_local(), lambda: make(s))
 
     def today() -> str:
         return now_local().date().isoformat()
@@ -108,9 +114,8 @@ def create_router(db: Callable, identity: Callable, now_local: Callable, hours: 
 
     # ---------------------------------------------------------------- rotinas
     @router.post("/routines", status_code=201)
-    def add_routine(body: m.RoutineIn, who: Owner):
-        with store(who) as s:
-            return Routines(s, today()).save(body)
+    def add_routine(body: m.RoutineIn, who: Owner, key: Key = None):
+        return once(who, key, lambda s: Routines(s, today()).save(body))
 
     @router.put("/routines/{row_id}")
     def put_routine(row_id: RowId, body: m.RoutineIn, who: Owner):
@@ -136,9 +141,8 @@ def create_router(db: Callable, identity: Callable, now_local: Callable, hours: 
 
     # ---------------------------------------------------------------- tipos
     @router.post("/types", status_code=201)
-    def add_type(body: m.TypeIn, who: Owner):
-        with store(who) as s:
-            return s.add_type(body)
+    def add_type(body: m.TypeIn, who: Owner, key: Key = None):
+        return once(who, key, lambda s: s.add_type(body))
 
     @router.put("/types/{row_id}")
     def put_type(row_id: RowId, body: m.TypeIn, who: Owner):
@@ -152,9 +156,8 @@ def create_router(db: Callable, identity: Callable, now_local: Callable, hours: 
 
     # ---------------------------------------------------------------- datas
     @router.post("/events", status_code=201)
-    def add_event(body: m.EventIn, who: Owner):
-        with store(who) as s:
-            return s.save_event(body)
+    def add_event(body: m.EventIn, who: Owner, key: Key = None):
+        return once(who, key, lambda s: s.save_event(body))
 
     @router.put("/events/{row_id}")
     def put_event(row_id: RowId, body: m.EventIn, who: Owner):
@@ -163,9 +166,8 @@ def create_router(db: Callable, identity: Callable, now_local: Callable, hours: 
 
     # ---------------------------------------------------------------- períodos de trabalho
     @router.post("/work-periods", status_code=201)
-    def add_period(body: m.WorkPeriodIn, who: Owner):
-        with store(who) as s:
-            return s.save_period(body)
+    def add_period(body: m.WorkPeriodIn, who: Owner, key: Key = None):
+        return once(who, key, lambda s: s.save_period(body))
 
     @router.put("/work-periods/{row_id}")
     def put_period(row_id: RowId, body: m.WorkPeriodIn, who: Owner):
@@ -174,14 +176,12 @@ def create_router(db: Callable, identity: Callable, now_local: Callable, hours: 
 
     # ---------------------------------------------------------------- planos
     @router.post("/plans", status_code=201)
-    def add_plan(body: m.PlanIn, who: Owner):
-        with store(who) as s:
-            return s.add_plan(body)
+    def add_plan(body: m.PlanIn, who: Owner, key: Key = None):
+        return once(who, key, lambda s: s.add_plan(body))
 
     @router.post("/plans/carry", status_code=201)
-    def carry(body: m.CarryIn, who: Owner):
-        with store(who) as s:
-            return s.carry(body.year)
+    def carry(body: m.CarryIn, who: Owner, key: Key = None):
+        return once(who, key, lambda s: s.carry(body.year))
 
     @router.put("/plans/{row_id}")
     def put_plan(row_id: RowId, body: m.PlanPatch, who: Owner):
@@ -189,9 +189,8 @@ def create_router(db: Callable, identity: Callable, now_local: Callable, hours: 
             return s.save_plan(row_id, body)
 
     @router.post("/plans/{row_id}/items", status_code=201)
-    def add_item(row_id: RowId, body: m.ItemIn, who: Owner):
-        with store(who) as s:
-            return s.add_item(row_id, body)
+    def add_item(row_id: RowId, body: m.ItemIn, who: Owner, key: Key = None):
+        return once(who, key, lambda s: s.add_item(row_id, body))
 
     @router.put("/plan-items/{row_id}")
     def put_item(row_id: RowId, body: m.ItemPatch, who: Owner):
@@ -202,9 +201,8 @@ def create_router(db: Callable, identity: Callable, now_local: Callable, hours: 
             return item
 
     @router.post("/plan-items/{row_id}/subitems", status_code=201)
-    def add_subitem(row_id: RowId, body: m.SubitemIn, who: Owner):
-        with store(who) as s:
-            return s.add_subitem(row_id, body)
+    def add_subitem(row_id: RowId, body: m.SubitemIn, who: Owner, key: Key = None):
+        return once(who, key, lambda s: s.add_subitem(row_id, body))
 
     @router.put("/plan-subitems/{row_id}")
     def put_subitem(row_id: RowId, body: m.SubitemIn, who: Owner):
@@ -231,8 +229,7 @@ def create_router(db: Callable, identity: Callable, now_local: Callable, hours: 
             return export_data(s)
 
     @router.post("/import")
-    def import_(body: m.Transfer, who: Owner):
-        with store(who) as s:
-            return import_data(s, body)
+    def import_(body: m.Transfer, who: Owner, key: Key = None):
+        return once(who, key, lambda s: import_data(s, body))
 
     return router

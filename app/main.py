@@ -37,7 +37,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 from starlette.background import BackgroundTask
 
-from app import agents, planner, worklog
+from app import agents, outbound, planner, worklog
 
 # ---------------------------------------------------------------------------
 # Configuração
@@ -47,8 +47,31 @@ TZ_NAME = os.getenv("TZ", "America/Sao_Paulo")
 TZ = ZoneInfo(TZ_NAME)
 APP_PIN = os.getenv("APP_PIN", "")
 API_TOKEN = os.getenv("API_TOKEN", "")
+if API_TOKEN == "troque-por-um-token-longo-e-aleatorio":  # o valor de .env.example é público
+    API_TOKEN = ""
 STATUS_TOKEN = os.getenv("STATUS_TOKEN", "")  # opcional: token somente-leitura p/ /api/status (KWGT)
-SECRET_KEY = os.getenv("SECRET_KEY") or hashlib.sha256(f"ponto:{API_TOKEN}:{APP_PIN}".encode()).hexdigest()
+PUBLISHED_PIN = "482915"  # vinha pronto no instalador e em .env.example até a 1.7.19
+
+
+def _secret_key() -> str:
+    """A chave que assina as sessões. Sem SECRET_KEY, ou com o valor de exemplo, sorteia uma e guarda ao lado do banco."""
+    given = os.getenv("SECRET_KEY", "")
+    if given and given != "troque-por-uma-chave-aleatoria":
+        return given
+    path = Path(DB_PATH).parent / "secret.key"
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if not path.exists() or not path.read_text().strip():
+            fd, tmp = tempfile.mkstemp(dir=path.parent)  # só o dono lê
+            with os.fdopen(fd, "w") as f:
+                f.write(secrets.token_hex(32))
+            os.replace(tmp, path)
+        return path.read_text().strip()
+    except OSError:  # sem onde guardar: vale até reiniciar
+        return secrets.token_hex(32)
+
+
+SECRET_KEY = _secret_key()
 COOKIE_SECURE = os.getenv("COOKIE_SECURE", "false").lower() in ("1", "true", "yes")
 SESSION_DAYS = int(os.getenv("SESSION_DAYS", "90"))
 BACKUP_DIR = Path(DB_PATH).parent / "backups"
@@ -99,7 +122,7 @@ TRANSITIONS: dict[str, dict[str, str]] = {
     "closed": {"resume": "working"},
 }
 # Versão do app. Ao mudar, atualize também APP_VERSION em static/app.js e o CACHE em static/sw.js.
-APP_VERSION = "1.7.19"
+APP_VERSION = "1.7.20"
 
 MAX_BODY_BYTES, MAX_IMPORT_BYTES = 1 << 20, 8 << 20  # 8 MB só para importar o Planner
 WEEKDAYS_PT = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"]
@@ -943,24 +966,8 @@ def require_holidays(request: Request) -> str:
 _sent_alerts: set[tuple] = set()
 
 
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    """Evita seguir redirecionamentos (um host público validado poderia
-    responder com um 302 apontando para um endereço interno)."""
-
-    def redirect_request(self, *args, **kwargs):  # noqa: D102
-        return None
-
-
-_webhook_opener = urllib.request.build_opener(_NoRedirect)
-
-
-def _is_public_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
-    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
-        ip = ip.ipv4_mapped
-    return not (
-        ip.is_private or ip.is_loopback or ip.is_link_local
-        or ip.is_multicast or ip.is_reserved or ip.is_unspecified
-    )
+_webhook_opener = outbound.opener()  # confere o endereço de novo ao conectar e não segue redirecionamento
+WEBHOOK_SECONDS = 15  # prazo de um envio inteiro
 
 
 def _is_safe_webhook_url(url: str) -> bool:
@@ -976,7 +983,7 @@ def _is_safe_webhook_url(url: str) -> bool:
         return False
     if not infos:
         return False
-    return all(_is_public_ip(ipaddress.ip_address(info[4][0])) for info in infos)
+    return all(outbound.is_public_ip(ipaddress.ip_address(info[4][0])) for info in infos)
 
 
 def send_webhook(url: str, fmt: str, title: str, message: str, kind: str) -> str:
@@ -993,7 +1000,8 @@ def send_webhook(url: str, fmt: str, title: str, message: str, kind: str) -> str
             headers = {"Title": title.encode("ascii", "ignore").decode() or "Orbita",
                        "Tags": "alarm_clock", "Priority": "high"}
         req = urllib.request.Request(url, data=data, headers=headers, method="POST")
-        _webhook_opener.open(req, timeout=10).read()
+        with outbound.time_limit(WEBHOOK_SECONDS), _webhook_opener.open(req, timeout=10):
+            pass  # basta o código da resposta: o corpo pode não ter fim
         log.info("webhook enviado: %s", kind)
         return ""
     except urllib.error.HTTPError as exc:
@@ -1013,6 +1021,8 @@ def check_alerts_once() -> None:
         ]
         to_send = []
         for owner in owners:
+            if owner != WIDGET_OWNER and not allowed_subject(owner):
+                continue  # perdeu o acesso com a jornada aberta
             settings = get_settings(conn, owner)
             url = settings.get("webhook_url")
             if not url:
@@ -1153,6 +1163,8 @@ async def lifespan(_: FastAPI):
                         " até definir ADMIN_EMAILS.")
     if not APP_PIN and not GOOGLE_ENABLED:
         log.warning("Nem APP_PIN nem login com Google configurados: o login pelo navegador ficará indisponível.")
+    if APP_PIN == PUBLISHED_PIN:
+        log.warning("O APP_PIN em uso é o que vinha de exemplo no repositório, que é público: qualquer pessoa pode entrar. Troque-o.")
     if not API_TOKEN:
         log.warning("API_TOKEN não definido: os endpoints de widget ficarão indisponíveis.")
     if GOOGLE_ENABLED and not ADMIN_EMAILS:
@@ -1438,9 +1450,13 @@ def google_exchange_code(code: str, verifier: str, redirect_uri: str) -> dict:
 
 
 @app.get("/api/auth/google/login", include_in_schema=False)
-def google_login(request: Request):
+def google_login(request: Request, main: bool = False):
     if not GOOGLE_ENABLED:
         return _login_error("config")
+    # O Google devolve sempre para PUBLIC_URL, e o cookie de verificação só vale no endereço em que nasceu: quem abriu por
+    # outro endereço vai antes para o principal. `main` marca que já foi, para um proxy que troca o Host não virar um vaivém.
+    if PUBLIC_URL and not main and request.url.netloc.lower() != urllib.parse.urlsplit(PUBLIC_URL).netloc.lower():
+        return RedirectResponse(f"{PUBLIC_URL}/api/auth/google/login?main=1", status_code=302)
     state, nonce, verifier = secrets.token_urlsafe(24), secrets.token_urlsafe(24), secrets.token_urlsafe(48)
     challenge = _b64e(hashlib.sha256(verifier.encode()).digest())
     params = {
@@ -1676,6 +1692,35 @@ def _fit(evs: list[dict], moment: dict, value: str, work_date: str, near: Option
     raise error
 
 
+def _shared(conn: sqlite3.Connection, owner: str, session: dict) -> tuple[float, str]:
+    """Segundos que a jornada divide com outras da conta, que contariam em dobro, e a data da primeira delas.
+    A jornada em correção vale até a última marcação, para dar para montar o dia aos poucos; as outras, até agora se estiverem abertas."""
+    evs, now, settings = session_events(conn, session["id"]), now_local(), get_settings(conn, owner)
+    if not evs:
+        return 0, ""
+    last = parse_ts(evs[-1]["ts"])
+    mine = [(a, b) for _, a, b in worklog.intervals(evs, last)]
+    if evs[-1]["event_type"] != "stop":
+        mine.append((last, last + timedelta(seconds=1)))
+    day, total, where = date.fromisoformat(session["work_date"]), 0.0, ""
+    for s in conn.execute("SELECT id, work_date FROM daily_sessions WHERE owner = ? AND id <> ? AND work_date BETWEEN ? AND ? ORDER BY work_date",
+                          (owner, session["id"], (day - timedelta(days=3)).isoformat(), (day + timedelta(days=3)).isoformat())).fetchall():
+        others = session_events(conn, s["id"])
+        if not others:
+            continue
+        until = parse_ts(others[-1]["ts"]) if is_forgotten(others, now, settings) else now
+        seconds = worklog.overlap(mine, [(a, b) for _, a, b in worklog.intervals(others, until)])
+        total, where = total + seconds, where or (s["work_date"] if seconds else "")
+    return total, where
+
+
+def _refuse_overlap(conn: sqlite3.Connection, owner: str, session: dict, before: float) -> None:
+    """Recusa a mudança que cruza outra jornada. Uma sobreposição antiga pode diminuir, nunca crescer."""
+    after, where = _shared(conn, owner, session)
+    if after > before:
+        raise HTTPException(422, f"Esse horário cruza a jornada de {date.fromisoformat(where):%d/%m}, e as horas contariam em dobro. Confira as marcações dos dois dias.")
+
+
 def _session_by_date(conn: sqlite3.Connection, owner: str, work_date: str, create: bool = False) -> Optional[dict]:
     check_day(work_date)
     row = conn.execute(
@@ -1738,12 +1783,14 @@ def add_event(work_date: str, body: EventIn, ident: tuple[str, str] = Depends(id
     with db(write=True) as conn:
         s = _session_by_date(conn, owner, work_date, create=True)
         ts = _fit(session_events(conn, s["id"]), {"event_type": body.event_type, "id": 10**12}, body.time, work_date)["ts"]
+        shared = _shared(conn, owner, s)[0]
         n = now_local()
         conn.execute(
             "INSERT INTO time_events (session_id, event_type, ts, source, note, original_ts, edited_at, created_at)"
             " VALUES (?, ?, ?, 'manual', ?, NULL, ?, ?)",
             (s["id"], body.event_type, ts, body.note, fmt_ts(n), fmt_ts(n)),
         )
+        _refuse_overlap(conn, owner, s, shared)
         if body.event_type in ("start", "resume"):
             worklog.close_personal(conn, owner, ts, n)
         refresh_status(conn, s["id"])
@@ -1763,12 +1810,15 @@ def patch_event(event_id: int, body: EventPatch, ident: tuple[str, str] = Depend
             new_ts = ev["ts"]
             validate_sequence(sorted([*rest, {**ev, "event_type": new_type}], key=lambda e: (e["ts"], e["id"])))
         changed = new_ts != ev["ts"] or new_type != ev["event_type"]
+        shared = _shared(conn, owner, s)[0]
         conn.execute(
             "UPDATE time_events SET ts = ?, event_type = ?, note = ?, original_ts = COALESCE(original_ts, ?),"
             " edited_at = ? WHERE id = ?",
             (new_ts, new_type, body.note if body.note is not None else ev["note"],
              ev["ts"] if changed else None, fmt_ts(now_local()), event_id),
         )
+        if changed:
+            _refuse_overlap(conn, owner, s, shared)
         refresh_status(conn, s["id"])
         return day_payload(conn, owner, _session_by_date(conn, owner, s["work_date"]))
 
@@ -1827,7 +1877,8 @@ def task_options(ident: tuple[str, str] = Depends(identity)):
         return worklog.options(conn, ident[1], now_local().date())
 
 
-def _task_times(conn: sqlite3.Connection, owner: str, day: str, body: TaskIn, personal: bool) -> tuple[str, Optional[str]]:
+def _task_times(conn: sqlite3.Connection, owner: str, day: str, body: TaskIn, personal: bool, own: tuple = (), until: Optional[str] = None) -> tuple[str, Optional[str]]:
+    """`own`: as linhas do registro que está sendo corrigido, que não cruzam com ele mesmo; `until`: onde ele já terminava, para quem não informa o fim."""
     now, start = now_local(), resolve_ts(day, body.time)
     end = resolve_ts(day, body.end) if body.end and personal else None
     if end and end <= start:  # passou da meia-noite
@@ -1840,6 +1891,11 @@ def _task_times(conn: sqlite3.Connection, owner: str, day: str, body: TaskIn, pe
             for state, a, b in worklog.intervals(session_events(conn, s["id"]), now):
                 if state == "working" and a < parse_ts(end or start) + timedelta(seconds=not end) and parse_ts(start) < b:
                     raise HTTPException(422, f"A jornada estava em andamento das {a:%H:%M} às {b:%H:%M}. Marque a pausa da empresa antes.")
+        other = worklog.clash(conn, owner, start, end or (until if until and until > start else None), now, own)
+        if other:
+            title, a, b = other
+            when = f"das {a[11:16]} às {b[11:16]}" if b else f"em andamento desde as {a[11:16]}"
+            raise HTTPException(422, f"Esse horário cruza com {title}, {when}. Corrija um dos dois antes.")
     return start, end
 
 
@@ -1860,9 +1916,11 @@ def add_task(work_date: str, body: TaskIn, ident: tuple[str, str] = Depends(iden
         if not personal and evs and start < evs[0]["ts"] and _next_day(start) <= evs[-1]["ts"]:
             start = _next_day(start)  # a jornada virou a noite
         now = now_local()
-        worklog.add(conn, owner, start, "personal" if personal else "company", body.item_id, now)
+        task_id = worklog.add(conn, owner, start, "personal" if personal else "company", body.item_id, now)
         if end:
             worklog.add(conn, owner, end, "personal_stop", None, now)
+        if personal:
+            worklog.settle(conn, owner, task_id, end)
     return {"ok": True}
 
 
@@ -1884,16 +1942,19 @@ def save_task(task_id: int, body: TaskIn, ident: tuple[str, str] = Depends(ident
         if not same and (row["kind"] not in ("company", "personal") or (body.item_id is not None and not pick)
                          or bool(pick and pick["personal"]) != personal):
             raise HTTPException(422, "Escolha um plano do mesmo grupo.")
-        start, end = _task_times(conn, owner, row["ts"][:10], body, personal)
-        closing = worklog.end_row(conn, owner, row) if end else None
+        closing = worklog.end_row(conn, owner, row) if personal else None
+        start, end = _task_times(conn, owner, row["ts"][:10], body, personal, (task_id, closing["id"]) if closing else (task_id,),
+                                 worklog.next_ts(conn, owner, row) if personal else None)
         conn.execute("UPDATE time_tasks SET ts = ? WHERE id = ?", (start, task_id))
         if not same:
             conn.execute("UPDATE time_tasks SET item_id = ?, title = ?, category = ?, color = ? WHERE id = ?",
                          (pick and pick["id"], pick and pick["title"], pick and pick["category"], pick and pick["color"], task_id))
-        if closing:
+        if closing and end:
             conn.execute("UPDATE time_tasks SET ts = ? WHERE id = ?", (end, closing["id"]))
         elif end:
             worklog.add(conn, owner, end, "personal_stop", None, now_local())
+        if personal:
+            worklog.settle(conn, owner, task_id, end)
     return {"ok": True}
 
 

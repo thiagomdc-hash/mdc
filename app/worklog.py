@@ -213,11 +213,11 @@ def running(conn: sqlite3.Connection, owner: str, ts: str) -> Optional[dict]:
 
 
 def add(conn: sqlite3.Connection, owner: str, ts: str, kind: str, item_id: Optional[int], now: datetime,
-        client_id: Optional[str] = None) -> None:
+        client_id: Optional[str] = None) -> int:
     pick = item(conn, owner, item_id) if kind in ("company", "personal") else None
     title = pick["title"] if pick else "Projeto pessoal" if kind == "personal" else None  # excluído antes do envio: o tempo não se perde
-    conn.execute("INSERT INTO time_tasks (owner, ts, kind, item_id, title, category, color, created_at, client_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                 (owner, ts, kind, pick and pick["id"], title, pick and pick["category"], pick and pick["color"], _text(now), client_id))
+    return conn.execute("INSERT INTO time_tasks (owner, ts, kind, item_id, title, category, color, created_at, client_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        (owner, ts, kind, pick and pick["id"], title, pick and pick["category"], pick and pick["color"], _text(now), client_id)).lastrowid
 
 
 def release(conn: sqlite3.Connection, owner: str, item_id: int, now: datetime) -> None:
@@ -234,11 +234,51 @@ def close_personal(conn: sqlite3.Connection, owner: str, ts: str, now: datetime)
         add(conn, owner, ts, "personal_stop", None, now)
 
 
+def _next(conn: sqlite3.Connection, owner: str, row: sqlite3.Row) -> Optional[sqlite3.Row]:
+    return conn.execute("SELECT * FROM time_tasks WHERE owner = ? AND kind <> 'company' AND (ts > ? OR (ts = ? AND id > ?)) ORDER BY ts, id LIMIT 1",
+                        (owner, row["ts"], row["ts"], row["id"])).fetchone()
+
+
 def end_row(conn: sqlite3.Connection, owner: str, row: sqlite3.Row) -> Optional[sqlite3.Row]:
     """A pausa ou o fim que fecha uma linha 'personal'."""
-    nxt = conn.execute("SELECT * FROM time_tasks WHERE owner = ? AND kind <> 'company' AND (ts > ? OR (ts = ? AND id > ?)) ORDER BY ts, id LIMIT 1",
-                       (owner, row["ts"], row["ts"], row["id"])).fetchone()
+    nxt = _next(conn, owner, row)
     return nxt if nxt and nxt["kind"] != "personal" else None
+
+
+def next_ts(conn: sqlite3.Connection, owner: str, row: sqlite3.Row) -> Optional[str]:
+    """Até quando vai uma linha 'personal': a pausa, o fim ou o começo de outro projeto. Nada, se ainda está em andamento."""
+    nxt = _next(conn, owner, row)
+    return nxt["ts"] if nxt else None
+
+
+def clash(conn: sqlite3.Connection, owner: str, start: str, end: Optional[str], now: datetime, skip: tuple = ()) -> Optional[tuple[str, str, Optional[str]]]:
+    """O projeto pessoal que o trecho de `start` a `end` cortaria: (nome, de, até). Encostar pode, e a pausa de um projeto
+    pode receber outro. Sem `end`, o trecho fica aberto e encerra o que estiver em andamento. `skip`: linhas do próprio registro."""
+    mine = [r for r in conn.execute("SELECT id, ts, kind, title FROM time_tasks WHERE owner = ? AND kind <> 'company' ORDER BY ts, id", (owner,))
+            if r["id"] not in skip]
+    high, last = end or max(start, _text(now)), None
+    for n, r in enumerate(mine):
+        after = mine[n + 1]["ts"] if n + 1 < len(mine) else None
+        if r["kind"] == "personal":
+            last = (r["title"], r["ts"], after)
+            if after is None and end is None and r["ts"] <= start:
+                continue  # em andamento: termina onde o novo começa
+            if r["ts"] < high and start < (after or _text(now)) and (after is None or after > r["ts"]):
+                return last
+        elif start < r["ts"] < high:  # a pausa ou o fim de outro encerraria este
+            return (last[0], last[1], r["ts"]) if last else ("outro projeto", r["ts"], r["ts"])
+    return None
+
+
+def settle(conn: sqlite3.Connection, owner: str, task_id: int, end: Optional[str]) -> None:
+    """Registros que encostam têm o mesmo horário, e aí vale a ordem do id: o fim do anterior antes, o começo do próximo depois."""
+    start = conn.execute("SELECT ts FROM time_tasks WHERE id = ?", (task_id,)).fetchone()["ts"]
+    if conn.execute("SELECT 1 FROM time_tasks WHERE owner = ? AND kind IN ('personal_pause', 'personal_stop') AND ts = ? AND id > ?",
+                    (owner, start, task_id)).fetchone():
+        conn.execute("UPDATE time_tasks SET id = (SELECT MAX(id) + 1 FROM time_tasks) WHERE id = ?", (task_id,))
+    # o próximo começa na hora em que este acaba: o começo dele já é o fim deste
+    if end and conn.execute("SELECT 1 FROM time_tasks WHERE owner = ? AND kind = 'personal' AND ts = ?", (owner, end)).fetchone():
+        conn.execute("DELETE FROM time_tasks WHERE owner = ? AND kind IN ('personal_pause', 'personal_stop') AND ts = ?", (owner, end))
 
 
 def clear_day(conn: sqlite3.Connection, owner: str, low: str, high: str, now: datetime) -> None:

@@ -36,8 +36,33 @@ test("sem internet nada é gravado e o digitado continua na tela", opts, async (
   await page.context().setOffline(true);
   await page.reload(); await page.waitForSelector(NOTICE);
   await page.click('header [data-a="new"]'); await page.fill("#ft", "Consulta");
-  await page.click("dialog button.go"); await page.waitForSelector('#er:has-text("Nada foi gravado")');
+  await page.click("dialog button.go"); await page.waitForSelector('#er:has-text("Sem conexão: não deu para confirmar")');
   assert.equal(await page.inputValue("#ft"), "Consulta");
+});
+
+test("resposta perdida: tentar de novo não grava duas vezes", opts, async () => {
+  const page = await app.open("#/ano"), saved = async () => (await app.call("GET", "/api/planner/year/2026")).events.filter((e) => e.title === "Resposta perdida").length;
+  let lost = 0;
+  await page.route("**/api/planner/events", async (r) => { if (lost++) return r.continue(); await r.fetch(); await r.abort(); });
+  await page.click('header [data-a="new"]'); await page.fill("#ft", "Resposta perdida");
+  await page.click("dialog button.go"); await page.waitForSelector('#er:has-text("não deu para confirmar")');
+  assert.equal(await saved(), 1);
+  await page.click("dialog button.go"); await page.waitForSelector("dialog[open]", { state: "detached" });
+  assert.equal(await saved(), 1);
+  // outra data igual, de propósito, é gravada
+  await page.click('header [data-a="new"]'); await page.fill("#ft", "Resposta perdida"); await page.click("dialog button.go"); await page.waitForSelector("dialog[open]", { state: "detached" });
+  assert.equal(await saved(), 2);
+});
+
+test("sair sem internet avisa e continua na conta", opts, async () => {
+  const page = await app.open("#/settings"); await page.waitForSelector("#logout");
+  await page.route("**/api/logout", (r) => r.abort());
+  await page.click("#logout"); await page.waitForSelector('#toast:has-text("você continua conectado")');
+  assert.equal(await page.locator(".login").count(), 0);
+  assert.ok(await page.evaluate(() => Object.keys(localStorage).some((k) => k.startsWith("ponto-cache:"))));
+  await page.unroute("**/api/logout");
+  await page.click("#logout"); await page.waitForSelector(".login");
+  assert.equal(await page.evaluate(async () => (await fetch("/api/me")).status), 401);
 });
 
 test("ano que não está guardado: avisa e fica onde estava", opts, async () => {

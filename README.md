@@ -238,7 +238,7 @@ No [console da Oracle](https://cloud.oracle.com/?region=sa-saopaulo-1), região 
    **Assign a public IPv4 address** marcado.
 4. **Add SSH keys:** *Generate a key pair for me* → **baixe a chave privada** (é a única chance).
 5. **Show advanced options → Management → Paste cloud-init script:** cole o conteúdo de
-   `deploy/oracle-cloud-init.sh`, trocando antes o `APP_PIN` no topo (e o `DOMAIN`/Google, se for usar).
+   `deploy/oracle-cloud-init.sh`. O PIN é sorteado; para escolher o seu, ou usar `DOMAIN`/Google, ajuste antes o topo do arquivo.
 6. **Create.** Anote o *Public IP address* da instância.
 7. **Abra as portas na rede da Oracle:** na página da instância → *Subnet* → *Security Lists* →
    *Default Security List* → **Add Ingress Rules**:
@@ -248,7 +248,7 @@ No [console da Oracle](https://cloud.oracle.com/?region=sa-saopaulo-1), região 
    `https://SEU-IP-COM-TRACOS.sslip.io`. Por exemplo, o IP `150.230.10.20` vira
    `https://150-230-10-20.sslip.io`.
 
-Para ver o andamento ou os segredos (`API_TOKEN` dos widgets, `STATUS_TOKEN` do KWGT):
+Para ver o andamento, o PIN sorteado ou os segredos (`APP_PIN`, `API_TOKEN` dos widgets, `STATUS_TOKEN` do KWGT):
 
 ```bash
 ssh -i chave-baixada.key ubuntu@SEU_IP
@@ -537,6 +537,8 @@ DB_PATH=./data/ponto.db APP_PIN=1234 API_TOKEN=dev uvicorn app.main:app --reload
   pessoa marcou. Elas não alteram nada: no máximo, deixam
   até 50 sugestões esperando, que só o login da pessoa no app aprova. O banco guarda apenas o SHA-256 delas. Remover o agente, ou remover a pessoa, corta o acesso na
   hora. Após 20 chaves erradas em 15 min, o endereço recebe `429` para novas chaves erradas.
+- Sem `SECRET_KEY`, o app sorteia uma chave e a guarda em `/data/secret.key`. Os valores de exemplo do `.env.example` não valem.
+- Webhooks e agendas só saem para a internet: o endereço é conferido na hora de conectar, e cada pedido tem prazo total.
 - O link da agenda de reuniões dá acesso ao calendário: fica só no banco, por pessoa, e a API nunca o devolve. O servidor só
   busca endereços `https` fora da rede interna, conferindo também cada redirecionamento.
 - Tokens são comparados em tempo constante. Respostas da API saem com `Cache-Control: no-store`

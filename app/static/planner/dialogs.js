@@ -3,7 +3,7 @@ import { MONTHS, WEEKDAYS, addDays, eventsOn, inYear, period, plural, shortDate,
 import { $, EVENT_STATUS, PLAN_COLORS, PLAN_STATUS, allPlans, check, esc, typeOf } from "./dom.js";
 import { hm, targetIn } from "./hours.js";
 import { remainingText, subState } from "./weeks.js";
-import { ApiError, request } from "./api.js";
+import { ApiError, forgetUnanswered, request } from "./api.js";
 
 // ------------------------------------------------------------ base
 const dialog = () => {
@@ -34,6 +34,7 @@ const range = (message) => {
     `save` e `remove` gravam e devolvem { message, undo }; o erro fica escrito na janela. */
 export function show(ctx, title, body, { save, remove, head, left = "", kind = "", onclose } = {}) {
   const d = dialog(), form = $("#f");
+  forgetUnanswered(); // janela nova, pedido novo: incluir algo igual de propósito tem de gravar
   d.className = kind; form.oninput = form.onchange = form.onkeydown = null;
   form.innerHTML = `${head || `<h2 id="dt">${title}</h2>`}${body}<p class="err" id="er" role="alert"></p><div class="row" style="margin-top:14px">${remove ? '<button type="button" class="btn" data-a="del">Excluir</button>' : left}<span class="grow"></span><button type="button" class="btn" data-a="close">${save ? "Cancelar" : "Fechar"}</button>${save ? '<button class="btn go">Salvar</button>' : ""}</div>`;
   d.setAttribute("aria-labelledby", "dt");
