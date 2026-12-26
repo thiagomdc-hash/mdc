@@ -4,16 +4,35 @@ import { $, esc } from "./dom.js";
 import { field, show, showError } from "./dialogs.js";
 import { request } from "./api.js";
 
-const { clock, count, plural, rows, span, stale } = globalThis.MEETINGS;
+const { clock, count, plural, rows, span, stale } = globalThis.MEETINGS, RT = globalThis.ROUTINES;
 const HOUR = 50, SHORTEST = 24; // altura de uma hora; em minutos, o bloco mais baixo que cabe um nome
 
 export const mondayOf = (date) => addDays(date, -((weekday(date) + 6) % 7));
 const longDay = (date) => `${WEEKDAYS[weekday(date)]}, ${+date.slice(8)} de ${MONTHS[+date.slice(5, 7) - 1]}`;
 
-/** Segunda a sexta; sábado e domingo entram quando têm reunião, são hoje ou estão escolhidos. */
-export function weekDays(week, selected, now) {
-  const days = Array.from({ length: 7 }, (_, i) => globalThis.MEETINGS.day(week.meetings, addDays(week.start, i), now));
-  return days.filter((d, i) => i < 5 || d.timed.length || d.allDay.length || d.isToday || d.date === selected);
+/** Rotinas da semana aberta, com o que ainda está só no aparelho, e as sugestões de horário. */
+export function routinesOf(week, now) {
+  const w = RT.week(week.routines || { start: week.start, items: [], off: [], rest: [], leave: null }, week.start, week.at);
+  return { w, sug: RT.suggest(w, week.meetings, now) };
+}
+/** Treinos do dia: os feitos com horário, as sugestões e, à parte, os feitos sem horário. */
+function training({ w, sug }, date) {
+  const timed = [], loose = [];
+  for (const r of w.items) {
+    const m = r.marks.find((x) => x.date === date), fit = sug[r.id].days[date];
+    if (m?.start) { const from = RT.minutes(m.start); timed.push({ r, from, to: Math.min(1440, from + m.minutes), done: true }); } else if (m) loose.push(r);
+    else if (fit) timed.push({ r, ...fit, urgent: sug[r.id].urgent });
+  }
+  return { timed, loose };
+}
+
+/** Segunda a sexta; sábado e domingo entram quando têm reunião ou treino, são hoje ou estão escolhidos. */
+export function weekDays(week, selected, now, routines = routinesOf(week, now)) {
+  const days = Array.from({ length: 7 }, (_, i) => {
+    const date = addDays(week.start, i), d = globalThis.MEETINGS.day(week.meetings, date, now), t = training(routines, date);
+    return { ...d, loose: t.loose, trained: t.timed, blocks: [...d.timed, ...t.timed].sort((a, b) => a.from - b.from || a.to - b.to) };
+  });
+  return days.filter((d, i) => i < 5 || d.blocks.length || d.allDay.length || d.loose.length || d.isToday || d.date === selected);
 }
 
 /** Reuniões ao mesmo tempo ficam lado a lado: cada uma recebe a faixa e em quantas a largura se divide. */
@@ -56,31 +75,36 @@ export function center(d) {
   return d.upcoming ? [span(d.upcoming.from - d.now), "até a próxima", tail] : ["Livre", "pelo resto do dia", ""];
 }
 
-function dial(d) {
-  const first = dialStart(d.timed), last = first + 12, [big, text, detail] = center(d), now = d.now / 60;
+/** `middle` troca o texto do centro quando não há calendário ligado. */
+function dial(d, middle) {
+  const first = dialStart(d.blocks), last = first + 12, [big, text, detail] = middle || center(d), now = d.now / 60;
   const ticks = Array.from({ length: 48 }, (_, i) => `<path class="${i % 4 ? "" : "h"}" d="M${at(i / 4, i % 4 ? 138 : 134)}L${at(i / 4, 144)}"/>`).join("");
   const hours = Array.from({ length: 12 }, (_, i) => { const [x, y] = at(first + i, 171).split(" "); return `<text class="hr" x="${x}" y="${+y + 5}">${first + i}</text>`; }).join("");
   // uma volta completa seria um arco vazio; reunião de poucos minutos ainda precisa aparecer
   const arcs = d.timed.map((m) => [Math.max(first, m.from / 60), Math.min(last - 0.02, Math.max(m.to, m.from + 5) / 60), m]).filter(([a, b]) => b > a)
     .map(([a, b, m]) => `<path class="ac ${m.state === "past" ? "past" : ""}" d="${arc(a, b, 119)}"><title>${esc(m.title)}</title></path>`).join("");
+  const trained = d.trained.map((t) => [Math.max(first, t.from / 60), Math.min(last - 0.02, t.to / 60), t]).filter(([a, b]) => b > a)
+    .map(([a, b, t]) => `<path class="${t.done ? "ac" : `sg ${t.urgent ? "ur" : ""}`}" style="stroke:${t.r.color}" d="${t.done ? arc(a, b, 119) : `${arc(a, b, 127)}L${at(b, 111)}A111 111 0 0 0 ${at(a, 111)}Z`}"><title>${esc(t.r.name)}${t.done ? "" : ", sugestão"}</title></path>`).join("");
   const hand = d.isToday && now >= first && now < last ? `<path class="hn" d="M${at(now, 108)}L${at(now, 150)}"/><circle class="pt" cx="${at(now, 150).split(" ")[0]}" cy="${at(now, 150).split(" ")[1]}" r="6.5"/>` : "";
-  return `<svg class="re-c" viewBox="10 10 380 380" role="img" aria-label="${big} ${text}${detail ? `, ${detail}` : ""}"><circle class="rm" cx="200" cy="200" r="150"/><g class="tk">${ticks}</g>${arcs}${hours}${hand}<circle class="ce" cx="200" cy="200" r="94"/><text class="b1" x="200" y="${detail ? 190 : 200}">${big}</text><text class="b2" x="200" y="${detail ? 214 : 224}">${text}</text>${detail ? `<text class="b3" x="200" y="234">${detail}</text>` : ""}</svg>`;
+  return `<svg class="re-c" viewBox="10 10 380 380" role="img" aria-label="${big} ${text}${detail ? `, ${detail}` : ""}"><circle class="rm" cx="200" cy="200" r="150"/><g class="tk">${ticks}</g>${arcs}${trained}${hours}${hand}<circle class="ce" cx="200" cy="200" r="94"/><text class="b1" x="200" y="${detail ? 190 : 200}">${big}</text><text class="b2" x="200" y="${detail ? 214 : 224}">${text}</text>${detail ? `<text class="b3" x="200" y="234">${detail}</text>` : ""}</svg>`;
 }
 
 // ------------------------------------------------------------ semana
 function grid(days, selected, notes) {
-  const all = days.flatMap((d) => d.timed);
+  const all = days.flatMap((d) => d.blocks);
   const first = Math.min(8, ...all.map((m) => Math.floor(m.from / 60))), last = Math.max(18, ...all.map((m) => Math.min(24, Math.ceil(Math.max(m.to, m.from + SHORTEST) / 60))));
   const y = (min) => (min / 60 - first) * HOUR, today = days.find((d) => d.isToday), n = days.length;
-  const block = ({ m, lane, of }) => {
+  const block = (date) => ({ m, lane, of }) => {
     const height = Math.max(m.to - m.from, SHORTEST) / 60 * HOUR - 3, low = height < 40;
-    return `<button class="re-b ${m.state === "past" ? "past" : ""} ${low ? "lo" : ""}" data-a="meeting" data-v="${m.index}" title="${esc(m.title)}" style="top:${(y(m.from) + 1).toFixed(1)}px;height:${height.toFixed(1)}px;left:${(lane / of * 100).toFixed(2)}%;width:calc(${(100 / of).toFixed(2)}% - ${lane + 1 === of ? 8 : 3}px)"><b>${esc(m.title)}</b>${low ? `<span class="vh">${clock(m.from)}</span>` : `<small>${clock(m.from)} a&nbsp;${clock(m.to % 1440)}</small>`}</button>`;
+    const place = `top:${(y(m.from) + 1).toFixed(1)}px;height:${height.toFixed(1)}px;left:${(lane / of * 100).toFixed(2)}%;width:calc(${(100 / of).toFixed(2)}% - ${lane + 1 === of ? 8 : 3}px)`;
+    if (m.r) return `<button class="re-b rt ${m.done ? "" : `sg ${m.urgent ? "ur" : ""}`} ${low ? "lo" : ""}" data-a="${m.done ? "rt-open" : "rt-slot"}" data-v="${m.r.id}|${date}" title="${esc(m.r.name)}${m.done ? "" : ", sugestão"}" style="--c:${m.r.color};${place}"><b>${esc(m.r.name)}</b>${low ? `<span class="vh">${m.done ? "feito" : "sugestão"} às ${clock(m.from)}</span>` : `<small>${m.done ? `${clock(m.from)} a&nbsp;${clock(m.to % 1440)}` : "sugestão"}</small>`}</button>`;
+    return `<button class="re-b ${m.state === "past" ? "past" : ""} ${low ? "lo" : ""}" data-a="meeting" data-v="${m.index}" title="${esc(m.title)}" style="${place}"><b>${esc(m.title)}</b>${low ? `<span class="vh">${clock(m.from)}</span>` : `<small>${clock(m.from)} a&nbsp;${clock(m.to % 1440)}</small>`}</button>`;
   };
-  return `<div class="re-w" style="--n:${n}"><div class="re-h"><span></span>${days.map((d) => `<button data-a="day" data-v="${d.date}" aria-pressed="${d.date === selected}" class="${d.isToday ? "td" : ""}"><b>${+d.date.slice(8)}</b><span>${WEEKDAYS[weekday(d.date)]}</span></button>`).join("")}</div>${
-    notes.some((x) => x) ? `<div class="re-n"><span></span>${notes.map((x) => `<div>${x}</div>`).join("")}</div>` : ""}<div class="re-g" style="height:${(last - first) * HOUR + 1}px"><div>${Array.from({ length: last - first + 1 }, (_, i) => `<span style="top:${i * HOUR - 8}px">${first + i}:00</span>`).join("")}</div>${days.map((d) => `<div class="${d.date === selected ? "on" : ""}">${lanes(d.timed).map(block).join("")}${d === today && d.now >= first * 60 && d.now <= last * 60 ? `<i class="re-now" style="top:${y(d.now).toFixed(1)}px"></i>` : ""}</div>`).join("")}</div></div>`;
+  return `<div class="re-w" style="--n:${n}"><div class="re-h"><span></span>${days.map((d) => `<button data-a="day" data-v="${d.date}" aria-pressed="${d.date === selected}" class="${d.isToday ? "td" : ""}"><b>${+d.date.slice(8)}</b><span>${WEEKDAYS[weekday(d.date)].slice(0, 3)}<i>${WEEKDAYS[weekday(d.date)].slice(3)}</i></span></button>`).join("")}</div>${
+    notes.some((x) => x) ? `<div class="re-n"><span></span>${notes.map((x) => `<div>${x}</div>`).join("")}</div>` : ""}<div class="re-g" style="height:${(last - first) * HOUR + 1}px"><div>${Array.from({ length: last - first + 1 }, (_, i) => `<span style="top:${i * HOUR - 8}px">${first + i}:00</span>`).join("")}</div>${days.map((d) => `<div class="${d.date === selected ? "on" : ""}">${lanes(d.blocks).map(block(d.date)).join("")}${d === today && d.now >= first * 60 && d.now <= last * 60 ? `<i class="re-now" style="top:${y(d.now).toFixed(1)}px"></i>` : ""}</div>`).join("")}</div></div>`;
 }
 
-const strip = (days, selected, holidays) => `<div class="re-s" style="--n:${days.length}">${days.map((d) => `<button data-a="day" data-v="${d.date}" aria-pressed="${d.date === selected}" aria-label="${longDay(d.date)}, ${d.timed.length ? plural(d.timed.length) : "sem reuniões"}" class="${holidays.has(d.date) ? "h" : ""} ${d.isToday ? "td" : ""}"><small>${INITIALS[weekday(d.date)]}</small><b>${+d.date.slice(8)}</b><span>${"<i></i>".repeat(Math.min(d.timed.length, 6))}</span></button>`).join("")}</div>`;
+const strip = (days, selected, holidays) => `<div class="re-s" style="--n:${days.length}">${days.map((d) => `<button data-a="day" data-v="${d.date}" aria-pressed="${d.date === selected}" aria-label="${longDay(d.date)}, ${[d.timed.length ? plural(d.timed.length) : "sem reuniões", ...[...d.trained.filter((t) => t.done).map((t) => t.r), ...d.loose].map((r) => `${esc(r.name)} feito`)].join(", ")}" class="${holidays.has(d.date) ? "h" : ""} ${d.isToday ? "td" : ""}"><small>${INITIALS[weekday(d.date)]}</small><b>${+d.date.slice(8)}</b><span>${[...d.timed.map(() => "<i></i>"), ...[...d.trained.filter((t) => t.done).map((t) => t.r), ...d.loose].map((r) => `<i style="background:${r.color}"></i>`)].slice(0, 7).join("")}</span></button>`).join("")}</div>`;
 
 export const weekTitle = (state, now) => { const days = weekDays(state.week || { start: mondayOf(state.date), meetings: [] }, state.date, now); return `${+days[0].date.slice(8)} a ${+days.at(-1).date.slice(8)}`; };
 
@@ -91,17 +115,21 @@ export function agendaHTML(state, now) {
   if (!week) return '<div class="be"><p class="mut">Abrindo…</p></div>';
   const { calendar } = week, start = week.start;
   const back = date === now.date ? "" : '<button class="lk" data-a="today">Voltar a hoje</button>';
-  if (!calendar) return `<section class="bx kx"><header class="bh"><h2>Reuniões</h2></header><div class="re-0"><h3>Traga suas reuniões do Outlook</h3><p>O Orbita lê o link do seu calendário e se atualiza sozinho. Ele só lê: nada muda no Outlook.</p>${STEPS}<button class="btn go" data-a="calendar">Colar o link</button></div></section><div class="kz"></div>`;
-  const days = weekDays(week, date, now), holidays = new Map(week.holidays.map((h) => [h.date, h]));
+  const routines = routinesOf(week, now), { w, sug } = routines;
+  if (!calendar && !w.items.length) return `<section class="bx kx"><header class="bh"><h2>Agenda</h2></header><div class="re-0"><h3>Crie uma rotina</h3><p>Academia, corrida, leitura: escolha quantas vezes por semana. O Orbita acompanha a meta e sugere onde o próximo cabe.</p><button class="btn go" data-a="rt-new">+ Rotina</button></div><div class="re-0"><h3>Traga suas reuniões do Outlook</h3><p>O Orbita lê o link do seu calendário e se atualiza sozinho. Ele só lê: nada muda no Outlook.</p>${STEPS}<button class="btn go" data-a="calendar">Colar o link</button></div></section><div class="kz"></div>`;
+  const days = weekDays(week, date, now, routines), holidays = new Map(week.holidays.map((h) => [h.date, h]));
   const day = days.find((d) => d.date === date), total = days.reduce((a, d) => a + d.total, 0), n = days.reduce((a, d) => a + d.timed.length, 0);
-  const note = (d) => [holidays.has(d.date) ? `<b>${esc(holidays.get(d.date).name)}</b>` : "", ...d.allDay.map((m) => `<button data-a="meeting" data-v="${m.index}" title="${esc(m.title)}">${esc(m.title)}</button>`)].join("");
-  const out = calendar.until && (start > calendar.until || addDays(start, 6) < calendar.from);
-  const weekText = out ? `Reuniões guardadas de ${shortDate(calendar.from, 0)} a ${shortDate(calendar.until, 0)}` : n ? `${plural(n)}, ${span(total)}` : "Nenhuma reunião";
+  const note = (d) => [holidays.has(d.date) ? `<b>${esc(holidays.get(d.date).name)}</b>` : "", ...d.allDay.map((m) => `<button data-a="meeting" data-v="${m.index}" title="${esc(m.title)}">${esc(m.title)}</button>`),
+    ...d.loose.map((r) => `<button class="rt" style="--c:${r.color}" data-a="rt-open" data-v="${r.id}|${d.date}" title="${esc(r.name)}, feito">${esc(r.name)}</button>`)].join("");
+  const out = calendar?.until && (start > calendar.until || addDays(start, 6) < calendar.from);
+  const weekText = out ? `Reuniões guardadas de ${shortDate(calendar.from, 0)} a ${shortDate(calendar.until, 0)}` : n ? `${plural(n)}, ${span(total)}` : calendar ? "Nenhuma reunião" : "";
+  const [made, goal] = RT.total(w), middle = calendar ? null : [`${made} de ${goal}`, "feitos na semana", ""];
+  const mine = `<section class="re-r" aria-label="Rotinas"><header><h3>Rotinas${w.items.length ? ` de ${date === now.date ? "hoje" : `${WEEKDAYS[weekday(date)].toLowerCase()}, ${+date.slice(8)}`}` : ""}</h3><button class="lk" data-a="rt-new">+ Rotina</button></header>${w.items.length ? RT.rows(w, sug, date, now) : '<p class="mut">Academia, corrida, leitura: escolha quantas vezes por semana.</p>'}</section>${calendar ? "" : '<p class="re-l"><button class="lk" data-a="calendar">Ligar a agenda do Outlook</button></p>'}`;
   const alert = stale(calendar, now.date);
   return `<section class="bx kx"><header class="bh"><h2 class="re-d">Semana de ${+start.slice(8)} de ${MONTHS[+start.slice(5, 7) - 1]}</h2><span class="re-d">${weekText}</span><h2 class="re-m">${longDay(date)}</h2><span class="re-m r">${back ? "" : count(day)}</span>${back}</header>
     ${alert ? `<div class="pt-al a-wait"><span>${esc(alert)}</span><button class="pt-l" data-a="calendar">Trocar o link</button></div>` : ""}
     ${strip(days, date, holidays)}
-    <div class="re-x"><div class="re-1 ${day.isToday ? "td" : ""}"><header class="re-d"><h3>${WEEKDAYS[weekday(date)]}, ${+date.slice(8)}</h3><span>${count(day)}</span></header>${note(day) ? `<div class="re-m re-t">${note(day)}</div>` : ""}${dial(day)}${day.timed.length ? rows(day) : ""}${out ? `<p class="re-m pt-n">${weekText}.</p>` : ""}</div>${grid(days, date, days.map(note))}</div></section><div class="kz"></div>`;
+    <div class="re-x"><div class="re-1 ${day.isToday ? "td" : ""}"><header class="re-d"><h3>${WEEKDAYS[weekday(date)]}, ${+date.slice(8)}</h3><span>${count(day)}</span></header>${note(day) ? `<div class="re-m re-t">${note(day)}</div>` : ""}${dial(day, middle)}${day.timed.length ? rows(day) : ""}${out ? `<p class="re-m pt-n">${weekText}.</p>` : ""}${mine}</div>${grid(days, date, days.map(note))}</div></section><div class="kz"></div>`;
 }
 
 // ------------------------------------------------------------ janelas

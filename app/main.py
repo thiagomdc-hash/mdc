@@ -96,7 +96,7 @@ TRANSITIONS: dict[str, dict[str, str]] = {
     "closed": {"resume": "working"},
 }
 # Versão do app. Ao mudar, atualize também APP_VERSION em static/app.js e o CACHE em static/sw.js.
-APP_VERSION = "1.7.12"
+APP_VERSION = "1.7.13"
 
 WEEKDAYS_PT = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"]
 
@@ -1841,6 +1841,7 @@ def remove_user(email: str, _: str = Depends(require_admin)):
         conn.execute("DELETE FROM invited_emails WHERE email = ?", (email,))
         agents.forget(conn, f"google:{email}")
         planner.forget_calendar(conn, f"google:{email}")
+        planner.forget_routines(conn, f"google:{email}")
     return {"ok": True}
 
 
@@ -1935,9 +1936,23 @@ def planner_hours(conn: sqlite3.Connection, owner: str, start: str, end: str) ->
             "plans": worklog.item_totals(conn, owner, now_local())}
 
 
+def planner_workdays(conn: sqlite3.Connection, owner: str, start: str) -> dict:
+    """Para sugerir treinos na semana: os dias sem meta (`rest`) e a hora de saída de hoje (`leave`), prevista ou real."""
+    first, today = date.fromisoformat(start), now_local().date().isoformat()
+    last, settings = first + timedelta(days=6), get_settings(conn, owner)
+    hol = holidays_between(conn, first, last)
+    days = [first + timedelta(days=n) for n in range(7)]
+    leave = None
+    if start <= today <= last.isoformat():
+        d = _agent_day(conn, owner, None)
+        ts = d["last_event"]["ts"] if d["state"] == "closed" else d["expected_exit_with_lunch"] or d["expected_exit"]
+        leave = ts and ("24:00" if ts[:10] > today else ts[11:16])
+    return {"rest": [d.isoformat() for d in days if not target_minutes_for(d, settings, hol)], "leave": leave}
+
+
 # lê os links .ics das agendas de reuniões; a trava contra a rede interna é a mesma dos webhooks
 calendars = planner.Calendars(db, lambda: now_local(), TZ, lambda url: _is_safe_webhook_url(url))
-app.include_router(planner.create_router(db, identity, lambda: now_local(), planner_hours, calendars), prefix="/api/planner")
+app.include_router(planner.create_router(db, identity, lambda: now_local(), planner_hours, planner_workdays, calendars), prefix="/api/planner")
 
 
 # ---------------------------------------------------------------------------

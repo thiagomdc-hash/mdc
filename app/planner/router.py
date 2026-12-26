@@ -13,12 +13,14 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from .. import worklog
 from . import meetings
 from . import models as m
-from .store import Conflict, NotFound, Store
+from .routines import Routines, monday
+from .store import Conflict, NotFound, Store, shift
 from .transfer import export_data, import_data
 
 
-def create_router(db: Callable, identity: Callable, now_local: Callable, hours: Callable, calendars: meetings.Calendars) -> APIRouter:
-    """`hours(conn, dono, início, fim)` traz do Ponto as horas e as metas de cada dia."""
+def create_router(db: Callable, identity: Callable, now_local: Callable, hours: Callable, workdays: Callable, calendars: meetings.Calendars) -> APIRouter:
+    """Do Ponto: `hours(conn, dono, início, fim)` traz as horas e as metas de cada dia; `workdays`, os dias sem meta
+    e a hora de saída de hoje."""
     router = APIRouter(tags=["planner"])
 
     @contextmanager
@@ -56,7 +58,7 @@ def create_router(db: Callable, identity: Callable, now_local: Callable, hours: 
     def get_year(year: m.Year, who: Owner):
         with store(who) as s:
             data = s.year(year, today())
-            return {**data, "ponto": hours(s.conn, who, data["start"], data["end"]), "calendar": calendars.info(s.conn, who)}
+            return {**data, "routines": Routines(s, today()).all(), "ponto": hours(s.conn, who, data["start"], data["end"]), "calendar": calendars.info(s.conn, who)}
 
     @router.put("/settings")
     def put_settings(body: m.SettingsIn, who: Owner):
@@ -66,8 +68,12 @@ def create_router(db: Callable, identity: Callable, now_local: Callable, hours: 
     # ---------------------------------------------------------------- agenda de reuniões
     def agenda(who: str, start: str, end: str) -> dict:
         with store(who) as s:
-            return {"today": today(), "start": start, "end": end, "calendar": calendars.info(s.conn, who),
-                    "meetings": meetings.between(s.conn, who, start, end), "holidays": [h for h in s.holidays(int(start[:4])) if start <= h["date"] <= end]}
+            week, holidays = monday(start), s.holidays(int(start[:4]))
+            ponto = workdays(s.conn, who, week)
+            rest = {*ponto["rest"], *(h["date"] for h in holidays if h["kind"] == "holiday" and week <= h["date"] <= shift(week, 6))}
+            return {"today": today(), "start": start, "end": end, "routines": {**Routines(s, today()).week(week), "rest": sorted(rest), "leave": ponto["leave"]},
+                    "calendar": calendars.info(s.conn, who),
+                    "meetings": meetings.between(s.conn, who, start, end), "holidays": [h for h in holidays if start <= h["date"] <= end]}
 
     @router.get("/agenda")
     def get_agenda(start: m.IsoDate, who: Owner, days: Annotated[int, Query(ge=1, le=31)] = 7):
@@ -75,7 +81,9 @@ def create_router(db: Callable, identity: Callable, now_local: Callable, hours: 
 
     @router.get("/agenda/today")
     def get_agenda_today(who: Owner):
-        return agenda(who, today(), today())
+        """A semana inteira: as sugestões de treino de hoje dependem dos outros dias."""
+        start = monday(today())
+        return agenda(who, start, (date.fromisoformat(start) + timedelta(days=6)).isoformat())
 
     @router.put("/calendar")
     def put_calendar(body: m.CalendarIn, who: Owner):
@@ -96,6 +104,34 @@ def create_router(db: Callable, identity: Callable, now_local: Callable, hours: 
     def delete_calendar(who: Owner):
         with store(who) as s:
             meetings.forget(s.conn, who)
+        return {"ok": True}
+
+    # ---------------------------------------------------------------- rotinas
+    @router.post("/routines", status_code=201)
+    def add_routine(body: m.RoutineIn, who: Owner):
+        with store(who) as s:
+            return Routines(s, today()).save(body)
+
+    @router.put("/routines/{row_id}")
+    def put_routine(row_id: RowId, body: m.RoutineIn, who: Owner):
+        with store(who) as s:
+            return Routines(s, today()).save(body, row_id)
+
+    @router.put("/routines/{row_id}/marks/{day}")
+    def put_mark(row_id: RowId, day: m.IsoDate, body: m.MarkIn, who: Owner):
+        with store(who) as s:
+            return Routines(s, today()).mark(row_id, day, body)
+
+    @router.delete("/routines/{row_id}/marks/{day}")
+    def delete_mark(row_id: RowId, day: m.IsoDate, who: Owner):
+        with store(who) as s:
+            Routines(s, today()).unmark(row_id, day)
+        return {"ok": True}
+
+    @router.put("/routines/{row_id}/makeup")
+    def put_makeup(row_id: RowId, body: m.MakeupIn, who: Owner):
+        with store(who) as s:
+            Routines(s, today()).answer(row_id, body)
         return {"ok": True}
 
     # ---------------------------------------------------------------- tipos
@@ -185,7 +221,7 @@ def create_router(db: Callable, identity: Callable, now_local: Callable, hours: 
 
     for path, table in (("events", "planner_events"), ("work-periods", "planner_work_periods"),
                         ("plans", "planner_plan_categories"), ("plan-items", "planner_plan_items"),
-                        ("plan-subitems", "planner_plan_subitems")):
+                        ("plan-subitems", "planner_plan_subitems"), ("routines", "planner_routines")):
         add_delete(path, table)
 
     # ---------------------------------------------------------------- levar e trazer

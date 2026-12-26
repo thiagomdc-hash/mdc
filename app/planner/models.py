@@ -69,6 +69,7 @@ class SettingsIn(BaseModel):
 class TypeIn(BaseModel):
     name: Name
     color: Color
+    pause_routines: Optional[bool] = None  # quem não envia mantém; num tipo novo, vale o nome (Férias, Viagem)
     event_ids: list[int] = Field(default_factory=list, max_length=5000)  # datas que voltam a usar o tipo ao desfazer
 
 
@@ -142,6 +143,64 @@ class CalendarIn(BaseModel):
     url: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
 
 
+def _time(value: str) -> str:
+    if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", value):
+        raise ValueError("Use um horário no formato HH:MM.")
+    return value
+
+
+def _monday(value: str) -> str:
+    if date.fromisoformat(_iso(value)).weekday():
+        raise ValueError("A semana começa na segunda-feira.")
+    return value
+
+
+Time = Annotated[str, AfterValidator(_time)]
+Monday = Annotated[str, AfterValidator(_monday)]
+
+
+class RoutineIn(BaseModel):
+    name: Name
+    color: Color
+    goal: int = Field(ge=1, le=7)  # vezes por semana
+    minutes: int = Field(60, ge=10, le=240)
+    prefer: Literal["any", "morning", "lunch", "evening"] = "any"
+    paused: bool = False
+
+
+class MarkIn(BaseModel):
+    start: Optional[Time] = None
+    minutes: Optional[int] = Field(None, ge=1, le=1440)
+
+
+class MakeupIn(BaseModel):
+    week: Monday
+    accept: Optional[bool] = None
+
+
+class TransferGoal(BaseModel):
+    week: Monday
+    goal: int = Field(ge=0, le=7)
+
+
+class TransferMark(BaseModel):
+    date: IsoDate
+    start: Optional[Time] = None
+    minutes: int = Field(ge=1, le=1440)
+
+
+class TransferMakeup(BaseModel):
+    week: Monday
+    accepted: bool
+
+
+class TransferRoutine(RoutineIn):
+    since: IsoDate
+    goals: list[TransferGoal] = Field(default_factory=list, max_length=5000)
+    marks: list[TransferMark] = Field(default_factory=list, max_length=20000)
+    makeups: list[TransferMakeup] = Field(default_factory=list, max_length=5000)
+
+
 class CarryIn(BaseModel):
     year: Year
 
@@ -149,6 +208,7 @@ class CarryIn(BaseModel):
 class TransferType(BaseModel):
     name: Name
     color: Color
+    pause_routines: Optional[bool] = None
 
 
 class TransferEvent(Period):
@@ -167,6 +227,7 @@ class Transfer(BaseModel):
     events: list[TransferEvent] = Field(default_factory=list, max_length=5000)
     work_periods: list[WorkPeriodIn] = Field(default_factory=list, max_length=500)
     plans: list[PlanIn] = Field(default_factory=list, max_length=1000)
+    routines: list[TransferRoutine] = Field(default_factory=list, max_length=30)
 
 
 def check_inside(title: str, start: Optional[str], end: Optional[str],

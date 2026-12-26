@@ -59,7 +59,7 @@ export function show(ctx, title, body, { save, remove, head, left = "", kind = "
 }
 
 /** Grava e prepara o "Desfazer": criar desfaz excluindo; alterar, com os dados de antes; excluir, criando de novo. */
-const create = async (path, body, message) => {
+export const create = async (path, body, message) => {
   const made = await request("POST", path, body), base = `/${path.split("/").pop() === "items" ? "plan-items" : path.split("/").pop() === "subitems" ? "plan-subitems" : path.slice(1)}`;
   return { message, undo: () => request("DELETE", `${base}/${made.id}`) };
 };
@@ -143,9 +143,9 @@ export function openWorkPeriod(ctx, period) {
 }
 
 export function openType(ctx, type) {
-  const read = () => ({ name: text("#ft", "Preencha o nome."), color: $("#fc").value });
-  const before = type && pick(type, ["name", "color"]);
-  show(ctx, type ? "Editar tipo" : "Novo tipo", `${field("ft", "Nome", type?.name || "", 60)}<label>Cor<input type="color" id="fc" value="${type?.color || "#6a63a0"}"></label>${type && !type.kind ? '<p class="mut" style="margin-top:10px">Ao excluir, as datas deste tipo continuam, em cinza.</p>' : ""}`, {
+  const read = () => ({ name: text("#ft", "Preencha o nome."), color: $("#fc").value, pause_routines: $("#fr").checked });
+  const before = type && pick(type, ["name", "color", "pause_routines"]);
+  show(ctx, type ? "Editar tipo" : "Novo tipo", `${field("ft", "Nome", type?.name || "", 60)}<label>Cor<input type="color" id="fc" value="${type?.color || "#6a63a0"}"></label><label class="p-cc fo"><input type="checkbox" id="fr" ${type?.pause_routines ? "checked" : ""}><span>Pausar rotinas nestes dias<small>A meta da semana diminui na proporção</small></span></label>${type && !type.kind ? '<p class="mut" style="margin-top:10px">Ao excluir, as datas deste tipo continuam, em cinza.</p>' : ""}`, {
     save: () => (type ? change(`/types/${type.id}`, read(), before, "Tipo alterado.") : create("/types", read(), "Tipo criado.")),
     remove: type && !type.kind && (async () => {
       const { event_ids } = await request("DELETE", `/types/${type.id}`);
@@ -160,7 +160,15 @@ const otherColor = (value) => {
   const own = !PLAN_COLORS.some(([c]) => c === value);
   return `<label title="Outra cor" class="oc ${own ? "" : "em"}"><input type="radio" name="co" value="${own ? value : ""}" tabindex="-1" aria-hidden="true" ${own ? "checked" : ""}><i style="--c:${own ? value : "transparent"}"></i><input type="color" id="co" value="${own ? value : "#4b678c"}" aria-label="Outra cor"></label>`;
 };
-const colorField = (value) => `<fieldset class="cf"><legend>Cor</legend>${PLAN_COLORS.map(([c, name]) => `<label title="${name}"><input type="radio" name="co" value="${c}" aria-label="${name}" ${c === value ? "checked" : ""}><i style="--c:${c}"></i></label>`).join("")}${otherColor(value)}</fieldset>`;
+export const colorField = (value) => `<fieldset class="cf"><legend>Cor</legend>${PLAN_COLORS.map(([c, name]) => `<label title="${name}"><input type="radio" name="co" value="${c}" aria-label="${name}" ${c === value ? "checked" : ""}><i style="--c:${c}"></i></label>`).join("")}${otherColor(value)}</fieldset>`;
+/** Escolher outra cor marca a última bolinha com ela. */
+export const bindColor = () => {
+  $("#co").oninput = $("#co").onclick = ({ target }) => {
+    const box = target.closest("label"), radio = box.querySelector("[type=radio]");
+    box.classList.remove("em"); radio.checked = true; radio.value = target.value;
+    box.querySelector("i").style.setProperty("--c", target.value);
+  };
+};
 const SUB = ["title", "start", "end", "done"], SUB_ALL = [...SUB, "note", "checks"];  // sem os dois últimos, o servidor mantém os gravados
 const itemFields = (i) => pick(i, ["title", "note", "status", "personal", "start", "end"]);
 export const findItem = (data, id) => { for (const plan of allPlans(data)) for (const item of plan.items) if (item.id === +id) return { plan, item, partial: !data.plans.includes(plan) }; return {}; };
@@ -187,11 +195,7 @@ export function openPlan(ctx, plan) {
       return erase(`/plans/${plan.id}`, "/plans", { year, name: plan.name, color: plan.color, position: data.plans.indexOf(plan), items }, "Categoria excluída.");
     }),
   });
-  $("#co").oninput = $("#co").onclick = ({ target }) => {
-    const box = target.closest("label"), radio = box.querySelector("[type=radio]");
-    box.classList.remove("em"); radio.checked = true; radio.value = target.value;
-    box.querySelector("i").style.setProperty("--c", target.value);
-  };
+  bindColor();
 }
 
 export function openItem(ctx, { plan, item, partial, status }) {

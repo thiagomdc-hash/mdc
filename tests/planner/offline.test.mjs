@@ -23,7 +23,7 @@ test("abre a cópia, mostra de quando é e se atualiza quando a internet volta",
   await page.reload(); await page.waitForSelector(".tw"); await page.waitForSelector(NOTICE);
   assert.match(await page.textContent(NOTICE), /Sem internet.*cópia de hoje, 12:0\d/s);
   assert.match(await page.textContent("#hd"), /Faltam 7 dias/);
-  await page.click('#tabs a:text-is("Planos")'); await page.waitForSelector(".kk"); await page.waitForSelector(NOTICE);
+  await page.click('#tabs span:text-is("Planos")'); await page.waitForSelector(".kk"); await page.waitForSelector(NOTICE);
   const plan = await app.call("POST", "/api/planner/plans", { year: 2026, name: "Vinda de fora" });
   await context.setOffline(false);
   await page.waitForSelector("text=Vinda de fora"); await page.waitForSelector(NOTICE, { state: "detached" });

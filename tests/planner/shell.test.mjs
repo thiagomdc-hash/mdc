@@ -10,20 +10,38 @@ const hash = (page) => page.evaluate(() => location.hash || "#/");
 const title = (page) => page.textContent("#yl");
 const titled = (page, text) => page.waitForFunction((t) => document.querySelector("#yl")?.textContent === t, text);
 
-test("cada espaço volta na última tela", opts, async () => {
+test("o menu do computador leva às cinco telas", opts, async () => {
   const page = await app.open();
   await titled(page, "Hoje");
-  await page.click('#tabs a:text-is("Relatórios")'); await titled(page, "Relatórios");
-  await page.click('#esp a:text-is("Planner")'); await titled(page, "2026");
-  await page.click('#esp a:text-is("Ponto")'); await titled(page, "Relatórios");
-  assert.equal(await hash(page), "#/reports");
+  await page.click('#tabs span:text-is("Relatórios")'); await titled(page, "Relatórios");
+  await page.click('#tabs span:text-is("Ano")'); await titled(page, "2026");
+  await page.click('#tabs span:text-is("Ponto")'); await titled(page, "Hoje");
   await page.goBack(); await titled(page, "2026");
   await page.goBack(); await titled(page, "Relatórios");
-  assert.equal(await page.getAttribute('#esp a:text-is("Ponto")', "aria-current"), "true");
+  assert.equal(await hash(page), "#/reports");
+  assert.equal(await page.getAttribute('#tabs a:has(span:text-is("Relatórios"))', "aria-current"), "page");
+  assert.deepEqual(await page.$$eval("#tabs a", (a) => a.map((x) => x.textContent)), ["Ponto", "Relatórios", "Ano", "Planos", "Agenda"]);
   assert.deepEqual(page.errors, []);
 });
 
-test("no celular, a barra de baixo leva às quatro telas", opts, async () => {
+test("menu, título e botões cabem na mesma linha sem se encostar", opts, async () => {
+  await Promise.all([800, 900, 1099, 1100, 1280].map(async (width) => {
+    const page = await app.open("", { width });
+    for (const to of ["#/", "#/reports", "#/planos", "#/agenda", "#/settings"]) {
+      await page.evaluate((h) => { location.hash = h; }, to); await page.waitForTimeout(250); await page.waitForSelector("#v .bx");
+      const bad = await page.evaluate(() => {
+        // com o botão das sugestões dos agentes, o cabeçalho fica no seu maior tamanho
+        if (!document.querySelector(".sg-b")) document.querySelector("#upd").insertAdjacentHTML("beforebegin", '<button class="gr sg-b">1</button>');
+        const all = [...document.querySelectorAll("header.row > :not(.tabs,.grow), #tabs a")].map((e) => [e.textContent.trim() || e.id || e.className, e.getBoundingClientRect()]);
+        const row = document.querySelector("header.row").getBoundingClientRect();
+        return [...all.flatMap(([a, x], i) => all.slice(i + 1).filter(([, y]) => Math.min(x.right, y.right) - Math.max(x.left, y.left) > 0.5).map(([b]) => `${a} / ${b}`)), ...all.filter(([, x]) => x.right > row.right + 0.5).map(([a]) => `${a} saiu`), ...(document.documentElement.scrollWidth > innerWidth ? ["rolagem"] : [])];
+      });
+      assert.deepEqual(bad, [], `${width} ${to}`);
+    }
+  }));
+});
+
+test("no celular, a barra de baixo leva às cinco telas", opts, async () => {
   const page = await app.open("", { width: 390 });
   const boxes = await page.$$eval("#pb a", (a) => a.map((x) => [x.textContent.trim(), x.getBoundingClientRect().height, x.getBoundingClientRect().width]));
   assert.deepEqual(boxes.map((b) => b[0]), ["Ponto", "Relatórios", "Ano", "Planos", "Agenda"]);
@@ -35,9 +53,9 @@ test("no celular, a barra de baixo leva às quatro telas", opts, async () => {
 test("falha do Planner não atinge o Ponto", opts, async () => {
   const page = await app.open();
   await page.context().route("**/planner/planner.js", (r) => r.fulfill({ status: 500, body: "erro" }));
-  await page.click('#esp a:text-is("Planner")');
+  await page.click('#tabs span:text-is("Ano")');
   await page.waitForSelector("text=Não foi possível abrir o Planner");
-  await page.click('#esp a:text-is("Ponto")');
+  await page.click('#tabs span:text-is("Ponto")');
   await page.click("#b-play"); await page.waitForSelector("#b-pause");
   await page.click("#b-pause");
   let state;

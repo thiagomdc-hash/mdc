@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { closeBrowser, skip, start, workday } from "./browser.mjs";
 import "../../app/static/meetings.js";
+import "../../app/static/routines.js";
 import { center, dialStart, lanes, mondayOf, weekDays } from "../../app/static/planner/agenda.js";
 
 const NOW = { date: "2026-12-23", min: 9 * 60 + 40 }, M = globalThis.MEETINGS;
