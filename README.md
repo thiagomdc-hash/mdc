@@ -409,7 +409,8 @@ não são afetados: eles continuam usando o `API_TOKEN`.
 # atualizar
 git pull && docker compose --profile https up -d --build
 
-# o app já guarda uma cópia por dia em /data/backups (as 14 últimas; BACKUP_KEEP muda, 0 desativa).
+# o app já guarda uma cópia por dia em /data/backups (os 14 últimos dias; BACKUP_KEEP muda, 0 desativa)
+# e mais uma, `orbita-<dia>-antes-<versão>.db`, quando sobe numa versão diferente.
 # Elas ficam no mesmo disco do banco. Para ter uma cópia fora dele, no cron de outra máquina:
 0 23 * * * curl -fsS -H "Authorization: Bearer SEU_API_TOKEN" https://SEU_DOMINIO/api/backup -o ~/backups/ponto-$(date +\%F).db
 
@@ -492,7 +493,8 @@ Ajuste a atualização do KWGT para 1–5 min. O `STATUS_TOKEN` não consegue re
 
 ### 4.4 Notificações push (pausa longa, jornada esquecida, meta atingida)
 
-O servidor verifica a cada minuto e envia um webhook uma única vez por ocorrência. Com o app
+O servidor verifica a cada minuto e envia um webhook uma única vez por ocorrência. `WEBHOOK_URL` vale
+para o PIN, os administradores e a conta de `WIDGET_OWNER`; cada convidado informa o seu nos Ajustes. Com o app
 [ntfy](https://ntfy.sh) (gratuito):
 
 1. No app ntfy, assine um tópico difícil de adivinhar, ex.: `ponto-7f3a9c2e1b`.

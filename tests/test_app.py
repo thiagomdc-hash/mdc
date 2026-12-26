@@ -851,3 +851,123 @@ def test_backups_are_for_the_admin(client, monkeypatch):
     guest = TestClient(client.m.app, cookies={client.m.COOKIE_NAME: "x"})
     assert guest.get("/api/backups").status_code == 403
     assert guest.get("/api/backups/orbita-2026-12-14.db").status_code == 403
+
+
+# ---------------------------------------------------------------- falhas achadas na revisão (1.7.17)
+def _emails(m):
+    with m.db() as conn:
+        return {r["email"] for r in conn.execute("SELECT email FROM invited_emails")}
+
+
+def test_initial_guest_list_is_read_only_once(client):
+    m = client.m
+    assert _emails(m) == {"eu@example.com", "outro@example.com"}
+    assert client.delete("/api/users/outro@example.com").status_code == 200
+    m.init_db()  # o app reinicia
+    assert _emails(m) == {"eu@example.com"}
+    client.delete("/api/users/eu@example.com")
+    m.init_db()
+    assert _emails(m) == set()
+
+
+def _as(client, monkeypatch, who):
+    monkeypatch.setattr(client.m, "session_subject", lambda _c: who)
+    return TestClient(client.m.app, cookies={client.m.COOKIE_NAME: "x"})
+
+
+def test_server_webhook_is_not_given_to_guests(client, monkeypatch):
+    m, url = client.m, "https://ntfy.sh/do-servidor"
+    monkeypatch.setitem(m.DEFAULT_SETTINGS, "webhook_url", url)
+    monkeypatch.setattr(m, "ADMIN_EMAILS", {"adm@example.com"})
+    got = {who: _as(client, monkeypatch, who).get("/api/settings").json()["webhook_url"] for who in ("pin", "google:adm@example.com", "google:eu@example.com")}
+    assert got == {"pin": url, "google:adm@example.com": url, "google:eu@example.com": ""}
+    monkeypatch.setattr(m, "WIDGET_OWNER", "google:eu@example.com")  # a conta do widget é a de quem cuida do servidor
+    guest = _as(client, monkeypatch, "google:eu@example.com")
+    assert guest.get("/api/settings").json()["webhook_url"] == url
+    assert guest.put("/api/settings", json={"webhook_url": ""}).json()["webhook_url"] == ""
+
+
+def test_answers_say_which_account_they_are_for(client, monkeypatch):
+    assert "owner" not in client.get("/api/status?full=1").json()  # chave do widget: não diz de quem é
+    web = _as(client, monkeypatch, "google:eu@example.com")
+    assert web.get("/api/status?full=1").json()["owner"] == "google:eu@example.com"
+    r = web.post("/api/sync", json={"events": [_ev("de-outra-1", "play", "2026-12-14T08:00:00", owner="pin")]}).json()
+    assert (r["owner"], r["results"][0]["status"]) == ("google:eu@example.com", "other")
+    assert client.post("/api/login", json={"pin": "1234"}).json()["owner"] == "pin"
+
+
+def _friday_forgotten_and_monday(client):
+    _friday_open(client)
+    assert client.post("/api/action/play").status_code == 200  # pelo widget
+    at(client, 9, 0, day=21)
+
+
+def test_forgotten_journey_stays_out_of_the_hours(client):
+    _friday_forgotten_and_monday(client)
+    r = client.get("/api/report?start=2026-12-18&end=2026-12-21").json()
+    days = {d["date"]: d for d in r["days"]}
+    friday = days["2026-12-18"]
+    assert (friday["missing_end"], friday["worked_seconds"], friday["balance_seconds"], friday["first_in"]) == (True, 0, 0, "08:00")
+    assert not days["2026-12-21"]["missing_end"] and days["2026-12-21"]["worked_seconds"] == 3600
+    s = r["summary"]
+    assert (s["total_worked_seconds"], s["average_seconds"], s["days_worked"], s["bank_seconds"], s["missing_end"]) == (3600, 3600, 1, -7 * 3600, 1)
+    p = client.get("/api/day/2026-12-18").json()
+    assert (p["missing_end"], p["worked_seconds"], p["balance_seconds"], p["expected_exit"], p["next_start"]) == (True, 0, 0, None, "2026-12-21T08:00:00")
+    csv = client.get("/api/export/csv?month=2026-12").content.decode("utf-8-sig")
+    row = next(x for x in csv.splitlines() if x.startswith("18/12/2026"))
+    assert "Falta o fim da jornada" in row and ";00:00;" in row
+    year = client.get("/api/planner/year/2026").json()["ponto"]
+    assert "2026-12-18" not in year["days"] and year["missing"] == ["2026-12-18"]
+    # informado o fim, o dia volta às contas
+    _send(client, _ev("fim-sexta-1", "stop_end", "2026-12-18T17:00:00", manual=True))
+    d = client.get("/api/report?start=2026-12-18&end=2026-12-18").json()["days"][0]
+    assert (d["missing_end"], d["worked_seconds"], d["balance_seconds"]) == (False, 9 * 3600, 3600)
+
+
+def test_status_brings_the_forgotten_journey_behind_the_new_one(client):
+    _friday_open(client)
+    assert client.get("/api/status").json()["text"].startswith("Falta o fim da jornada de 18/12")
+    client.post("/api/action/play")
+    p = client.get("/api/status?full=1").json()
+    assert (p["work_date"], p["unfinished"]["work_date"], p["unfinished"]["missing_end"]) == ("2026-12-21", "2026-12-18", True)
+    r = _send(client, _ev("fim-sexta-2", "stop_end", "2026-12-18T17:00:00", manual=True))
+    assert r["results"][0]["status"] == "applied" and r["status"]["unfinished"] is None
+
+
+def test_version_change_keeps_a_fresh_copy(client):
+    import sqlite3
+    m = client.m
+    m.BACKUP_DIR.mkdir(exist_ok=True)
+    for f in m.BACKUP_DIR.iterdir():
+        f.unlink()
+    at(client, 0, 5)
+    m.startup_backup()
+    names = lambda: [f.name for f in m.backup_files()]
+    assert names() == ["orbita-2026-12-14.db"]
+    at(client, 9, 0)
+    client.post("/api/action/play")
+    m.startup_backup()
+    assert names() == ["orbita-2026-12-14.db"]  # reiniciou na mesma versão
+    m.APP_VERSION = "9.9.9"
+    m.startup_backup()
+    m.startup_backup()
+    assert names() == ["orbita-2026-12-14-antes-9.9.9.db", "orbita-2026-12-14.db"]
+    with sqlite3.connect(m.backup_files()[0]) as conn:
+        assert conn.execute("SELECT COUNT(*) FROM time_events").fetchone()[0] == 1
+    assert client.get("/api/backups/orbita-2026-12-14-antes-9.9.9.db").status_code == 200
+    for day in range(15, 28):
+        at(client, 0, 5, day=day)
+        m.daily_backup()
+    assert len({n[7:17] for n in names()}) == 14 and "orbita-2026-12-14.db" in names()  # guarda 14 dias, e não 14 arquivos
+    at(client, 0, 5, day=28)
+    m.daily_backup()
+    assert not [n for n in names() if "2026-12-14" in n]
+
+
+def test_portainer_stack_passes_every_documented_setting():
+    import pathlib
+    import re
+    root = pathlib.Path(__file__).parent.parent
+    documented = set(re.findall(r"^([A-Z_]+)=", (root / ".env.example").read_text(), re.M)) - {"DOMAIN"}
+    passed = set(re.findall(r"^      ([A-Z_]+):", (root / "docker-compose.portainer.yml").read_text(), re.M))
+    assert documented <= passed

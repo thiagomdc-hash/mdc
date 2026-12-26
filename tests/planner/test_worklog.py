@@ -219,3 +219,52 @@ def test_old_database_gains_the_flag(tmp_path, had_category_flag):
     conn.execute("UPDATE planner_plan_items SET personal = 0")
     planner.init(conn)  # ao reiniciar, não volta a copiar da categoria
     assert read() == [0, 0]
+
+
+# ---------------------------------------------------------------- limpar o dia (1.7.17)
+def kinds(c, day):
+    return [(t["kind"], t["ts"][5:16]) for t in ok(c.get(f"/api/day/{day}"))["tasks"]]
+
+
+def test_clearing_a_day_keeps_the_plan_of_the_next_ones(client, work, clock):
+    clock("18:00")
+    tap(client, "play", "08:00"); tap(client, "company", "09:00", work["a"]["id"]); tap(client, "stop_end", "17:00")
+    clock("18:00", "2026-12-23")
+    tap(client, "play", "08:00", day="2026-12-23"); tap(client, "stop_end", "17:00", day="2026-12-23")
+    before = plans(client, "2026-12-23", "2026-12-23")[0]
+    assert before == {("Relatório", False): 540}
+    ok(client.delete(f"/api/day/{DAY}/events"))
+    assert plans(client, "2026-12-23", "2026-12-23")[0] == before
+    clock("18:00", "2026-12-23")
+    ok(client.post(f"/api/day/{DAY}/events", json={"event_type": "start", "time": "08:00"}), 201)
+    ok(client.post(f"/api/day/{DAY}/events", json={"event_type": "stop", "time": "17:00"}), 201)
+    assert plans(client)[0] == {}  # o dia limpo recomeça sem plano
+
+
+def test_clearing_a_day_leaves_the_neighbours_alone(client, work, clock):
+    me = work["me"]["id"]
+    clock("12:00", "2026-12-24")
+    tap(client, "personal", "23:00", me); tap(client, "personal_stop", "00:30", day="2026-12-23")  # pessoal que virou a noite
+    tap(client, "play", "09:00", day="2026-12-23"); tap(client, "stop_end", "17:00", day="2026-12-23")
+    ok(client.delete("/api/day/2026-12-23/events"))
+    assert plans(client, DAY, "2026-12-24")[0] == {("Meu site", True): 90}
+    ok(client.delete(f"/api/day/{DAY}/events"))  # o trecho começou aqui: sai inteiro
+    assert plans(client, DAY, "2026-12-24")[0] == {}
+
+
+def test_clearing_a_night_shift(client, work, clock):
+    clock("12:00", "2026-12-24")
+    tap(client, "play", "22:00"); tap(client, "company", "01:00", work["a"]["id"], "2026-12-23"); tap(client, "stop_end", "06:00", day="2026-12-23")
+    ok(client.delete("/api/day/2026-12-23/events"))  # o dia seguinte não tem nada: o turno é da véspera
+    assert plans(client)[0] == {("Relatório", False): 300, (None, False): 180}
+    ok(client.delete(f"/api/day/{DAY}/events"))
+    assert [k for k, _ in kinds(client, DAY)] in ([], ["company"]) and plans(client)[0] == {}
+
+
+def test_forgotten_journey_gives_no_hours_to_the_plan(client, work, clock):
+    tap(client, "play", "08:00"); tap(client, "company", "08:00", work["a"]["id"])
+    clock("10:00", "2026-12-24")
+    assert client.post("/api/action/play").status_code == 200
+    clock("12:00", "2026-12-24")
+    assert plans(client, DAY, "2026-12-24")[0] == {("Relatório", False): 120}
+    assert year(client)["ponto"]["plans"] == {str(work["a"]["id"]): [7200, 0]}

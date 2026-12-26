@@ -1,5 +1,5 @@
 /* Horas do Ponto dentro do Planner. `data.ponto` = { targets: metas de segunda a domingo, em minutos,
-   days: { "AAAA-MM-DD": [segundos trabalhados, segundos da meta] } }; vazio para quem não usa o Ponto. */
+   days: { "AAAA-MM-DD": [segundos trabalhados, segundos da meta] }, missing: dias em que falta o fim da jornada }; vazio para quem não usa o Ponto. */
 import { fromNumber, toNumber, weekday } from "./calendar.js";
 
 /** "8:24"; com sinal, "+2:35". Corta os segundos, como o Ponto. */
@@ -22,10 +22,11 @@ export function monthHours({ ponto, today }, first, last) {
     worked += w; all += t;
     if (date <= today) due += t;
   }
-  if (!worked) return "";
-  const full = Math.max(worked, all), percent = (v) => `${+((v / full) * 100).toFixed(2)}%`, balance = worked - due;
+  const open = (ponto?.missing || []).filter((d) => d >= first && d <= last).length;
+  if (!worked && !open) return "";
+  const full = Math.max(worked, all, 1), percent = (v) => `${+((v / full) * 100).toFixed(2)}%`, balance = worked - due;
   return `<section class="hb"><header><h4>Ponto</h4><span class="${balance < 0 ? "ng" : "ps"}">${hm(balance, true)} no mês</span><a class="lk" href="#/reports/${first.slice(0, 7)}">Ver no Ponto</a></header><div class="hl" aria-hidden="true"><i style="width:${percent(worked)}"></i>${
-    due ? `<u style="left:${percent(due)}"></u>` : ""}</div><p style="--m:${percent(due)}"><span><b>${hm(worked)}</b> trabalhadas</span>${due ? `<span>${last > today ? "Meta até hoje" : "Meta do mês"}, ${hm(due)}</span>` : ""}</p></section>`;
+    due ? `<u style="left:${percent(due)}"></u>` : ""}</div><p style="--m:${percent(due)}"><span><b>${hm(worked)}</b> trabalhadas</span>${due ? `<span>${last > today ? "Meta até hoje" : "Meta do mês"}, ${hm(due)}</span>` : ""}</p>${open ? `<p><span>Falta o fim de ${open} dia${open > 1 ? "s" : ""}, fora desta conta</span></p>` : ""}</section>`;
 }
 
 /** Quanto sai da meta se os dias de `start` a `end` virarem folga. */
