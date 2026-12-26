@@ -98,6 +98,7 @@ TRANSITIONS: dict[str, dict[str, str]] = {
 # Versão do app. Ao mudar, atualize também APP_VERSION em static/app.js e o CACHE em static/sw.js.
 APP_VERSION = "1.7.15"
 
+MAX_BODY_BYTES, MAX_IMPORT_BYTES = 1 << 20, 8 << 20  # 8 MB só para importar o Planner
 WEEKDAYS_PT = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"]
 
 DEFAULT_SETTINGS: dict[str, Any] = {
@@ -334,11 +335,15 @@ def init_db() -> None:
 
 
 @contextmanager
-def db() -> Iterator[sqlite3.Connection]:
+def db(write: bool = False) -> Iterator[sqlite3.Connection]:
+    """`write`: reserva a gravação já na primeira leitura. Quem confere antes de gravar precisa disso:
+    senão dois pedidos ao mesmo tempo conferem o mesmo estado e gravam os dois."""
     conn = sqlite3.connect(DB_PATH, timeout=10)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     try:
+        if write:
+            conn.execute("BEGIN IMMEDIATE")
         yield conn
         conn.commit()
     except Exception:
@@ -555,6 +560,15 @@ def get_or_create_session(conn: sqlite3.Connection, owner: str, work_date: str) 
     ).fetchone())
 
 
+def open_before(conn: sqlite3.Connection, owner: str, day: date) -> Optional[dict]:
+    """A jornada aberta mais recente, começada antes de `day`."""
+    row = conn.execute(
+        "SELECT * FROM daily_sessions WHERE owner = ? AND status IN ('working','paused') AND work_date < ?"
+        " ORDER BY work_date DESC LIMIT 1", (owner, day.isoformat()),
+    ).fetchone()
+    return dict(row) if row else None
+
+
 def active_session(conn: sqlite3.Connection, owner: str, now: datetime) -> dict:
     """Sessão sobre a qual as ações rápidas operam (escopada ao dono/usuário).
 
@@ -610,7 +624,20 @@ ACTION_MAP: dict[str, dict[str, str]] = {
     "stop_pause": {"working": "pause"},
 }
 ACTION_PT = {"play": "Iniciar/retomar", "pause": "Pausa", "stop_end": "Encerrar dia", "stop_pause": "Pausa"}
+FORGOTTEN_MINUTES = 16 * 60  # turno que vira a noite não chega a isso
 STATE_PT = {"idle": "não iniciada", "working": "em andamento", "paused": "em pausa", "closed": "encerrada"}
+
+
+def is_forgotten(events: list[dict], ts: datetime, settings: dict[str, Any]) -> bool:
+    """Jornada de outro dia aberta há tempo demais: faltou encerrar. A mesma conta está em app.js (`forgotten`)."""
+    if replay_state(events) not in ("working", "paused"):
+        return False
+    first = parse_ts(events[0]["ts"])
+    return first.date() < ts.date() and ts - first > timedelta(minutes=max(FORGOTTEN_MINUTES, settings["max_continuous_minutes"]))
+
+
+def forgotten_text(work_date: str) -> str:
+    return f"a jornada de {date.fromisoformat(work_date):%d/%m} ficou aberta. Abra o Orbita e informe a hora em que ela terminou."
 
 
 def replay_state(events: list[dict]) -> str:
@@ -621,12 +648,13 @@ def replay_state(events: list[dict]) -> str:
 
 
 def sync_event(conn: sqlite3.Connection, owner: str, client_id: str, action: str, ts_str: str,
-               note: Optional[str], now: datetime) -> dict:
+               note: Optional[str], now: datetime, manual: bool = False) -> dict:
     """Aplica uma marcação feita offline no horário em que ela aconteceu.
 
     Idempotente por client_id. Descobre a jornada aberta naquele instante (inclusive
     uma que virou a meia-noite), converte a ação no evento certo e valida a sequência
     completa do dia. O que não couber vira um conflito guardado para revisão.
+    `manual`: a pessoa informou o horário (encerrar uma jornada esquecida); senão é a hora do toque.
     """
     # client_id é um UUID aleatório do aparelho: repetido = reenvio do mesmo toque
     if conn.execute("SELECT 1 FROM time_events WHERE client_id = ?", (client_id,)).fetchone():
@@ -647,6 +675,7 @@ def sync_event(conn: sqlite3.Connection, owner: str, client_id: str, action: str
         )
         return {"client_id": client_id, "status": "conflict", "reason": reason}
 
+    settings = get_settings(conn, owner)
     session, state = None, "idle"
     for wd in (d, d - timedelta(days=1)):
         row = conn.execute(
@@ -656,6 +685,8 @@ def sync_event(conn: sqlite3.Connection, owner: str, client_id: str, action: str
             continue
         before = [e for e in session_events(conn, row["id"]) if parse_ts(e["ts"]) <= ts]
         st = replay_state(before)
+        if wd < d and not manual and is_forgotten(before, ts, settings):
+            continue
         if (wd == d and before) or (wd < d and st in ("working", "paused")):
             session, state = dict(row), st
             break
@@ -666,6 +697,9 @@ def sync_event(conn: sqlite3.Connection, owner: str, client_id: str, action: str
     label = f"{ACTION_PT[action]} às {fmt_ts(ts)[11:16]} de {ts.strftime('%d/%m')}"
     ev_type = ACTION_MAP[action].get(state)
     if ev_type is None:
+        old = open_before(conn, owner, d)
+        if state in ("idle", "closed") and old and is_forgotten(session_events(conn, old["id"]), ts, settings):
+            return conflict(f"{label}: {forgotten_text(old['work_date'])}")
         return conflict(f"{label}: a jornada já estava {STATE_PT[state]} nesse horário.")
     merged = session_events(conn, session["id"]) + [{"event_type": ev_type, "ts": fmt_ts(ts), "id": 10**12}]
     merged.sort(key=lambda e: (e["ts"], e["id"]))
@@ -674,7 +708,7 @@ def sync_event(conn: sqlite3.Connection, owner: str, client_id: str, action: str
     except HTTPException:
         return conflict(f"{label}: não se encaixa nas marcações já registradas nesse dia.")
     # toque enviado na hora = marcação web comum; chegou atrasado = feito sem internet
-    source = "offline" if (now - ts).total_seconds() > 60 else "web"
+    source = "manual" if manual else "offline" if (now - ts).total_seconds() > 60 else "web"
     conn.execute(
         "INSERT INTO time_events (session_id, event_type, ts, source, note, created_at, client_id)"
         " VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -697,6 +731,10 @@ def sync_task(conn: sqlite3.Connection, owner: str, client_id: str, kind: str, t
 def apply_action(conn: sqlite3.Connection, owner: str, action: str, source: str, note: Optional[str] = None) -> dict:
     now = now_local()
     session = active_session(conn, owner, now)
+    if is_forgotten(session_events(conn, session["id"]), now, get_settings(conn, owner)):
+        if action != "play":
+            raise HTTPException(409, f"Horário não gravado: {forgotten_text(session['work_date'])}")
+        session = get_or_create_session(conn, owner, now.date().isoformat())  # a esquecida não impede um dia novo
     state = session["status"]
     ev_type = ACTION_MAP[action].get(state)
     if ev_type is None:
@@ -1011,6 +1049,40 @@ app = FastAPI(title="Orbita", version=APP_VERSION, lifespan=lifespan, docs_url="
               openapi_url="/api/openapi.json")
 
 
+class BodyLimit:
+    """Recusa pedidos grandes antes de guardá-los na memória: o contêiner tem 256 MB."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        limit = MAX_IMPORT_BYTES if scope["path"] == "/api/planner/import" else MAX_BODY_BYTES
+        too_big = JSONResponse({"detail": "Conteúdo grande demais."}, status_code=413, headers={"Connection": "close"})
+        length = dict(scope["headers"]).get(b"content-length", b"0")
+        if not length.isdigit() or int(length) > limit:
+            return await too_big(scope, receive, send)
+        seen, answered = 0, False
+
+        async def counted():
+            nonlocal seen
+            message = await receive()
+            seen += len(message.get("body", b""))
+            if seen > limit:  # enviado aos pedaços, sem dizer o tamanho
+                raise HTTPException(413, "Conteúdo grande demais.")
+            return message
+
+        async def reply(message):
+            nonlocal answered
+            if seen <= limit:
+                return await send(message)
+            if not answered:  # a rota transforma a recusa em erro 400: responde o motivo certo
+                answered = True
+                await too_big(scope, receive, send)
+        await self.app(scope, counted, reply)
+
+
 @app.middleware("http")
 async def no_cache_api(request: Request, call_next):
     response = await call_next(request)
@@ -1021,6 +1093,9 @@ async def no_cache_api(request: Request, call_next):
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Content-Security-Policy"] = "frame-ancestors 'none'"
     return response
+
+
+app.add_middleware(BodyLimit)  # por último: é o primeiro a ver o pedido
 
 
 # ---------------------------------------------------------------------------
@@ -1036,6 +1111,8 @@ class SyncItem(BaseModel):
     item_id: Optional[int] = None  # plano escolhido, em "company" e "personal"
     ts: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$")
     note: Optional[str] = Field(None, max_length=500)
+    owner: Optional[str] = Field(None, max_length=300)  # conta que estava aberta no aparelho na hora do toque
+    manual: bool = False  # horário informado pela pessoa
 
 
 class SyncIn(BaseModel):
@@ -1321,7 +1398,7 @@ def status(full: bool = False, plain: bool = False, ident: tuple[str, str] = Dep
 
 
 def _action(action: str, who: str, owner: str, note: Optional[str], full: bool, plain: bool = False):
-    with db() as conn:
+    with db(write=True) as conn:
         try:
             p = apply_action(conn, owner, action, "api" if who == "api" else "web", note)
         except HTTPException as exc:
@@ -1373,17 +1450,20 @@ def sync(body: SyncIn, ident: tuple[str, str] = Depends(identity)):
     _, owner = ident
     now = now_local()
     results = []
-    with db() as conn:
+    with db(write=True) as conn:
         for item in sorted(body.events, key=lambda e: e.ts):
             try:
                 parse_ts(item.ts)
             except ValueError:
                 results.append({"client_id": item.client_id, "status": "invalid", "reason": "Horário inválido"})
                 continue
+            if item.owner and item.owner != owner:  # outra conta entrou neste aparelho: a fila dela espera por ela
+                results.append({"client_id": item.client_id, "status": "other"})
+                continue
             if item.action not in ACTION_MAP:
                 results.append(sync_task(conn, owner, item.client_id, item.action, item.ts, item.item_id, now))
                 continue
-            results.append(sync_event(conn, owner, item.client_id, item.action, item.ts, item.note, now))
+            results.append(sync_event(conn, owner, item.client_id, item.action, item.ts, item.note, now, item.manual))
         status_payload = day_payload(conn, owner, active_session(conn, owner, now), now)
     return {"results": results, "status": status_payload}
 
@@ -1456,7 +1536,7 @@ _SESSION_PATCH_COLUMNS = {"tag", "note"}
 @app.patch("/api/day/{work_date}")
 def patch_day(work_date: str, body: SessionPatch, ident: tuple[str, str] = Depends(identity)):
     _, owner = ident
-    with db() as conn:
+    with db(write=True) as conn:
         s = _session_by_date(conn, owner, work_date, create=True)
         fields = body.model_dump(exclude_unset=True)
         for k, v in fields.items():
@@ -1471,7 +1551,7 @@ def patch_day(work_date: str, body: SessionPatch, ident: tuple[str, str] = Depen
 @app.post("/api/day/{work_date}/events", status_code=201)
 def add_event(work_date: str, body: EventIn, ident: tuple[str, str] = Depends(identity)):
     _, owner = ident
-    with db() as conn:
+    with db(write=True) as conn:
         s = _session_by_date(conn, owner, work_date, create=True)
         ts = resolve_ts(work_date, body.time)
         evs = session_events(conn, s["id"]) + [{"event_type": body.event_type, "ts": ts, "id": 10**12}]
@@ -1494,7 +1574,7 @@ def add_event(work_date: str, body: EventIn, ident: tuple[str, str] = Depends(id
 @app.patch("/api/events/{event_id}")
 def patch_event(event_id: int, body: EventPatch, ident: tuple[str, str] = Depends(identity)):
     _, owner = ident
-    with db() as conn:
+    with db(write=True) as conn:
         ev, s = _event_session_or_404(conn, owner, event_id)
         new_ts = resolve_ts(s["work_date"], body.time) if body.time else ev["ts"]
         new_type = body.event_type or ev["event_type"]
@@ -1520,7 +1600,7 @@ def clear_day(work_date: str, ident: tuple[str, str] = Depends(identity)):
     """Apaga todas as marcações do dia de uma vez (sem validar sequência passo a
     passo, já que ao final não sobra nenhum evento para formar uma sequência)."""
     _, owner = ident
-    with db() as conn:
+    with db(write=True) as conn:
         s = _session_by_date(conn, owner, work_date)
         worklog.clear_day(conn, owner, work_date)
         if not s:
@@ -1533,7 +1613,7 @@ def clear_day(work_date: str, ident: tuple[str, str] = Depends(identity)):
 @app.delete("/api/events/{event_id}")
 def delete_event(event_id: int, ident: tuple[str, str] = Depends(identity)):
     _, owner = ident
-    with db() as conn:
+    with db(write=True) as conn:
         ev, s = _event_session_or_404(conn, owner, event_id)
         evs = [e for e in session_events(conn, s["id"]) if e["id"] != event_id]
         validate_sequence(evs)
@@ -1570,7 +1650,7 @@ def _task_times(conn: sqlite3.Connection, owner: str, day: str, body: TaskIn, pe
 @app.post("/api/day/{work_date}/tasks", status_code=201)
 def add_task(work_date: str, body: TaskIn, ident: tuple[str, str] = Depends(identity)):
     _, owner = ident
-    with db() as conn:
+    with db(write=True) as conn:
         pick = worklog.item(conn, owner, body.item_id)
         if body.item_id is not None and not pick:
             raise HTTPException(404, "Plano não encontrado")
@@ -1596,7 +1676,7 @@ def _task_or_404(conn: sqlite3.Connection, owner: str, task_id: int) -> sqlite3.
 def save_task(task_id: int, body: TaskIn, ident: tuple[str, str] = Depends(identity)):
     """Corrige o plano e os horários. Empresa e pessoal não se misturam: para trocar, exclua e inclua."""
     _, owner = ident
-    with db() as conn:
+    with db(write=True) as conn:
         row = _task_or_404(conn, owner, task_id)
         personal, same = row["kind"] == "personal", body.item_id == row["item_id"]
         pick = worklog.item(conn, owner, body.item_id)
@@ -1619,7 +1699,7 @@ def save_task(task_id: int, body: TaskIn, ident: tuple[str, str] = Depends(ident
 @app.delete("/api/tasks/{task_id}")
 def delete_task(task_id: int, ident: tuple[str, str] = Depends(identity)):
     _, owner = ident
-    with db() as conn:
+    with db(write=True) as conn:
         row = _task_or_404(conn, owner, task_id)
         closing = worklog.end_row(conn, owner, row) if row["kind"] == "personal" else None
         conn.execute("DELETE FROM time_tasks WHERE id IN (?, ?)", (task_id, closing["id"] if closing else task_id))

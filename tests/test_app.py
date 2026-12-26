@@ -549,3 +549,126 @@ def test_health_reports_version_matching_frontend(client):
 def test_static_files_are_revalidated(client):
     for path in ("/", "/app.js", "/styles.css", "/outbox.js", "/sw.js"):
         assert client.get(path).headers["cache-control"] == "no-cache", path
+
+
+# ---------------------------------------------------------------- falhas achadas na varredura (1.7.15)
+def _ev(cid, action, ts, **extra):
+    return {"client_id": cid, "action": action, "ts": ts, **extra}
+
+
+def _send(client, *events):
+    return client.post("/api/sync", json={"events": list(events)}).json()
+
+
+def _friday_open(client):
+    at(client, 8, 0, day=18)
+    assert client.post("/api/action/play").status_code == 200
+    at(client, 8, 0, day=21)  # segunda
+
+
+@pytest.mark.parametrize("action", ["pause", "stop_end", "stop_pause"])
+def test_forgotten_journey_asks_for_the_time(client, action):
+    _friday_open(client)
+    [r] = _send(client, _ev("esquecida-1", action, "2026-12-21T08:00:00"))["results"]
+    assert r["status"] == "conflict" and "18/12" in r["reason"] and "ficou aberta" in r["reason"]
+    r = client.post("/api/action/pause" if action == "pause" else f"/api/action/stop?mode={action[5:]}")
+    assert r.status_code == 409 and "18/12" in r.json()["detail"]
+    assert client.get("/api/day/2026-12-18").json()["state"] == "working"
+
+
+def test_forgotten_journey_is_closed_with_the_informed_time(client):
+    _friday_open(client)
+    [r] = _send(client, _ev("esquecida-2", "stop_end", "2026-12-18T17:30:00", manual=True))["results"]
+    assert r["status"] == "applied"
+    p = client.get("/api/day/2026-12-18").json()
+    assert (p["state"], p["worked_seconds"], p["events"][-1]["source"]) == ("closed", 9.5 * 3600, "manual")
+    assert client.get("/api/status?full=1").json()["work_date"] == "2026-12-21"
+
+
+def test_long_shift_can_be_closed_on_the_next_day(client):
+    """Um plantão de 24 h existe: com a hora informada, o servidor aceita."""
+    at(client, 8, 0)
+    client.post("/api/action/play")
+    at(client, 9, 0, day=15)
+    [r] = _send(client, _ev("plantao-01", "stop_end", "2026-12-15T08:00:00", manual=True))["results"]
+    assert r["status"] == "applied"
+    assert client.get("/api/day/2026-12-14").json()["worked_seconds"] == 24 * 3600
+
+
+@pytest.mark.parametrize("day", [15, 21])
+def test_forgotten_journey_does_not_block_a_new_day(client, day):
+    at(client, 8, 0)
+    client.post("/api/action/play")
+    at(client, 8, 5, day=day)
+    assert client.post("/api/action/play?full=1").json()["work_date"] == f"2026-12-{day}"
+    client.delete(f"/api/day/2026-12-{day}/events")
+    [r] = _send(client, _ev("novo-dia-1", "play", f"2026-12-{day}T08:05:00"))["results"]
+    assert (r["status"], r["event_type"]) == ("applied", "start")
+
+
+def test_night_shift_still_closes_by_the_button(client):
+    at(client, 22, 0)
+    client.post("/api/action/play")
+    at(client, 6, 0, day=15)
+    assert client.post("/api/action/stop?mode=end&full=1").json()["worked_seconds"] == 8 * 3600
+
+
+def _together(monkeypatch, client, *calls):
+    """Faz os pedidos ao mesmo tempo, alargando a janela entre ler e gravar."""
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+    read = client.m.session_events
+
+    def slow(*a):
+        out = read(*a)
+        time.sleep(0.05)
+        return out
+    monkeypatch.setattr(client.m, "session_events", slow)
+    with ThreadPoolExecutor(len(calls)) as ex:
+        out = [f.result() for f in [ex.submit(c) for c in calls]]
+    monkeypatch.setattr(client.m, "session_events", read)
+    return out
+
+
+def test_two_simultaneous_starts_record_one(client, monkeypatch):
+    client.patch("/api/day/2026-12-14", json={"note": "o dia já existe"})
+    out = _together(monkeypatch, client, *[lambda: client.post("/api/action/play")] * 2)
+    assert sorted(r.status_code for r in out) == [200, 409]
+    assert [e["event_type"] for e in client.get("/api/day/2026-12-14").json()["events"]] == ["start"]
+
+
+def test_same_queue_sent_twice_at_once(client, monkeypatch):
+    body = {"events": [_ev("mesma-fila", "play", "2026-12-14T07:59:00")]}
+    out = _together(monkeypatch, client, *[lambda: client.post("/api/sync", json=body)] * 2)
+    assert [r.status_code for r in out] == [200, 200]
+    assert sorted(r.json()["results"][0]["status"] for r in out) == ["applied", "duplicate"]
+    assert client.get("/api/conflicts").json() == []
+
+
+def test_sync_refuses_marks_of_another_account(client):
+    out = _send(client, _ev("da-outra-01", "play", "2026-12-14T08:00:00", owner="google:outro@example.com"),
+                _ev("da-outra-02", "company", "2026-12-14T08:00:00", owner="google:outro@example.com"))
+    assert [r["status"] for r in out["results"]] == ["other", "other"]
+    assert out["status"]["events"] == [] and out["status"]["tasks"] == [] and client.get("/api/conflicts").json() == []
+    [r] = _send(client, _ev("minha-0001", "play", "2026-12-14T08:00:00", owner=client.get("/api/me").json()["owner"]))["results"]
+    assert r["status"] == "applied"
+
+
+def test_body_size_limit(client):
+    big = b'{"pin":"' + b"9" * (2 << 20) + b'"}'
+    assert client.post("/api/login", content=big).status_code == 413
+
+    def chunks():  # sem Content-Length
+        for i in range(0, len(big), 65536):
+            yield big[i:i + 65536]
+    assert client.post("/api/login", content=chunks()).status_code == 413
+    r = client.post("/api/planner/import", content=b" " * (2 << 20) + b"{}", headers={"Content-Type": "application/json"})
+    assert r.status_code == 422  # importar aceita arquivo maior; este só está vazio
+
+
+def test_many_ranges_do_not_hold_the_server(client):
+    import time
+    ranges = "bytes=" + ",".join(f"{i * 2}-{i * 2}" for i in range(4000))
+    begin = time.monotonic()
+    client.get("/app.js", headers={"Range": ranges})
+    assert time.monotonic() - begin < 0.4

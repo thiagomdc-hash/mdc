@@ -1,7 +1,8 @@
 /* Ponto — fila offline de marcações (IndexedDB).
    Usada pela página (app.js) e pelo service worker (sincronização em segundo plano).
    Cada item: { client_id, action, ts, event_type, note } ou, na troca de plano,
-   { client_id, action, ts, item_id, task: nome e cor } — ts é a hora local do toque. */
+   { client_id, action, ts, item_id, task: nome e cor } — ts é a hora local do toque.
+   `owner` é a conta que estava aberta; `manual`, horário informado pela pessoa. */
 "use strict";
 
 const OUTBOX = (() => {
@@ -44,12 +45,12 @@ const OUTBOX = (() => {
           method: "POST",
           credentials: "same-origin",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ events: items.map(({ client_id, action, ts, note, item_id }) => ({ client_id, action, ts, note: note || null, item_id: item_id ?? null })) }),
+          body: JSON.stringify({ events: items.map(({ client_id, action, ts, note, item_id, owner, manual }) => ({ client_id, action, ts, note: note || null, item_id: item_id ?? null, owner: owner || null, manual: !!manual })) }),
         });
         clearTimeout(timer);
         if (!res.ok) { const err = new Error(`sync ${res.status}`); err.status = res.status; throw err; }
         const data = await res.json();
-        await this.remove(data.results.map((r) => r.client_id));  // aplicadas, repetidas ou em conflito
+        await this.remove(data.results.filter((r) => r.status !== "other").map((r) => r.client_id));  // aplicadas, repetidas ou em conflito; as de outra conta esperam por ela
         return data;
       })().finally(() => { flushing = null; });
       return flushing;
