@@ -50,13 +50,14 @@ export async function start({ now = "2026-12-24T12:00:00", data } = {}) {
       if (connect) await call("PUT", "/api/planner/calendar", { url: "https://outlook.office365.com/owa/calendar/x/calendar.ics" });
     },
     /** Abre uma página já com login. `width` até 640 vira celular. */
-    async open(hash = "", { width = 1280, height = 900, cookie = pin, workers = "block", scrollbars = false, ...options } = {}) {
+    async open(hash = "", { width = 1280, height = 900, cookie = pin, workers = "block", scrollbars = false, init, ...options } = {}) {
       if (scrollbars) barred ??= playwright.chromium.launch({ ignoreDefaultArgs: ["--hide-scrollbars"] });
       const context = await (await (scrollbars ? barred : browser)).newContext({ viewport: { width, height }, timezoneId: "America/Sao_Paulo", locale: "pt-BR", serviceWorkers: workers, hasTouch: width <= 640, isMobile: width <= 640, acceptDownloads: true, ...options });
       contexts.push(context);
       if (cookie) await context.addCookies([{ name: "ponto_session", value: cookie, url: base }]);
       const page = await context.newPage();
       page.setDefaultTimeout(10000); // falha logo, em vez de esperar 30 s por algo que não vem
+      if (init) await page.addInitScript(init);
       page.errors = [];
       page.on("pageerror", (e) => page.errors.push(String(e)));
       await page.clock.install({ time: new Date(`${now}-03:00`) });

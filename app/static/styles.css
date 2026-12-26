@@ -520,3 +520,22 @@ dialog.sgd { width: min(560px,calc(100vw - 32px)); background: #f4f3ee; -webkit-
   .rt-w>section { order: 3; }
   .rt-w>.rt::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 1px; background: var(--sp); }
 }
+
+/* ------------------------------------------------------------ microfone (dictate.js) */
+.mc { position: relative; display: block; width: 100%; }
+:is(.cn,.ci,.hd)>.mc { flex: 1; width: auto; padding: 0 !important; }
+.mc>:is(input,textarea) { width: 100%; color: #111; }
+.mc:not(.ed)>:is(input,textarea), .mc.ed:is(:focus-within,.on)>input { padding-right: 34px !important; }
+.mc-b { position: absolute; z-index: 0; right: -9px; bottom: 0; width: 36px; height: 36px; display: grid; place-items: center; color: #4c4c47; cursor: pointer; }
+textarea+.mc-b { bottom: 12px; } /* deixa livre a alça de aumentar o campo */
+.mc.ed:not(:focus-within,.on)>.mc-b { display: none; }
+.mc-b svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.mc-b:hover { color: #111; }
+.mc.on>.mc-b { color: #fff; }
+.mc.on>.mc-b::before { content: ""; position: absolute; z-index: -1; inset: 4px; border-radius: 50%; background: #a3523f; }
+.mc.on>:is(input,textarea) { border-bottom-color: #a3523f !important; box-shadow: 0 1px 0 #a3523f !important; }
+small.mc-s { display: block; margin-top: 6px; font-size: 11.5px; font-weight: 400; line-height: 16px; color: #7d2216 !important; }
+@media (max-width:799px) {
+  .mc-b, textarea+.mc-b { width: 44px; height: 44px; right: -13px; bottom: 0; }
+  .mc.on>.mc-b::before { inset: 6px; }
+}
