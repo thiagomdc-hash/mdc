@@ -139,7 +139,7 @@ function zoomed(state, key) {
 }
 
 // ------------------------------------------------------------ mês selecionado, em régua
-/** Planos com prazo no mês, do que termina antes para o que termina depois. Abaixo de cada um, os subitens que passam pelo mês. */
+/** Planos com prazo no mês, do que termina antes para o que termina depois. O item aberto (`state.item`) mostra embaixo os subitens que passam pelo mês. */
 function monthPlans(state, year, month) {
   const total = daysInMonth(year, month), first = iso(year, month, 1), last = iso(year, month, total), { today } = state.data;
   const now = today < first ? 0 : today > last ? total + 1 : +today.slice(8);
@@ -148,17 +148,22 @@ function monthPlans(state, year, month) {
   if (!rows.length) return "";
   const ending = rows.filter(([, i]) => i.end <= last).length;
   const startOf = (i) => (i.start < first ? 0 : +i.start.slice(8) - 1);
-  // `n` e `parent`: ordem do subitem e o item dele; o ramo sobe `n` linhas até o item
-  const row = ([p, i], n, parent) => {
-    const sub = !!parent, from = startOf(i), ends = i.end <= last, to = ends ? +i.end.slice(8) : total;
+  // `subs`: os subitens do item; `parent`: o item do subitem, que alinha o nome dele
+  const row = ([p, i], subs, parent) => {
+    const sub = !!parent, open = !sub && state.item === i.id, from = startOf(i), ends = i.end <= last, to = ends ? +i.end.slice(8) : total;
     const done = i.status === "done", left = daysBetween(today, i.end), late = !done && left < 0;
     const text = done ? "Feito" : late ? "Prazo passou" : left > 1 ? `Faltam ${left} dias` : left ? "Falta 1 dia" : "Termina hoje";
     const until = Math.max(from, Math.min(to - (ends ? 0.5 : 0), done ? total : now - 0.5));
     const origin = !sub && p.year && p.year !== state.year ? `<em>de ${p.year}</em>` : "";  // item de outro ano que passa por este
-    return `<button data-a="${sub ? "sub" : "item"}" data-v="${i.id}" title="${esc(i.title)}: ${shortPeriod(i, state.year)}, ${PLAN_STATUS[i.status]}" class="${sub ? `su ${from === startOf(parent) ? "" : "md"}` : ""} s-${i.status} ${done ? "dn" : ""} ${late ? "lt" : ""} ${ends ? "fi" : "go2"}" style="--f:${from};--t:${to};--p:${until};--k:${p.color}${sub ? `;--i:${n}` : ""}"><span>${sub ? "" : `<i></i>`}<b>${esc(i.title)}</b>${sub ? "" : itemHours(state.data, i.id)}${origin}</span><small>${text}${
-      ends ? "" : `<em>${late ? " em " : done ? ", prazo " : ", até "}${shortDate(i.end, state.year)}</em>`}</small><u></u><u class="pa"></u><var>${ends ? to : '<svg viewBox="0 0 8 12" width="8" height="12" aria-hidden="true"><path d="M1.5 1.5 6.5 6l-5 4.5"/></svg>'}</var></button>`;
+    const act = `data-a="${sub ? "sub" : "open-item"}" data-v="${i.id}"`;
+    const more = sub ? "" : itemHours(state.data, i.id) + origin + (open ? `<button class="ed" data-a="item" data-v="${i.id}" aria-label="Editar ${esc(i.title)}">Editar</button>` : subs.length ? `<em>${plural(subs.length, "subitem", "subitens")}</em>` : "");
+    return `<div ${act} title="${esc(i.title)}: ${shortPeriod(i, state.year)}, ${PLAN_STATUS[i.status]}" class="${sub ? "su" : `it ${open ? "op" : ""}`} s-${i.status} ${done ? "dn" : ""} ${late ? "lt" : ""} ${ends ? "fi" : "go2"}" style="--f:${from};--t:${to};--p:${until};--k:${p.color};--at:${sub ? startOf(parent) : from}"><span class="nm">${sub ? "" : "<i></i>"}<button ${act} ${subs.length ? `aria-expanded="${open}"` : ""}><b>${esc(i.title)}</b></button>${more}</span><small>${text}${
+      ends ? "" : `<em>${late ? " em " : done ? ", prazo " : ", até "}${shortDate(i.end, state.year)}</em>`}</small><u></u><u class="pa"></u><var>${ends ? to : '<svg viewBox="0 0 8 12" width="8" height="12" aria-hidden="true"><path d="M1.5 1.5 6.5 6l-5 4.5"/></svg>'}</var></div>`;
   };
-  const group = ([p, i]) => row([p, i], 0) + i.subitems.filter(crosses).sort(byEnd).map((s, at) => row([p, { ...s, status: s.done ? "done" : i.status === "done" ? "todo" : i.status }], at + 1, i)).join("");
+  const group = ([p, i]) => {
+    const subs = i.subitems.filter(crosses).sort(byEnd), line = (s) => row([p, { ...s, status: s.done ? "done" : i.status === "done" ? "todo" : i.status }], [], i);
+    return row([p, i], subs) + (state.item === i.id && subs.length ? `<div class="kd">${subs.map(line).join("")}</div>` : "");
+  };
   return `<section class="pms" style="--n:${total}"><header><h4>Planos</h4><span>${rows.length} em curso${ending ? `, ${ending} ${ending > 1 ? "terminam" : "termina"} neste mês` : ""}</span></header>${rows.map(group).join("")}${now > 0 && now <= total ? `<s style="--p:${now - 0.5}"></s>` : ""}</section>`;
 }
 

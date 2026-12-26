@@ -391,27 +391,31 @@ i.s-todo { box-shadow: inset 0 0 0 1px #77776f; }
 .pms header { margin: 0 0 5px; display: flex; align-items: baseline; justify-content: flex-start; gap: 12px; position: sticky; left: 0; width: max-content; }
 .pms h4 { line-height: 20px; margin: 0; }
 .pms header span { font-size: 12px; color: #4c4c47; }
-.pms button { display: flex; align-items: flex-start; position: relative; width: 100%; height: 44px; cursor: pointer; color: #5d5d58; text-align: left; white-space: nowrap; }
+.pms :is(.it,.su) { display: flex; align-items: flex-start; position: relative; height: var(--r); cursor: pointer; color: #5d5d58; white-space: nowrap; }
 .pms .s-todo { --b: #77776f; }
 .pms .s-done { --b: var(--s-done); }
 .pms .s-doing { --b: var(--s-doing); }
 .pms .s-partial { --b: var(--s-partial); }
 .pms .s-stopped { --b: var(--s-stopped); }
-.pms button::before { content: ""; flex: 0 1 auto; width: calc(var(--f)/var(--n)*100%); }
-.pms button>span { position: sticky; left: 0; z-index: 1; display: inline-flex; align-items: center; gap: 8px; margin: 4px 190px 0 0; padding-right: 8px; background: #f1f0ea; flex: none; max-width: 60%; }  /* perto do fim do mês, o nome recua para não ficar sob o prazo */
+.pms :is(.it,.su)::before { content: ""; flex: 0 1 auto; width: calc(var(--at)/var(--n)*100%); }
+.pms .nm { position: sticky; left: 0; z-index: 3; display: inline-flex; align-items: center; gap: 8px; margin: 4px 190px 0 0; padding-right: 8px; background: #f1f0ea; flex: none; max-width: 60%; }  /* perto do fim do mês, o nome recua para não ficar sob o prazo */
 .pms i { width: 7px; height: 7px; border-radius: 50%; flex: none; margin-left: 4px; background: var(--k); }  /* 4px: lugar do anel */
 .pms b { font-size: 12.5px; font-weight: 500; color: #111; }
-.pms button:hover i { box-shadow: 0 0 0 2.5px #f1f0ea, 0 0 0 4px var(--k); }
-.pms .su:hover>span::after { content: ""; box-sizing: border-box; position: absolute; left: 15px; top: 50%; width: 10px; height: 10px; margin-top: -5px; border-radius: 50%; border: 1.5px solid var(--k); background: #f1f0ea; }
+.pms :is(.it,.su):hover b { text-decoration: underline; text-underline-offset: 3px; }
+.pms .op i { box-shadow: 0 0 0 2.5px #f1f0ea, 0 0 0 4px var(--k); }  /* anel: o item aberto */
+.pms .op b { font-weight: 650; }
+.pms .nm button { flex: 0 1 auto; display: flex; }
+.pms .nm .ed { flex: none; font-size: 11.5px; line-height: 20px; color: #111; text-decoration: underline; text-underline-offset: 3px; }
 .pms small { position: absolute; right: 0; top: 4px; font-size: 11.5px; line-height: 20px; }
 .pms em { font-style: normal; }
 .pms span em { font-size: 11.5px; color: #4c4c47; }
 .pms { --r: 44px; }
-.pms .su>span { padding-left: 30px; z-index: calc(30 - min(var(--i),28)); }
-/* ramo do subitem: desce da bolinha do item ou, se começa depois dele, da linha do item (.md) */
-.pms .su>span::before { content: ""; position: absolute; left: 7px; bottom: 50%; width: 11px; height: calc(var(--i)*var(--r) - 5px); border: solid var(--k); border-width: 0 0 1.5px 1.5px; border-radius: 0 0 0 5px; pointer-events: none; }
-.pms .su.md>span::before { height: calc(var(--i)*var(--r) - 20px); }
-.pms small { z-index: 31; background: #f1f0ea; }
+.pms .kd { padding-bottom: 8px; }
+.pms .su .nm { padding-left: 26px; z-index: 2; }
+/* fio dos subitens: desce da linha do item e entra em cada nome */
+.pms .su .nm::before { content: ""; position: absolute; left: 7px; bottom: 50%; width: 13px; height: calc(var(--r) + 6px); border: solid var(--k); border-width: 0 0 1.5px 1.5px; border-radius: 0 0 0 5px; pointer-events: none; }
+.pms .su:first-child .nm::before { height: calc(var(--r)/2); }
+.pms small { z-index: 4; background: #f1f0ea; }
 .pms .su b { font-weight: 400; }
 .pms .su u { height: 1px; }
 .pms .su u.pa { height: 2px; }
@@ -419,7 +423,7 @@ i.s-todo { box-shadow: inset 0 0 0 1px #77776f; }
 .pms .fi u { right: calc((var(--n) - var(--t) + .5)/var(--n)*100%); }
 .pms u.pa { height: 4px; right: calc((var(--n) - var(--p))/var(--n)*100%) !important; background: var(--b); }
 .pms .go2 u.pa { right: max(2px,calc((var(--n) - var(--p))/var(--n)*100%)) !important; }
-.pms var { position: absolute; z-index: 32; bottom: 10px; font-style: normal; }
+.pms var { position: absolute; z-index: 5; bottom: 10px; font-style: normal; }
 .pms .fi var { left: calc((var(--t) - .5)/var(--n)*100%); transform: translate(-50%,50%); width: 22px; height: 22px; border-radius: 50%; background: #f1f0ea; border: 1.5px solid var(--b); font-size: 11px; line-height: 19px; font-weight: 600; font-variant-numeric: tabular-nums; text-align: center; color: color-mix(in srgb,var(--b) 82%,#000); }
 .pms .dn.fi var { background: var(--b); color: #fff; }
 .pms .go2 var { right: 0; transform: translateY(50%); }
@@ -427,8 +431,9 @@ i.s-todo { box-shadow: inset 0 0 0 1px #77776f; }
 .pms s { position: absolute; top: 44px; bottom: 16px; left: calc(var(--p)/var(--n)*100%); width: 2px; margin-left: -1px; background: #edc662; pointer-events: none; }
 @media (max-width:799px) {
   .pms { width: 930px; --r: 50px; }
-  .pms button { height: 50px; }
-  .pms button>span { margin-top: 10px; margin-right: 0; max-width: 235px; right: 118px; }
+  .pms .nm { margin-top: 10px; margin-right: 0; max-width: 235px; right: 118px; }
+  .pms .su:first-child .nm::before { height: 30px; }
+  .pms .nm .ed { padding: 12px 8px; margin: -12px -8px; }
   .pms b { overflow: hidden; text-overflow: ellipsis; }
   .pms small { flex: none; position: sticky; top: auto; margin: 10px 0 0 auto; padding-left: 8px; background: #f1f0ea; }
   .pms .go2 small em { display: none; }

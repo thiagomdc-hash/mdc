@@ -56,16 +56,41 @@ test("quadro: filtro por categoria, incluir e mudar de categoria", opts, async (
   assert.equal(await page.locator(".kk").count(), 14);
 });
 
-for (const width of [1280, 390]) test(`mês: ramo liga o subitem ao item, com o nome sempre à vista (${width})`, opts, async () => {
-  const plan = (await year()).plans[0], item = await app.call("POST", `/api/planner/plans/${plan.id}/items`, { title: "Obra", status: "doing", start: "2026-05-04", end: "2026-08-31" });
-  for (const [title, start] of [["Projeto", "2026-05-04"], ["Pintura", "2026-05-11"], ["Limpeza final", "2026-05-30"]]) await app.call("POST", `/api/planner/plan-items/${item.id}/subitems`, { title, start, end: "2026-06-20" });
-  const page = await app.open("#/ano", { width }); await page.evaluate(() => { location.hash = "#/ano"; });
+for (const width of [1280, 390]) test(`mês: clicar no item marca com o anel e abre os subitens agrupados (${width})`, opts, async () => {
+  const plan = (await year()).plans[0], ids = [];
+  for (const [title, subs] of [["Obra", [["Projeto", "2026-05-04"], ["Pintura", "2026-05-11"], ["Limpeza final", "2026-05-30"]]], ["Mudança", [["Caixas", "2026-05-20"]]], ["Sem partes", []]]) {
+    const item = await app.call("POST", `/api/planner/plans/${plan.id}/items`, { title, status: "doing", start: "2026-05-04", end: "2026-08-31" }); ids.push(item.id);
+    for (const [name, start] of subs) await app.call("POST", `/api/planner/plan-items/${item.id}/subitems`, { title: name, start, end: "2026-06-20" });
+  }
+  const page = await app.open("#/ano", { width });
   while (!(await page.textContent(".mt0 h2")).startsWith("Maio")) await page.click('.mt0 [aria-label="Mês anterior"]');
-  await page.$eval(".sr", (e) => { e.scrollLeft = 9999; });
-  const got = await page.$$eval(".pms .su", (l) => l.map((e) => { const n = e.querySelector("b"), a = n.getBoundingClientRect(), b = e.querySelector("small").getBoundingClientRect(); return { text: n.textContent, md: e.classList.contains("md"), free: a.right <= b.left && n.scrollWidth <= n.clientWidth + 1, branch: getComputedStyle(e.querySelector("span"), "::before").height }; }));
-  const r = width > 700 ? 44 : 50;
-  assert.deepEqual(got.filter((g) => ["Projeto", "Pintura", "Limpeza final"].includes(g.text)), [["Projeto", false, r - 5], ["Pintura", true, 2 * r - 20], ["Limpeza final", true, 3 * r - 20]].map(([text, md, h]) => ({ text, md, free: true, branch: `${h}px` })));
-  await app.call("DELETE", `/api/planner/plan-items/${item.id}`); assert.deepEqual(page.errors, []);
+  const row = (name) => page.locator(`.pms .it:has(b:text-is("${name}"))`), name = (n) => row(n).locator(".nm button").first();
+  const subs = () => page.$$eval(".pms .su b", (l) => l.map((e) => e.textContent)), rings = () => page.$$eval(".pms .it", (l) => l.filter((e) => getComputedStyle(e.querySelector("i")).boxShadow !== "none").map((e) => e.querySelector("b").textContent));
+  await page.mouse.move(1, 1);
+  assert.deepEqual([await subs(), await rings()], [[], []]);
+  assert.match(await row("Obra").textContent(), /Obra3 subitens/); assert.match(await row("Mudança").textContent(), /Mudança1 subitem/); assert.doesNotMatch(await row("Sem partes").textContent(), /subite/);
+  assert.equal(await name("Obra").getAttribute("aria-expanded"), "false"); assert.equal(await name("Sem partes").getAttribute("aria-expanded"), null);
+
+  await name("Obra").focus(); await page.keyboard.press("Enter");
+  assert.deepEqual([await subs(), await rings()], [["Projeto", "Pintura", "Limpeza final"], ["Obra"]]);
+  assert.equal(await page.evaluate(() => document.activeElement.textContent), "Obra"); // o foco continua no item
+  // nomes alinhados sob o item, à vista e sem cobrir o prazo, em qualquer ponto da régua
+  for (const left of [0, 9999]) {
+    await page.$eval(".sr", (e, x) => { e.scrollLeft = x; }, left);
+    const got = await page.$$eval(".pms .su", (l) => l.map((e) => { const n = e.querySelector("b"), a = n.getBoundingClientRect(), b = e.querySelector("small").getBoundingClientRect(); return { x: Math.round(a.left), ok: a.left >= 0 && a.right <= Math.min(innerWidth, b.left) && n.scrollWidth <= n.clientWidth + 1 }; }));
+    assert.ok(got.every((g) => g.ok && g.x === got[0].x), JSON.stringify(got));
+    assert.ok(got[0].x > (await row("Obra").locator("b").boundingBox()).x);
+  }
+  // um por vez; a linha toda recebe o clique, e clicar de novo fecha
+  await row("Mudança").locator("small").last().click(); await page.mouse.move(1, 1); assert.deepEqual([await subs(), await rings()], [["Caixas"], ["Mudança"]]);
+  await page.click(".pms .su b"); await page.waitForSelector("dialog[open]"); assert.equal(await page.textContent("#dt"), "Caixas"); await page.keyboard.press("Escape"); await page.waitForSelector("dialog[open]", { state: "detached" });
+  await name("Mudança").click(); await page.mouse.move(1, 1); assert.deepEqual([await subs(), await rings()], [[], []]);
+  // sem subitens também recebe o anel; a edição fica em Editar
+  await name("Sem partes").click(); await page.mouse.move(1, 1); assert.deepEqual(await rings(), ["Sem partes"]);
+  assert.equal(await page.locator("dialog[open]").count(), 0);
+  await page.click('.pms [data-a="item"]'); await page.waitForSelector("dialog[open]"); assert.equal(await page.inputValue("#ft"), "Sem partes");
+  for (const id of ids) await app.call("DELETE", `/api/planner/plan-items/${id}`);
+  assert.deepEqual(page.errors, []);
 });
 
 test("categoria: anel na escolhida, cor livre e edição pelos Ajustes", opts, async () => {
@@ -178,10 +203,10 @@ test("trazer pendências para o ano novo e desfazer", opts, async () => {
 test("prazo do plano não muda dias úteis nem a contagem de datas", opts, async () => {
   const page = await app.open("#/ano"), totals = () => page.evaluate(() => [document.querySelector(".sc").textContent, document.querySelector(".sg.on .n0").textContent]);
   const before = await totals();
-  assert.match(await page.textContent('.pms button:has-text("Vender pela internet")'), /Faltam 4 dias.*28/s);
-  await page.click('.pms button:has-text("Vender pela internet")'); await page.selectOption("#fz", "done"); await page.click("dialog .go");
+  assert.match(await page.textContent('.pms .it:has-text("Vender pela internet")'), /Faltam 4 dias.*28/s);
+  await page.click('.pms button:has-text("Vender pela internet")'); await page.click('.pms [data-a="item"]'); await page.selectOption("#fz", "done"); await page.click("dialog .go");
   await page.waitForSelector('.pms .dn:has-text("Vender pela internet")'); assert.deepEqual(await totals(), before);
-  await undo(page); await page.waitForSelector('.pms button:not(.dn):has-text("Vender pela internet")');
+  await undo(page); await page.waitForSelector('.pms .it:not(.dn):has-text("Vender pela internet")');
 });
 
 test("desfazer depois de trocar de tela atualiza a tela aberta", opts, async () => {
@@ -207,11 +232,13 @@ test("régua do mês: subitens aparecem com o próprio nome, item de outro ano d
       const page = await a.open("#/ano", { width }); await page.click('[data-a="year"][data-v="1"]'); await page.waitForSelector('#yl:has-text("2027")');
       if (width < 641) await page.evaluate(() => document.querySelector(".bk0")?.click());
       await page.waitForSelector(".pms");
-      assert.deepEqual(await page.$$eval(".pms button>span", (s) => s.map((e) => e.textContent.trim())), ["Investimentosde 2026", "Investimentos", "Ferramentas", "Aplicação"]);
+      assert.deepEqual(await page.$$eval(".pms .nm", (s) => s.map((e) => e.textContent.trim())), ["Investimentosde 2026", "Investimentos2 subitens"]); // só os subitens que passam pelo mês
+      await page.locator(".pms .it .nm button").last().click();
+      assert.deepEqual(await page.$$eval(".pms b", (s) => s.map((e) => e.textContent)), ["Investimentos", "Investimentos", "Ferramentas", "Aplicação"]);
       assert.match(await page.textContent(".pms header"), /2 em curso/);
-      const bars = await page.$$eval(".pms button u:not(.pa)", (u) => u.map((e) => getComputedStyle(e).backgroundColor)); assert.ok(bars.length === 4 && bars.every((c) => c !== "rgba(0, 0, 0, 0)"), String(bars));
+      const bars = await page.$$eval(".pms u:not(.pa)", (u) => u.map((e) => getComputedStyle(e).backgroundColor)); assert.ok(bars.length === 4 && bars.every((c) => c !== "rgba(0, 0, 0, 0)"), String(bars));
       // o nome fica à vista mesmo quando o subitem começa fora da parte visível da régua, sem cobrir o prazo
-      const seen = await page.$$eval(".pms button", (b) => b.map((e) => { const [n, d] = [e.querySelector("span"), e.querySelector("small")].map((x) => x.getBoundingClientRect()); return n.left >= 0 && n.right <= innerWidth && n.right <= d.left + 1; }));
+      const seen = await page.$$eval(".pms .it, .pms .su", (b) => b.map((e) => { const [n, d] = [e.querySelector("span"), e.querySelector("small")].map((x) => x.getBoundingClientRect()); return n.left >= 0 && n.right <= innerWidth && n.right <= d.left + 1; }));
       assert.deepEqual(seen, [true, true, true, true], `${width}`);
       await page.click('.pms .su:has-text("Ferramentas")'); await page.waitForSelector("dialog[open]"); assert.equal(await page.textContent("#dt"), "Ferramentas");
       assert.deepEqual(page.errors, []); await page.close();
