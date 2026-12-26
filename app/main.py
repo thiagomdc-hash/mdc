@@ -16,6 +16,7 @@ import ipaddress
 import json
 import logging
 import os
+import re
 import secrets
 import socket
 import sqlite3
@@ -50,6 +51,8 @@ STATUS_TOKEN = os.getenv("STATUS_TOKEN", "")  # opcional: token somente-leitura 
 SECRET_KEY = os.getenv("SECRET_KEY") or hashlib.sha256(f"ponto:{API_TOKEN}:{APP_PIN}".encode()).hexdigest()
 COOKIE_SECURE = os.getenv("COOKIE_SECURE", "false").lower() in ("1", "true", "yes")
 SESSION_DAYS = int(os.getenv("SESSION_DAYS", "90"))
+BACKUP_DIR = Path(DB_PATH).parent / "backups"
+BACKUP_KEEP = int(os.getenv("BACKUP_KEEP", "14"))  # cópias diárias guardadas; 0 desativa
 ALERT_INTERVAL = int(os.getenv("ALERT_CHECK_SECONDS", "60"))
 CALENDAR_INTERVAL = int(os.getenv("CALENDAR_SYNC_MINUTES", "15")) * 60  # agendas de reuniões; 0 desativa
 STATIC_DIR = Path(__file__).parent / "static"
@@ -96,7 +99,7 @@ TRANSITIONS: dict[str, dict[str, str]] = {
     "closed": {"resume": "working"},
 }
 # Versão do app. Ao mudar, atualize também APP_VERSION em static/app.js e o CACHE em static/sw.js.
-APP_VERSION = "1.7.15"
+APP_VERSION = "1.7.16"
 
 MAX_BODY_BYTES, MAX_IMPORT_BYTES = 1 << 20, 8 << 20  # 8 MB só para importar o Planner
 WEEKDAYS_PT = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"]
@@ -104,6 +107,8 @@ WEEKDAYS_PT = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"]
 DEFAULT_SETTINGS: dict[str, Any] = {
     # minutos por dia da semana (0 = segunda ... 6 = domingo)
     "weekday_targets": [480, 480, 480, 480, 480, 0, 0],
+    # cargas anteriores: [{"until": último dia em que valeu, "targets": [...]}, …], em ordem
+    "target_history": [],
     "lunch_goal_minutes": 60,
     "pause_alert_minutes": 75,
     "max_continuous_minutes": 600,
@@ -414,7 +419,8 @@ def target_minutes_for(d: date, settings: dict[str, Any], *off: dict[str, str]) 
     """Meta do dia da semana; zero nos dias que estão em `off` (feriados e folgas)."""
     if any(d.isoformat() in days for days in off):
         return 0
-    return int(settings["weekday_targets"][d.weekday()])
+    old = next((h["targets"] for h in settings["target_history"] if d.isoformat() <= h["until"]), None)
+    return int((old or settings["weekday_targets"])[d.weekday()])
 
 
 # ---------------------------------------------------------------------------
@@ -886,6 +892,18 @@ def require_admin(request: Request) -> str:
     raise HTTPException(403, "Acesso restrito ao administrador.")
 
 
+def can_edit_holidays(owner: str) -> bool:
+    """Os feriados valem para todas as contas: convidado (Google fora de ADMIN_EMAILS) só consulta."""
+    return not owner.startswith("google:") or owner[7:] in ADMIN_EMAILS
+
+
+def require_holidays(request: Request) -> str:
+    who = require_auth(request)
+    if who == "web" and not can_edit_holidays(current_owner(request, who)):
+        raise HTTPException(403, "Só o administrador muda os feriados, porque eles valem para todas as contas.")
+    return who
+
+
 # ---------------------------------------------------------------------------
 # Notificações (webhook / ntfy) em segundo plano
 # ---------------------------------------------------------------------------
@@ -928,11 +946,12 @@ def _is_safe_webhook_url(url: str) -> bool:
     return all(_is_public_ip(ipaddress.ip_address(info[4][0])) for info in infos)
 
 
-def send_webhook(url: str, fmt: str, title: str, message: str, kind: str) -> None:
+def send_webhook(url: str, fmt: str, title: str, message: str, kind: str) -> str:
+    """Vazio quando foi entregue; senão, o motivo."""
     try:
         if not _is_safe_webhook_url(url):
             log.warning("webhook recusado: URL aponta para um host interno/privado (%s).", kind)
-            return
+            return "o endereço aponta para uma rede interna ou não existe"
         if fmt == "json":
             data = json.dumps({"title": title, "message": message, "kind": kind}).encode()
             headers = {"Content-Type": "application/json"}
@@ -943,8 +962,13 @@ def send_webhook(url: str, fmt: str, title: str, message: str, kind: str) -> Non
         req = urllib.request.Request(url, data=data, headers=headers, method="POST")
         _webhook_opener.open(req, timeout=10).read()
         log.info("webhook enviado: %s", kind)
+        return ""
+    except urllib.error.HTTPError as exc:
+        log.warning("falha ao enviar webhook: %s", exc)
+        return f"o serviço respondeu com o erro {exc.code}"
     except Exception as exc:  # noqa: BLE001
         log.warning("falha ao enviar webhook: %s", exc)
+        return "o serviço não respondeu"
 
 
 def check_alerts_once() -> None:
@@ -971,10 +995,57 @@ def check_alerts_once() -> None:
                            anchor if a["kind"] == "pause_too_long" else p["work_date"])
                     if key in _sent_alerts:
                         continue
-                    _sent_alerts.add(key)
-                    to_send.append((url, settings.get("webhook_format", "ntfy"), a["message"], a["kind"]))
-    for url, fmt, message, kind in to_send:
-        send_webhook(url, fmt, "Orbita", message, kind)
+                    to_send.append((key, url, settings.get("webhook_format", "ntfy"), a["message"], a["kind"]))
+    for key, url, fmt, message, kind in to_send:
+        if not send_webhook(url, fmt, "Orbita", message, kind):
+            _sent_alerts.add(key)  # só o que chegou: o resto tenta de novo no próximo ciclo
+
+
+def _copy_db(target: str) -> None:
+    """Cópia consistente do SQLite, segura com o app rodando."""
+    src, dst = sqlite3.connect(DB_PATH), sqlite3.connect(target)
+    try:
+        src.backup(dst)
+        dst.execute("PRAGMA journal_mode = DELETE")  # um arquivo só
+        if dst.execute("PRAGMA quick_check").fetchone()[0] != "ok":
+            raise RuntimeError("a cópia saiu com defeito")
+    finally:
+        dst.close()
+        src.close()
+
+
+def backup_files() -> list[Path]:
+    """As cópias automáticas, da mais nova para a mais antiga. Outros arquivos da pasta não são nossos."""
+    files = BACKUP_DIR.glob("orbita-*.db") if BACKUP_DIR.is_dir() else []
+    return sorted((f for f in files if re.fullmatch(r"orbita-\d{4}-\d\d-\d\d\.db", f.name)), reverse=True)
+
+
+def daily_backup() -> Optional[Path]:
+    """Guarda a cópia de hoje, se ainda não existe, e apaga as que passam de BACKUP_KEEP."""
+    target = BACKUP_DIR / f"orbita-{now_local():%Y-%m-%d}.db"
+    if BACKUP_KEEP <= 0 or target.exists() or not Path(DB_PATH).exists():
+        return None
+    BACKUP_DIR.mkdir(mode=0o700, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=BACKUP_DIR, suffix=".tmp")
+    os.close(fd)
+    try:
+        _copy_db(tmp)
+        os.replace(tmp, target)  # só vira backup depois de pronto e conferido
+    finally:
+        Path(tmp).unlink(missing_ok=True)
+    for old in backup_files()[BACKUP_KEEP:]:
+        old.unlink(missing_ok=True)
+    log.info("backup do dia guardado: %s", target.name)
+    return target
+
+
+async def backup_loop() -> None:
+    while True:
+        try:
+            await asyncio.to_thread(daily_backup)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("backup automático falhou: %s", exc)
+        await asyncio.sleep(1800)
 
 
 async def alert_loop() -> None:
@@ -1019,6 +1090,10 @@ async def failed_login_prune_loop() -> None:
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    try:
+        daily_backup()  # antes de uma versão nova mexer no banco
+    except Exception as exc:  # noqa: BLE001
+        log.warning("backup automático falhou: %s", exc)
     init_db()
     if (GOOGLE_CLIENT_ID or GOOGLE_CLIENT_SECRET) and not GOOGLE_ENABLED:
         log.warning("Login com Google desativado: defina GOOGLE_CLIENT_ID e GOOGLE_CLIENT_SECRET.")
@@ -1035,18 +1110,28 @@ async def lifespan(_: FastAPI):
     if GOOGLE_ENABLED and not ADMIN_EMAILS:
         log.warning("ADMIN_EMAILS vazio: /api/backup só pode ser usado com o token de API.")
     task = asyncio.create_task(alert_loop()) if ALERT_INTERVAL > 0 else None
+    backup_task = asyncio.create_task(backup_loop()) if BACKUP_KEEP > 0 else None
     prune_task = asyncio.create_task(failed_login_prune_loop())
     calendar_task = asyncio.create_task(calendar_loop()) if CALENDAR_INTERVAL > 0 else None
     yield
     if task:
         task.cancel()
     prune_task.cancel()
+    if backup_task:
+        backup_task.cancel()
     if calendar_task:
         calendar_task.cancel()
 
 
 app = FastAPI(title="Orbita", version=APP_VERSION, lifespan=lifespan, docs_url="/api/docs", redoc_url=None,
               openapi_url="/api/openapi.json")
+
+
+@app.exception_handler(OverflowError)
+@app.exception_handler(UnicodeEncodeError)
+async def odd_value(_: Request, exc: Exception):
+    """Número grande demais para o banco ou texto que não é texto: é erro de quem pediu, não do servidor."""
+    return JSONResponse({"detail": "Valor inválido."}, status_code=422)
 
 
 class BodyLimit:
@@ -1146,6 +1231,13 @@ class HolidayIn(BaseModel):
     date: date
     name: str = Field(min_length=1, max_length=80)
 
+    @field_validator("date")
+    @classmethod
+    def _date(cls, v):
+        if not 1970 <= v.year <= 2100:
+            raise ValueError("Use uma data entre 1970 e 2100")
+        return v
+
 
 class InviteIn(BaseModel):
     email: str = Field(min_length=3, max_length=254)
@@ -1161,6 +1253,7 @@ class InviteIn(BaseModel):
 
 class SettingsIn(BaseModel):
     weekday_targets: Optional[list[int]] = None
+    targets_for_past: bool = False  # a carga vale também para os dias já passados
     lunch_goal_minutes: Optional[int] = Field(None, ge=0, le=600)
     pause_alert_minutes: Optional[int] = Field(None, ge=1, le=1440)
     max_continuous_minutes: Optional[int] = Field(None, ge=60, le=2880)
@@ -1199,11 +1292,25 @@ def _csv_safe(value: str) -> str:
     return value
 
 
+def check_day(work_date: str) -> date:
+    """O dia escrito como AAAA-MM-DD, entre 1970 e 2100."""
+    try:
+        day = date.fromisoformat(work_date)
+    except ValueError:
+        day = None
+    if not day or day.isoformat() != work_date or not 1970 <= day.year <= 2100:
+        raise HTTPException(422, "Data inválida (use YYYY-MM-DD)")
+    return day
+
+
 def resolve_ts(work_date: str, value: str) -> str:
-    value = value.strip()
+    day, value = check_day(work_date), value.strip()
     try:
         if "T" in value or len(value) > 8:
-            return fmt_ts(parse_ts(value.replace(" ", "T")))
+            ts = datetime.strptime(value.replace(" ", "T"), TS_FMT if value.count(":") == 2 else "%Y-%m-%dT%H:%M")
+            if not 0 <= (ts.date() - day).days <= 2:  # a jornada pode virar a noite, não cair em outra semana
+                raise HTTPException(422, "Esse horário é de outro dia.")
+            return fmt_ts(ts)
         parts = [int(p) for p in value.split(":")]
         while len(parts) < 3:
             parts.append(0)
@@ -1249,8 +1356,9 @@ def auth_config():
 def me(ident: tuple[str, str] = Depends(identity)):
     who, owner = ident
     if owner.startswith("google:"):
-        return {"via": "google", "email": owner[7:], "owner": owner, "admin": owner[7:] in ADMIN_EMAILS}
-    return {"via": owner if who == "web" else who, "email": None, "owner": owner, "admin": False}
+        return {"via": "google", "email": owner[7:], "owner": owner, "admin": owner[7:] in ADMIN_EMAILS,
+                "holidays": can_edit_holidays(owner)}
+    return {"via": owner if who == "web" else who, "email": None, "owner": owner, "admin": False, "holidays": True}
 
 
 def _redirect_uri(request: Request) -> str:
@@ -1453,7 +1561,8 @@ def sync(body: SyncIn, ident: tuple[str, str] = Depends(identity)):
     with db(write=True) as conn:
         for item in sorted(body.events, key=lambda e: e.ts):
             try:
-                parse_ts(item.ts)
+                if not 1970 <= parse_ts(item.ts).year <= 2100:
+                    raise ValueError
             except ValueError:
                 results.append({"client_id": item.client_id, "status": "invalid", "reason": "Horário inválido"})
                 continue
@@ -1489,11 +1598,36 @@ def dismiss_conflict(conflict_id: int, ident: tuple[str, str] = Depends(identity
 # ---------------------------------------------------------------------------
 # Rotas: dias, eventos e edição manual
 # ---------------------------------------------------------------------------
+def _next_day(ts: str) -> str:
+    return fmt_ts(parse_ts(ts) + timedelta(days=1))
+
+
+def _fit(evs: list[dict], moment: dict, value: str, work_date: str, near: Optional[str] = None) -> dict:
+    """Coloca uma marcação na jornada. "01:30" numa jornada que virou a noite é do dia seguinte: vale o dia em que
+    a sequência fecha, começando pelo mais perto do horário de antes (`near`). Devolve a marcação com `ts`."""
+    first = resolve_ts(work_date, value)
+    options = [first]
+    if len(value.strip()) <= 8 and "T" not in value:
+        options.append(_next_day(first))
+        if near:
+            options.sort(key=lambda t: abs(parse_ts(t) - parse_ts(near)))
+    error = None
+    for n, ts in enumerate(options):
+        out = sorted([*evs, {**moment, "ts": ts}], key=lambda e: (e["ts"], e["id"]))
+        try:
+            validate_sequence(out)
+            if parse_ts(ts) > now_local() + timedelta(minutes=1):
+                raise HTTPException(422, "Esse horário ainda não chegou.")
+            if n and parse_ts(ts) - parse_ts(out[0]["ts"]) > timedelta(minutes=FORGOTTEN_MINUTES):
+                raise HTTPException(422, "Esse horário fica longe demais do início da jornada.")
+            return {**moment, "ts": ts}
+        except HTTPException as exc:
+            error = error or exc
+    raise error
+
+
 def _session_by_date(conn: sqlite3.Connection, owner: str, work_date: str, create: bool = False) -> Optional[dict]:
-    try:
-        date.fromisoformat(work_date)
-    except ValueError:
-        raise HTTPException(422, "Data inválida (use YYYY-MM-DD)")
+    check_day(work_date)
     row = conn.execute(
         "SELECT * FROM daily_sessions WHERE owner = ? AND work_date = ?", (owner, work_date)
     ).fetchone()
@@ -1553,12 +1687,7 @@ def add_event(work_date: str, body: EventIn, ident: tuple[str, str] = Depends(id
     _, owner = ident
     with db(write=True) as conn:
         s = _session_by_date(conn, owner, work_date, create=True)
-        ts = resolve_ts(work_date, body.time)
-        evs = session_events(conn, s["id"]) + [{"event_type": body.event_type, "ts": ts, "id": 10**12}]
-        evs.sort(key=lambda e: (e["ts"], e["id"]))
-        validate_sequence(evs)
-        if parse_ts(ts) > now_local() + timedelta(minutes=1):
-            raise HTTPException(422, "Não é possível registrar um evento no futuro.")
+        ts = _fit(session_events(conn, s["id"]), {"event_type": body.event_type, "id": 10**12}, body.time, work_date)["ts"]
         n = now_local()
         conn.execute(
             "INSERT INTO time_events (session_id, event_type, ts, source, note, original_ts, edited_at, created_at)"
@@ -1576,14 +1705,13 @@ def patch_event(event_id: int, body: EventPatch, ident: tuple[str, str] = Depend
     _, owner = ident
     with db(write=True) as conn:
         ev, s = _event_session_or_404(conn, owner, event_id)
-        new_ts = resolve_ts(s["work_date"], body.time) if body.time else ev["ts"]
         new_type = body.event_type or ev["event_type"]
-        if parse_ts(new_ts) > now_local() + timedelta(minutes=1):
-            raise HTTPException(422, "Não é possível mover um evento para o futuro.")
-        evs = [e if e["id"] != event_id else {**e, "ts": new_ts, "event_type": new_type}
-               for e in session_events(conn, s["id"])]
-        evs.sort(key=lambda e: (e["ts"], e["id"]))
-        validate_sequence(evs)
+        rest = [e for e in session_events(conn, s["id"]) if e["id"] != event_id]
+        if body.time and body.time != ev["ts"][11:]:
+            new_ts = _fit(rest, {"event_type": new_type, "id": event_id}, body.time, s["work_date"], ev["ts"])["ts"]
+        else:  # só a observação ou o tipo: a hora fica como está
+            new_ts = ev["ts"]
+            validate_sequence(sorted([*rest, {**ev, "event_type": new_type}], key=lambda e: (e["ts"], e["id"])))
         changed = new_ts != ev["ts"] or new_type != ev["event_type"]
         conn.execute(
             "UPDATE time_events SET ts = ?, event_type = ?, note = ?, original_ts = COALESCE(original_ts, ?),"
@@ -1650,6 +1778,7 @@ def _task_times(conn: sqlite3.Connection, owner: str, day: str, body: TaskIn, pe
 @app.post("/api/day/{work_date}/tasks", status_code=201)
 def add_task(work_date: str, body: TaskIn, ident: tuple[str, str] = Depends(identity)):
     _, owner = ident
+    check_day(work_date)
     with db(write=True) as conn:
         pick = worklog.item(conn, owner, body.item_id)
         if body.item_id is not None and not pick:
@@ -1658,6 +1787,10 @@ def add_task(work_date: str, body: TaskIn, ident: tuple[str, str] = Depends(iden
         if personal and not body.end and work_date != now_local().date().isoformat():
             raise HTTPException(422, "Informe até que horas foi o projeto pessoal.")
         start, end = _task_times(conn, owner, work_date, body, personal)
+        s = _session_by_date(conn, owner, work_date)
+        evs = session_events(conn, s["id"]) if s else []
+        if not personal and evs and start < evs[0]["ts"] and _next_day(start) <= evs[-1]["ts"]:
+            start = _next_day(start)  # a jornada virou a noite
         now = now_local()
         worklog.add(conn, owner, start, "personal" if personal else "company", body.item_id, now)
         if end:
@@ -1712,6 +1845,8 @@ def delete_task(task_id: int, ident: tuple[str, str] = Depends(identity)):
 def build_report(conn: sqlite3.Connection, owner: str, start: date, end: date, tag: Optional[str]) -> dict:
     if end < start:
         raise HTTPException(422, "Período inválido")
+    if start.year < 1970 or end.year > 2100:
+        raise HTTPException(422, "Use datas entre 1970 e 2100.")
     if (end - start).days > 400:
         raise HTTPException(422, "Período máximo: 400 dias")
     now = now_local()
@@ -1808,6 +1943,8 @@ def _month_range(month: str) -> tuple[date, date]:
     try:
         y, m = (int(x) for x in month.split("-"))
         first = date(y, m, 1)
+        if not 1970 <= y <= 2100:
+            raise ValueError
     except (ValueError, TypeError):
         raise HTTPException(422, "Mês inválido (use YYYY-MM)")
     nxt = date(y + (m == 12), m % 12 + 1, 1)
@@ -1871,16 +2008,24 @@ def backup(_: str = Depends(require_admin)):
     """Cópia consistente do SQLite via API de backup (seguro com o app rodando)."""
     fd, tmp = tempfile.mkstemp(suffix=".db")
     os.close(fd)
-    src = sqlite3.connect(DB_PATH)
-    dst = sqlite3.connect(tmp)
-    try:
-        src.backup(dst)
-    finally:
-        dst.close()
-        src.close()
+    _copy_db(tmp)
     stamp = now_local().strftime("%Y%m%d-%H%M")
     return FileResponse(tmp, filename=f"orbita-backup-{stamp}.db", media_type="application/x-sqlite3",
                         background=BackgroundTask(os.unlink, tmp))
+
+
+@app.get("/api/backups")
+def list_backups(_: str = Depends(require_admin)):
+    """As cópias diárias guardadas no servidor, da mais nova para a mais antiga."""
+    return {"keep": BACKUP_KEEP, "files": [{"name": f.name, "date": f.name[7:17], "size": f.stat().st_size} for f in backup_files()]}
+
+
+@app.get("/api/backups/{name}")
+def download_backup(name: str, _: str = Depends(require_admin)):
+    found = next((f for f in backup_files() if f.name == name), None)
+    if not found:
+        raise HTTPException(404, "Backup não encontrado")
+    return FileResponse(found, filename=name, media_type="application/x-sqlite3")
 
 
 @app.get("/api/users")
@@ -1935,13 +2080,27 @@ def read_settings(ident: tuple[str, str] = Depends(identity)):
         return {**get_settings(conn, owner), "timezone": TZ_NAME}
 
 
+def _target_history(conn: sqlite3.Connection, owner: str, new: list[int]) -> list[dict]:
+    """Uma carga nova vale de hoje em diante: a de antes fica guardada para os dias já passados."""
+    s, today = get_settings(conn, owner), now_local().date()
+    past, until = s["target_history"], (today - timedelta(days=1)).isoformat()
+    if new == s["weekday_targets"] or (past and past[-1]["until"] == until):  # segunda correção do mesmo dia
+        return past
+    if not conn.execute("SELECT 1 FROM daily_sessions WHERE owner = ? AND work_date <= ? LIMIT 1", (owner, until)).fetchone():
+        return past  # conta nova: não há passado a preservar
+    return [*past, {"until": until, "targets": s["weekday_targets"]}]
+
+
 @app.put("/api/settings")
 def write_settings(body: SettingsIn, ident: tuple[str, str] = Depends(identity)):
     _, owner = ident
     data = body.model_dump(exclude_unset=True)
+    for_past = data.pop("targets_for_past", False)
     if "tags" in data and data["tags"] is not None:
         data["tags"] = [t.strip()[:30] for t in data["tags"] if t.strip()][:20]
-    with db() as conn:
+    with db(write=True) as conn:
+        if data.get("weekday_targets") is not None:
+            data["target_history"] = [] if for_past else _target_history(conn, owner, data["weekday_targets"])
         for k, v in data.items():
             if v is None:
                 continue
@@ -1960,7 +2119,9 @@ def test_webhook(ident: tuple[str, str] = Depends(identity)):
         s = get_settings(conn, owner)
     if not s.get("webhook_url"):
         raise HTTPException(422, "Configure a URL do webhook primeiro.")
-    send_webhook(s["webhook_url"], s["webhook_format"], "Orbita", "Notificação de teste do Orbita ✔", "test")
+    failed = send_webhook(s["webhook_url"], s["webhook_format"], "Orbita", "Notificação de teste do Orbita ✔", "test")
+    if failed:
+        raise HTTPException(502, f"O teste não chegou: {failed}. Confira o endereço.")
     return {"ok": True}
 
 
@@ -1986,7 +2147,7 @@ def list_days_off(ident: tuple[str, str] = Depends(identity)):
 
 
 @app.post("/api/holidays", status_code=201)
-def add_holiday(body: HolidayIn, _: str = Depends(require_auth)):
+def add_holiday(body: HolidayIn, _: str = Depends(require_holidays)):
     with db() as conn:
         conn.execute(
             "INSERT INTO holidays (date, name) VALUES (?, ?) ON CONFLICT(date) DO UPDATE SET name = excluded.name",
@@ -1996,7 +2157,7 @@ def add_holiday(body: HolidayIn, _: str = Depends(require_auth)):
 
 
 @app.delete("/api/holidays/{holiday_id}")
-def delete_holiday(holiday_id: int, _: str = Depends(require_auth)):
+def delete_holiday(holiday_id: int, _: str = Depends(require_holidays)):
     with db() as conn:
         conn.execute("DELETE FROM holidays WHERE id = ?", (holiday_id,))
     return {"ok": True}

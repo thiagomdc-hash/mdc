@@ -38,7 +38,7 @@ const I = {
   plus: icon('<path d="M12 6v12M6 12h12"/>'),
 };
 const EV_LABEL = { start: "Início", pause: "Pausa", resume: "Retorno", stop: "Fim" };
-const APP_VERSION = "1.7.15";  // igual a APP_VERSION em main.py
+const APP_VERSION = "1.7.16";  // igual a APP_VERSION em main.py
 
 const ST_LABEL = { idle: "Fora da jornada", working: "Trabalhando", paused: "Em pausa", closed: "Jornada encerrada" };
 
@@ -379,7 +379,8 @@ const replay = (events) => events.reduce((st, e) => TRANS[st]?.[e.event_type] ??
 function targetFor(dateStr) {
   if (S.holidays.some((h) => h.date === dateStr)) return 0;
   const wd = (parseDate(dateStr).getDay() + 6) % 7;
-  return S.settings?.weekday_targets?.[wd] ?? 480;
+  const old = S.settings?.target_history?.find((h) => dateStr <= h.until);  // a carga que valia naquele dia
+  return (old?.targets || S.settings?.weekday_targets)?.[wd] ?? 480;
 }
 function emptyDay(dateStr) {
   const d = parseDate(dateStr);
@@ -501,6 +502,8 @@ function updateSyncPill() {
 // ---------------------------------------------------------------- home / day
 async function loadToday() {
   S.day = await api("/api/status?full=1");
+  // resposta de agora, não a cópia do aparelho: dá para comparar os relógios
+  if (!S.offline) { const min = Math.round((tsMs(nowIso()) - tsMs(S.day.server_time)) / 60000); S.skew = Math.abs(min) >= 5 ? min : 0; }
   return S.day;
 }
 /** Planos que dá para escolher; sem internet, os da última vez. */
@@ -699,6 +702,7 @@ function tick() {
   // alertas (pausa longa / jornada longa / meta)
   const alerts = [];
   const sset = S.settings, old = forgotten(p);
+  if (S.skew) alerts.push({ k: "clock", m: `O relógio deste aparelho está ${hm(Math.abs(S.skew) * 60)} ${S.skew > 0 ? "adiantado" : "atrasado"} em relação ao Orbita. As marcações saem com a hora do aparelho.` });
   if (old) alerts.push({ k: "long", ask: true, m: `A jornada de ${longDate(parseDate(p.work_date)).toLowerCase()} ficou aberta.` });
   else if (sset) {
     if (p.state === "paused" && !own && L.curPause > sset.pause_alert_minutes * 60) alerts.push({ k: "pause", m: `Pausa passou de ${hm(sset.pause_alert_minutes * 60)} (agora ${hm(L.curPause)}).` });
@@ -708,12 +712,12 @@ function tick() {
     }
   }
   if (!old && p.state === "working" && L.target && L.remaining <= 0) alerts.push({ k: "goal", ok: true, m: "Meta do dia cumprida. Pode ir embora." });
-  const key = alerts.map((a) => a.k + (a.ask ? "?" : "")).join(",");
+  const key = alerts.map((a) => a.k + (a.ask ? "?" : a.k === "clock" ? S.skew : "")).join(",");
   if ($("#alerts").dataset.k !== key) {
     $("#alerts").dataset.k = key;
     $("#alerts").innerHTML = alerts.map((a) => (a.ask ? `<div class="pt-al a-late"><span>${esc(a.m)}</span><button class="pt-l" id="ask-end">Informar o fim</button></div>` : `<p class="pt-al ${a.ok ? "a-ok" : "a-late"}">${esc(a.m)}</p>`)).join("");
     if ($("#ask-end")) $("#ask-end").onclick = askEnd;
-    alerts.forEach((a) => notify(a.k, a.m, p));
+    alerts.filter((a) => a.k !== "clock").forEach((a) => notify(a.k, a.m, p));
   }
   document.title = (own ? !own.paused : p.state === "working") ? `${t.slice(0, 5)} · Orbita` : "Orbita";
 }
@@ -1087,6 +1091,12 @@ function brHolidays(y) {
   ];
 }
 
+/** "Seg a Sex 08:00, Sáb 04:00": dias seguidos com a mesma carga vão juntos. */
+const weekText = (targets) => {
+  const runs = [];
+  targets.forEach((m, i) => { const r = runs.at(-1); if (r && r.m === m) r.to = i; else runs.push({ m, from: i, to: i }); });
+  return runs.filter((r) => r.m).map((r) => `${WD_SHORT[r.from]}${r.to > r.from ? ` a ${WD_SHORT[r.to]}` : ""} ${minToHHMM(r.m)}`).join(", ") || "Sem meta";
+};
 const listRow = (main, note, action) => `<div class="pt-r ls"><span><b>${main}</b>${note ? `<small>${note}</small>` : ""}</span>${action}</div>`;
 const userRowHTML = (u) => listRow(esc(u.email), u.admin ? "administrador" : `convidado por ${esc(u.invited_by || "ADMIN_EMAILS")}`, u.admin ? "" : `<button class="pt-l" data-udel="${esc(u.email)}">Remover</button>`);
 
@@ -1141,25 +1151,27 @@ async function renderSettings() {
   let users = [];
   if (isAdmin) { try { users = await api("/api/users"); } catch (e) { /* lista fica vazia; seção some se der erro */ } }
   const agents = await api("/api/agents").catch(() => null);  // nulo: não deu para carregar
+  const copies = isAdmin ? await api("/api/backups").catch(() => null) : null;
+  const br = (iso) => iso.split("-").reverse().join("/"), lastCopy = copies?.files[0], past = st.target_history?.at(-1);
   if (at() !== "/settings") return;
   const y = new Date().getFullYear();
   const notifyOn = localStorage.getItem("ponto-notify") === "1";
   const block = (title, body, action = "") => `<header><h3>${title}</h3>${action}</header><div class="pt-bk">${body}</div>`;
   shell(area("<h2>Ajustes do Ponto</h2>", `<div class="ck pt-c pt-f">
     <section>
-      ${block("Carga por dia", `<div class="pt-w">${WD_SHORT.map((w, i) => `<label>${w}${dur(`data-wd="${i}"`, st.weekday_targets[i])}</label>`).join("")}</div><p class="pt-n">Horas e minutos, como 08:00. Feriados cadastrados têm meta zero.</p>`)}
+      ${block("Carga por dia", `<div class="pt-w">${WD_SHORT.map((w, i) => `<label>${w}${dur(`data-wd="${i}"`, st.weekday_targets[i])}</label>`).join("")}</div><p class="pt-n">Horas e minutos, como 08:00. Feriados cadastrados têm meta zero. Uma carga nova vale de hoje em diante.</p>${past ? listRow(`Até ${br(past.until)} vale a carga anterior`, weekText(past.targets), '<button class="pt-l" id="wd-past">Usar a nova em tudo</button>') : ""}`)}
       ${block("Pausas e lembretes", `<label>Meta de almoço, usada na saída prevista${dur('id="lunch"', st.lunch_goal_minutes)}</label><label>Avisar se a pausa passar de${dur('id="pause-alert"', st.pause_alert_minutes)}</label><label>Lembrar de encerrar a jornada depois de${dur('id="max-cont"', st.max_continuous_minutes)}</label>`)}
       ${block("Etiquetas", `<label>Separadas por vírgula<input id="tags" value="${esc(st.tags.join(", "))}" placeholder="Presencial, Home Office, Viagem"></label><label>Etiqueta de novos dias<select id="default-tag"><option value="">Nenhuma</option>${st.tags.map((t) => `<option ${t === st.default_tag ? "selected" : ""}>${esc(t)}</option>`).join("")}</select></label>`)}
     </section>
     <section>
-      ${block("Feriados", `<div class="two2"><label>Data<input type="date" id="hol-date"></label><label>Nome<input id="hol-name" placeholder="Aniversário da cidade"></label></div><div class="row pt-ac"><button class="btn" id="import-br">${y < 2027 ? `Incluir os nacionais de ${y}` : "Incluir Carnaval e Corpus Christi"}</button><span class="grow"></span><button class="btn go" id="hol-add">Incluir</button></div><p class="pt-n">${y < 2027 ? "A partir de 2027, os nacionais contam sozinhos." : "Os nacionais já contam. Inclua os da cidade e os facultativos."}</p>
-        <div id="hol-list">${hols.map((h) => listRow(esc(h.name), h.date.split("-").reverse().join("/"), `<button class="pt-l" data-hdel="${h.id}" aria-label="Remover ${esc(h.name)}">Remover</button>`)).join("") || '<p class="pt-n">Nenhum feriado cadastrado.</p>'}</div>`)}
+      ${block("Feriados", `${me.holidays === false ? '<p class="pt-n">Valem para todas as contas. Só o administrador inclui ou remove.</p>' : `<div class="two2"><label>Data<input type="date" id="hol-date"></label><label>Nome<input id="hol-name" placeholder="Aniversário da cidade"></label></div><div class="row pt-ac"><button class="btn" id="import-br">${y < 2027 ? `Incluir os nacionais de ${y}` : "Incluir Carnaval e Corpus Christi"}</button><span class="grow"></span><button class="btn go" id="hol-add">Incluir</button></div><p class="pt-n">${y < 2027 ? "A partir de 2027, os nacionais contam sozinhos." : "Os nacionais já contam. Inclua os da cidade e os facultativos."}</p>`}
+        <div id="hol-list">${hols.map((h) => listRow(esc(h.name), br(h.date), me.holidays === false ? "" : `<button class="pt-l" data-hdel="${h.id}" aria-label="Remover ${esc(h.name)}">Remover</button>`)).join("") || '<p class="pt-n">Nenhum feriado cadastrado.</p>'}</div>`)}
     </section>
     <section>
       ${block("Notificações", `<label class="p-cc"><input type="checkbox" id="notify" ${notifyOn ? "checked" : ""}>Avisar no navegador com o app aberto</label>
         <label>Endereço do ntfy ou webhook, para avisos com o app fechado<input id="webhook" type="url" value="${esc(st.webhook_url)}" placeholder="https://ntfy.sh/meu-topico-secreto"></label>
         <div class="two2 pt-en"><label>Formato<select id="wh-format"><option value="ntfy" ${st.webhook_format === "ntfy" ? "selected" : ""}>ntfy (texto)</option><option value="json" ${st.webhook_format === "json" ? "selected" : ""}>JSON</option></select></label><button class="btn" id="wh-test">Enviar um teste</button></div>`)}
-      ${block("Exportação e backup", `<div class="two2 pt-en"><label>Espelho de ponto do mês<input type="month" id="exp-month" value="${isoDate(new Date()).slice(0, 7)}"></label><button class="btn" id="exp-csv">Baixar CSV</button></div>${listRow("Backup do banco", "Ponto e Planner, em um arquivo SQLite", '<a class="pt-l" href="/api/backup">Baixar</a>')}`)}
+      ${block("Exportação e backup", `<div class="two2 pt-en"><label>Espelho de ponto do mês<input type="month" id="exp-month" value="${isoDate(new Date()).slice(0, 7)}"></label><button class="btn" id="exp-csv">Baixar CSV</button></div>${listRow("Backup do banco", "Ponto e Planner, em um arquivo SQLite", '<a class="pt-l" href="/api/backup">Baixar</a>')}${copies?.keep ? listRow("Backup automático", lastCopy ? `Um por dia, os ${copies.keep} últimos. O mais novo é de ${br(lastCopy.date)}` : "O primeiro sai em até meia hora", lastCopy ? `<a class="pt-l" href="/api/backups/${lastCopy.name}">Baixar</a>` : "") + '<p class="pt-n">As cópias automáticas ficam no próprio servidor. De vez em quando, baixe uma para guardar fora dele.</p>' : ""}`)}
       ${isAdmin ? block("Acesso ao app", `<div class="two2 pt-en iv"><label>Convidar uma conta Google<input id="inv-email" type="email" placeholder="nome@gmail.com"></label><button class="btn go" id="inv-add">Convidar</button></div><p class="pt-n">Cada pessoa vê só os próprios registros.</p><div id="user-list">${users.map(userRowHTML).join("") || '<p class="pt-n">Ninguém convidado ainda.</p>'}</div>`) : ""}
       ${block("Agentes de IA", `<div id="agents"><p class="pt-n">Ligue o Muse ou outro agente à sua conta. Ele consulta e, se você permitir, propõe mudanças. Nunca apaga nada.</p>${agents ? agents.map(agentRowHTML).join("") || '<p class="pt-n">Nenhum agente ligado.</p>' : '<p class="pt-n">Não foi possível carregar os agentes.</p>'}</div><div class="row pt-ac"><span class="grow"></span><button class="btn go" id="agent-add">Ligar um agente</button></div>`)}
       ${block("Sessão", listRow("Sair deste aparelho", '<span id="me"></span>', '<button class="pt-l" id="logout">Sair</button>') + `<p class="pt-n">Fuso: ${esc(st.timezone)}</p><p class="pt-n" id="app-version">Ponto v${APP_VERSION}</p>`)}
@@ -1177,7 +1189,16 @@ async function renderSettings() {
     if (Object.values(patch).flat().some((v) => typeof v === "number" && Number.isNaN(v))) return toast("Use o formato HH:MM", true);
     try { S.settings = await api("/api/settings", { method: "PUT", body: patch }); toast(msg); vibrate(); } catch (e) { fail(e); }
   };
-  $$("[data-wd]").forEach((inp) => inp.onchange = () => save({ weekday_targets: $$("[data-wd]").map((x) => hhmmToMin(x.value)) }));
+  const week = () => $$("[data-wd]").map((x) => hhmmToMin(x.value)), kept = st.target_history?.length || 0;
+  if (past) $("#wd-past").onclick = async (e) => {
+    const b = e.target;
+    if (b.dataset.armed !== "1") { b.dataset.armed = "1"; b.textContent = "Confirmar"; return toast("Isso recalcula o banco de horas dos meses passados."); }
+    await save({ weekday_targets: week(), targets_for_past: true }, "A carga vale para todos os dias"); renderSettings();
+  };
+  $$("[data-wd]").forEach((inp) => inp.onchange = async () => {
+    await save({ weekday_targets: week() }, "Salvo. Vale de hoje em diante");
+    if ((S.settings.target_history?.length || 0) !== kept) renderSettings();
+  });
   $("#lunch").onchange = (e) => save({ lunch_goal_minutes: hhmmToMin(e.target.value) });
   $("#pause-alert").onchange = (e) => save({ pause_alert_minutes: hhmmToMin(e.target.value) });
   $("#max-cont").onchange = (e) => save({ max_continuous_minutes: hhmmToMin(e.target.value) });
@@ -1194,12 +1215,12 @@ async function renderSettings() {
     localStorage.setItem("ponto-notify", e.target.checked ? "1" : "0");
     toast(e.target.checked ? "Alertas ativados" : "Alertas desativados");
   };
-  $("#hol-add").onclick = async () => {
+  if (me.holidays !== false) $("#hol-add").onclick = async () => {
     const date = $("#hol-date").value, name = $("#hol-name").value.trim();
     if (!date || !name) return toast("Informe data e nome", true);
     try { await api("/api/holidays", { method: "POST", body: { date, name } }); toast("Feriado adicionado"); renderSettings(); } catch (e) { fail(e); }
   };
-  $("#import-br").onclick = async () => {
+  if (me.holidays !== false) $("#import-br").onclick = async () => {
     try { for (const [date, name] of brHolidays(y).filter(([, n]) => y < 2027 || /^(Carnaval|Corpus)/.test(n))) await api("/api/holidays", { method: "POST", body: { date, name } }); toast(`Feriados de ${y} incluídos`); renderSettings(); } catch (e) { fail(e); }
   };
   $$("[data-hdel]").forEach((b) => b.onclick = async () => { try { await api(`/api/holidays/${b.dataset.hdel}`, { method: "DELETE" }); renderSettings(); } catch (e) { fail(e); } });

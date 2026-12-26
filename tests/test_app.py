@@ -220,7 +220,7 @@ def test_google_login_ok(client):
     assert seen["verifier"]
     assert c.get("/api/status").status_code == 200
     assert c.get("/api/me").json() == {
-        "via": "google", "email": "eu@example.com", "owner": "google:eu@example.com", "admin": False,
+        "via": "google", "email": "eu@example.com", "owner": "google:eu@example.com", "admin": False, "holidays": False,
     }
 
 
@@ -672,3 +672,182 @@ def test_many_ranges_do_not_hold_the_server(client):
     begin = time.monotonic()
     client.get("/app.js", headers={"Range": ranges})
     assert time.monotonic() - begin < 0.4
+
+
+# ---------------------------------------------------------------- 1.7.16
+def _night(client):
+    """20:00 de segunda às 02:00 de terça."""
+    at(client, 20, 0)
+    client.post("/api/action/play")
+    at(client, 2, 0, day=15)
+    client.post("/api/action/stop?mode=end")
+    at(client, 12, 0, day=15)
+    return client.get("/api/day/2026-12-14").json()["events"]
+
+
+@pytest.mark.parametrize("time,expected", [("02:00:00", "2026-12-15T02:00:00"), ("02:10", "2026-12-15T02:10:00"),
+                                           ("23:50", "2026-12-14T23:50:00"), ("00:00", "2026-12-15T00:00:00")])
+def test_edit_event_after_midnight(client, time, expected):
+    stop = _night(client)[-1]
+    r = client.patch(f"/api/events/{stop['id']}", json={"event_type": "stop", "time": time, "note": "conferido"})
+    assert r.status_code == 200, r.text
+    assert (r.json()["events"][-1]["ts"], r.json()["events"][-1]["note"]) == (expected, "conferido")
+
+
+def test_add_events_after_midnight(client):
+    _night(client)
+    for kind, time in (("pause", "00:30"), ("resume", "01:00")):
+        r = client.post("/api/day/2026-12-14/events", json={"event_type": kind, "time": time})
+        assert r.status_code == 201, r.text
+    p = client.get("/api/day/2026-12-14").json()
+    assert [e["ts"][8:16] for e in p["events"]] == ["14T20:00", "15T00:30", "15T01:00", "15T02:00"]
+    assert p["worked_seconds"] == 5.5 * 3600
+
+
+def test_edit_does_not_invent_a_long_shift(client):
+    at(client, 8, 0)
+    client.post("/api/action/play")
+    at(client, 18, 0)
+    client.post("/api/action/stop?mode=end")
+    at(client, 12, 0, day=15)
+    stop = client.get("/api/day/2026-12-14").json()["events"][-1]
+    assert client.patch(f"/api/events/{stop['id']}", json={"time": "07:00"}).status_code == 422
+    assert client.patch(f"/api/events/{stop['id']}", json={"time": "17:30"}).json()["worked_seconds"] == 9.5 * 3600
+
+
+def test_add_plan_after_midnight(client):
+    _night(client)
+    assert client.post("/api/day/2026-12-14/tasks", json={"time": "01:00"}).status_code == 201
+    assert [t["ts"] for t in client.get("/api/day/2026-12-14").json()["tasks"]] == ["2026-12-15T01:00:00"]
+
+
+def test_new_targets_keep_the_past(client):
+    at(client, 8, 0, day=10)
+    client.post("/api/action/play")
+    client.post("/api/action/stop?mode=end")
+    at(client, 8, 0, day=16)
+
+    def target(day):
+        return client.get(f"/api/day/2026-12-{day}").json()["target_minutes"]
+    six = [360] * 5 + [0, 0]
+    s = client.put("/api/settings", json={"weekday_targets": six}).json()
+    assert s["target_history"] == [{"until": "2026-12-15", "targets": [480] * 5 + [0, 0]}]
+    assert [target(d) for d in (10, 15, 16, 17)] == [480, 480, 360, 360]
+    days = client.get("/api/report?start=2026-12-15&end=2026-12-16").json()["days"]
+    assert [d["target_minutes"] for d in days] == [480, 360]
+    client.put("/api/settings", json={"weekday_targets": [300] * 5 + [0, 0]})  # corrigiu no mesmo dia
+    assert [target(d) for d in (15, 16)] == [480, 300]
+    at(client, 8, 0, day=18)
+    client.put("/api/settings", json={"weekday_targets": six})
+    assert [target(d) for d in (15, 16, 17, 18)] == [480, 300, 300, 360]
+    client.put("/api/settings", json={"lunch_goal_minutes": 30})
+    assert target(15) == 480
+    assert client.put("/api/settings", json={"weekday_targets": six, "targets_for_past": True}).json()["target_history"] == []
+    assert target(15) == 360
+
+
+def test_first_targets_have_no_history(client):
+    assert client.put("/api/settings", json={"weekday_targets": [360] * 7}).json()["target_history"] == []
+
+
+def test_failed_webhook_is_told_and_retried(client, monkeypatch):
+    calls, broken = [], [True]
+
+    class Opener:
+        @staticmethod
+        def open(*a, **k):
+            import io
+            calls.append(a)
+            if broken[0]:
+                raise OSError("sem rede")
+            return io.BytesIO(b"ok")
+    monkeypatch.setattr(client.m, "_webhook_opener", Opener)
+    monkeypatch.setattr(client.m, "_is_safe_webhook_url", lambda u: True)
+    client.put("/api/settings", json={"webhook_url": "https://ntfy.sh/x"})
+    r = client.post("/api/settings/test-webhook")
+    assert r.status_code == 502 and "não chegou" in r.json()["detail"]
+    client.post("/api/action/play")
+    at(client, 9, 0)
+    client.post("/api/action/pause")
+    at(client, 12, 0)
+    calls.clear()
+    client.m.check_alerts_once()
+    client.m.check_alerts_once()
+    assert len(calls) == 2
+    broken[0] = False
+    client.m.check_alerts_once()
+    client.m.check_alerts_once()
+    assert len(calls) == 3
+    assert client.post("/api/settings/test-webhook").json() == {"ok": True}
+
+
+def test_only_admin_changes_holidays(client, monkeypatch):
+    from fastapi.testclient import TestClient
+    m = client.m
+    monkeypatch.setattr(m, "ADMIN_EMAILS", {"adm@example.com"})
+    monkeypatch.setattr(m, "session_subject", lambda c: c or None)
+    status = {}
+    for who in ("google:guest@example.com", "google:adm@example.com", "pin"):
+        c = TestClient(m.app, cookies={m.COOKIE_NAME: f'"{who}"'})
+        monkeypatch.setattr(m, "session_subject", lambda _c, who=who: who)
+        r = c.post("/api/holidays", json={"date": "2026-12-22", "name": "Teste"})
+        status[who] = (r.status_code, c.get("/api/me").json()["holidays"], c.get("/api/holidays").status_code, c.delete("/api/holidays/99").status_code)
+    assert status == {"google:guest@example.com": (403, False, 200, 403), "google:adm@example.com": (201, True, 200, 200), "pin": (201, True, 200, 200)}
+
+
+@pytest.mark.parametrize("method,url,body", [
+    ("GET", "/api/export/csv?month=9999-12", None), ("GET", "/api/export/csv?month=0001-01", None),
+    ("GET", "/api/report?start=0001-01-01&end=0001-01-02", None), ("GET", "/api/report?start=9999-12-30&end=9999-12-31", None),
+    ("GET", "/api/day/20261224", None), ("GET", "/api/day/2026-W52-4", None), ("PATCH", "/api/day/9999-12-31", {"note": "x"}),
+    ("DELETE", "/api/day/20261224/events", None), ("DELETE", "/api/events/99999999999999999999", None),
+    ("DELETE", "/api/holidays/99999999999999999999", None), ("POST", "/api/holidays", {"date": "9999-12-31", "name": "x"}),
+    ("POST", "/api/day/2026-12-10/events", {"event_type": "start", "time": "2020-01-01T08:00:00"}),
+    ("POST", "/api/day/2026-12-10/events", {"event_type": "start", "time": "2026-12-10T08:00:00-05:00"}),
+    ("POST", "/api/day/20261210/tasks", {"time": "08:00"}),
+])
+def test_odd_dates_are_refused_without_error(client, method, url, body):
+    r = client.request(method, url, json=body)
+    assert r.status_code == 422 and r.json()["detail"], r.text
+
+
+def test_odd_text_and_sync_dates(client):
+    head = {"Content-Type": "application/json"}
+    assert client.post("/api/login", content='{"pin":"\\ud800"}', headers=head).status_code in (401, 422)
+    assert client.patch("/api/day/2026-12-10", content='{"note":"\\ud800"}', headers=head).status_code == 422
+    out = _send(client, _ev("antigo-001", "play", "0001-01-01T00:00:00"), _ev("antigo-002", "company", "9999-12-31T00:00:00"))
+    assert [r["status"] for r in out["results"]] == ["invalid", "invalid"]
+
+
+def test_daily_backup(client):
+    import os
+    import sqlite3
+    m = client.m
+    folder = m.BACKUP_DIR
+    client.post("/api/action/play")
+    for day in range(1, 21):
+        at(client, 0, 5, day=day)
+        m.daily_backup()
+    at(client, 9, 0, day=20)
+    assert m.daily_backup() is None  # uma por dia
+    (folder / "meu-arquivo.db").write_text("não apagar")
+    at(client, 0, 5, day=21)
+    m.daily_backup()
+    names = sorted(p.name for p in folder.iterdir())
+    assert names == ["meu-arquivo.db"] + [f"orbita-2026-12-{d:02}.db" for d in range(8, 22)]
+    with sqlite3.connect(folder / names[-1]) as conn:
+        assert conn.execute("SELECT COUNT(*) FROM time_events").fetchone()[0] == 1
+    got = client.get("/api/backups").json()
+    assert got["keep"] == 14 and [f["name"] for f in got["files"]][0] == "orbita-2026-12-21.db" and len(got["files"]) == 14
+    r = client.get("/api/backups/orbita-2026-12-21.db")
+    assert r.status_code == 200 and r.content.startswith(b"SQLite format 3")
+    assert client.get("/api/backups/meu-arquivo.db").status_code == 404
+    assert client.get("/api/backups/orbita-2026-12-01.db").status_code == 404
+    assert os.stat(folder / names[-1]).st_mode & 0o077 == 0
+
+
+def test_backups_are_for_the_admin(client, monkeypatch):
+    from fastapi.testclient import TestClient
+    monkeypatch.setattr(client.m, "session_subject", lambda _c: "google:guest@example.com")
+    guest = TestClient(client.m.app, cookies={client.m.COOKIE_NAME: "x"})
+    assert guest.get("/api/backups").status_code == 403
+    assert guest.get("/api/backups/orbita-2026-12-14.db").status_code == 403
