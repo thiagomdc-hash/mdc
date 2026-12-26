@@ -409,7 +409,8 @@ não são afetados: eles continuam usando o `API_TOKEN`.
 # atualizar
 git pull && docker compose --profile https up -d --build
 
-# backup diário do banco (cron do host), usando a API de backup consistente
+# o app já guarda uma cópia por dia em /data/backups (as 14 últimas; BACKUP_KEEP muda, 0 desativa).
+# Elas ficam no mesmo disco do banco. Para ter uma cópia fora dele, no cron de outra máquina:
 0 23 * * * curl -fsS -H "Authorization: Bearer SEU_API_TOKEN" https://SEU_DOMINIO/api/backup -o ~/backups/ponto-$(date +\%F).db
 
 # restaurar um backup

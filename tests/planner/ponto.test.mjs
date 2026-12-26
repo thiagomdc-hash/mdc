@@ -133,8 +133,8 @@ test("mudar a carga do dia atualiza o banco do mês", opts, () => alone(async (a
   const page = await a.open("#/"), bank = () => text(page, "#s-bank dd");
   await page.waitForSelector("#s-bank:not([hidden])"); const before = await bank();
   await page.click('header [aria-label="Ajustes"]'); await page.waitForSelector("#logout");
-  await page.fill('[data-wd="0"]', "00:00"); await page.locator('[data-wd="0"]').blur();
-  await until(async () => (await a.call("GET", "/api/settings")).weekday_targets[0] === 0, "carga salva");
+  await page.fill('[data-wd="3"]', "00:00"); await page.locator('[data-wd="3"]').blur();
+  await until(async () => (await a.call("GET", "/api/settings")).weekday_targets[3] === 0, "carga salva");
   await page.click('#tabs span:text-is("Ponto")'); await page.waitForSelector("#s-bank:not([hidden])");
   assert.notEqual(await bank(), before);
 }));
