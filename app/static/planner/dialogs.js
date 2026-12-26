@@ -12,8 +12,9 @@ const dialog = () => {
   document.body.append(d);
   return d;
 };
+const mic = globalThis.mic || ((html) => html); // dictate.js; sem ele, só falta o microfone
 export const closeDialog = () => { if (dialog().open) dialog().close(); };
-export const field = (id, label, value, max = 120) => `<label>${label}<input id="${id}" maxlength="${max}" autocomplete="off" value="${esc(value)}"></label>`;
+export const field = (id, label, value, max = 120) => `<label>${label}${mic(`<input id="${id}" maxlength="${max}" autocomplete="off" aria-label="${label}" value="${esc(value)}">`)}</label>`;
 export const options = (list, value) => list.map(([v, text]) => `<option value="${v}" ${v === value ? "selected" : ""}>${esc(text)}</option>`).join("");
 const dateField = (id, label, value, attrs = "") => `<label>${label}<input id="${id}" type="date" value="${value || ""}" ${attrs}></label>`;
 export const showError = (text) => { $("#er").textContent = text; };
@@ -221,7 +222,7 @@ export function openItem(ctx, { plan, item, partial, status }) {
 const PENCIL = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 19.5l.9-4L16.2 4.7a1.8 1.8 0 0 1 2.6 0l.5.5a1.8 1.8 0 0 1 0 2.6L8.5 18.6zM14.2 6.7l3.1 3.1"/></svg>';
 const pencil = (edit) => `<button type="button" class="pn ${edit ? "on" : ""}" data-a="${edit ? "lock" : "unlock"}" aria-label="${edit ? "Parar de editar" : "Editar"}" title="${edit ? "Parar de editar" : "Editar"}">${PENCIL}</button>`;
 /** Linha do checklist: texto fixo ou, na edição, campo com botão de tirar. */
-const task = (c, edit) => `<div class="ci">${check("tick", "", c.done, c.text)}${edit ? `<input maxlength="200" autocomplete="off" aria-label="Tarefa" value="${esc(c.text)}"><button type="button" class="x" data-a="drop" aria-label="Tirar ${esc(c.text)}">×</button>` : `<span>${esc(c.text)}</span>`}</div>`;
+const task = (c, edit) => `<div class="ci">${check("tick", "", c.done, c.text)}${edit ? `${mic(`<input maxlength="200" autocomplete="off" aria-label="Tarefa" value="${esc(c.text)}">`, true)}<button type="button" class="x" data-a="drop" aria-label="Tirar ${esc(c.text)}">×</button>` : `<span>${esc(c.text)}</span>`}</div>`;
 const isOn = (row) => row.querySelector(".ckb").getAttribute("aria-checked") === "true";
 
 /** Subitem que já existe abre bloqueado: marcar e concluir gravam na hora; escrever qualquer coisa, só depois do lápis.
@@ -279,10 +280,10 @@ export function openSubitem(ctx, { item, sub }, edit = !sub, dirty = false) {
     ? `<div class="two2">${dateField("fs", "Início", start, limits)}${dateField("fe", "Fim", end, limits)}</div><p class="p-hp">${item.start ? `Dentro do prazo de ${esc(item.title)}: ${shortPeriod(item, year)}` : `${esc(item.title)} ainda não tem prazo.`}</p>`
     : `<p class="sb">${sub.start ? `<span>${shortPeriod(sub, year)}</span>${due()}` : "Sem prazo"}</p>`}
     <h3>Checklist</h3><div class="pg" role="status"></div><div class="cl">${(sub?.checks || []).map((c) => task(c, edit)).join("")}</div>
-    ${edit ? '<div class="cn"><i aria-hidden="true">+</i><input id="fa" class="nf" maxlength="200" autocomplete="off" enterkeyhint="done" aria-label="Adicionar ao checklist" placeholder="Adicionar"></div>' : sub.checks.length ? "" : '<p class="nt no">Nenhuma tarefa</p>'}
-    <h3>Observações</h3>${!edit ? (sub.note ? `<p class="nt">${esc(sub.note)}</p>` : '<p class="nt no">Nenhuma observação</p>') : `<textarea id="fn" rows="3" maxlength="2000" aria-label="Observações" placeholder="Escreva um comentário">${esc(sub?.note || "")}</textarea>`}`, {
+    ${edit ? `<div class="cn"><i aria-hidden="true">+</i>${mic('<input id="fa" class="nf" maxlength="200" autocomplete="off" enterkeyhint="done" aria-label="Adicionar ao checklist" placeholder="Adicionar">')}</div>` : sub.checks.length ? "" : '<p class="nt no">Nenhuma tarefa</p>'}
+    <h3>Observações</h3>${!edit ? (sub.note ? `<p class="nt">${esc(sub.note)}</p>` : '<p class="nt no">Nenhuma observação</p>') : mic(`<textarea id="fn" rows="3" maxlength="2000" aria-label="Observações" placeholder="Escreva um comentário">${esc(sub?.note || "")}</textarea>`)}`, {
     kind: "sbd",
-    head: `<div class="hd">${edit ? `<h2 id="dt" class="vh">${sub ? "Editar subitem" : "Novo subitem"}</h2><input id="ft" class="big" maxlength="120" autocomplete="off" aria-label="Subitem" placeholder="Nome do subitem" value="${esc(sub?.title || "")}">` : `<h2 id="dt">${esc(sub.title)}</h2>`}${sub ? pencil(edit) : ""}</div>`,
+    head: `<div class="hd">${edit ? `<h2 id="dt" class="vh">${sub ? "Editar subitem" : "Novo subitem"}</h2>${mic(`<input id="ft" class="big" maxlength="120" autocomplete="off" aria-label="Subitem" placeholder="Nome do subitem" value="${esc(sub?.title || "")}">`, true)}` : `<h2 id="dt">${esc(sub.title)}</h2>`}${sub ? pencil(edit) : ""}</div>`,
     left: edit ? "" : `<label class="p-cc"><input type="checkbox" id="fk" class="nf" ${sub.done ? "checked" : ""}> Concluído</label>`,
     save: !edit ? undefined : () => (sub ? change(`/plan-subitems/${sub.id}`, read(), pick(sub, SUB_ALL), "Subitem alterado.") : create(`/plan-items/${item.id}/subitems`, read(), "Subitem incluído.")),
     remove: sub && edit && (() => erase(`/plan-subitems/${sub.id}`, `/plan-items/${item.id}/subitems`, { ...pick(sub, SUB_ALL), position: item.subitems.findIndex((s) => s.id === sub.id) }, "Subitem excluído.")),

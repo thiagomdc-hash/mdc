@@ -40,6 +40,7 @@ Os dois usam o mesmo login, o mesmo banco e o mesmo backup. Cada conta vê só o
 │       ├── index.html
 │       ├── app.js               # moldura, menu e telas Hoje / Dia / Relatórios / Ajustes
 │       ├── dayline.js           # linha do dia: da entrada até a saída prevista
+│       ├── dictate.js           # microfone para ditar nos campos de texto (reconhecimento de voz do navegador)
 │       ├── meetings.js          # reuniões do dia: a de agora, a próxima, o tempo total
 │       ├── routines.js          # rotinas: onde cabe na semana, a lista com anéis e a fila para marcar sem internet
 │       ├── tasks.js             # a mesma conta de worklog.py, no aparelho
@@ -100,6 +101,8 @@ Máquina de estados: `idle → start → working ⇄ (pause/resume) paused → s
   o plano escolhido em “Trabalhando em”, que vale até a próxima troca. Iniciar um projeto pessoal pausa a jornada, e retomar a
   jornada encerra o projeto. O tempo pessoal fica fora do trabalhado, da meta, do saldo e do espelho em CSV (onde aparece só a
   pausa) e não é enviado aos agentes de IA.
+- **Ditado:** os campos de texto têm um microfone que usa o reconhecimento de voz do navegador, em português. Precisa de HTTPS e,
+  em geral, de internet; no Chrome o áudio vai para o Google. Onde o navegador não oferece o recurso (Firefox), o botão não aparece.
 - Uma jornada que passa da meia-noite continua pertencendo ao dia em que começou.
 - Edições manuais são validadas: a sequência de eventos tem que continuar coerente (ex.: não
   existe "retorno" antes do "início") e não se registra nada no futuro.

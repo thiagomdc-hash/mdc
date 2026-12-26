@@ -38,7 +38,7 @@ const I = {
   plus: icon('<path d="M12 6v12M6 12h12"/>'),
 };
 const EV_LABEL = { start: "Início", pause: "Pausa", resume: "Retorno", stop: "Fim" };
-const APP_VERSION = "1.7.17";  // igual a APP_VERSION em main.py
+const APP_VERSION = "1.7.18";  // igual a APP_VERSION em main.py
 
 const ST_LABEL = { idle: "Fora da jornada", working: "Trabalhando", paused: "Em pausa", closed: "Jornada encerrada" };
 
@@ -967,7 +967,7 @@ function eventSheet(p, ev, after) {
     <form id="ev-form" novalidate>
       <div class="two2"><label>Marcação<select name="type">${opts}</select></label><label>Horário<input type="time" step="1" name="time" value="${defTime}" autofocus></label></div>
       ${isNew ? `<div id="ev-plan" hidden><div class="two2"><label>Plano<select name="item">${group(false, "Trabalho")}${group(true, "Pessoal")}</select></label><label id="ev-end">Até<input type="time" step="1" name="end"></label></div></div>` : ""}
-      <label id="ev-note">Observação<textarea name="note" rows="2" placeholder="Ex.: esqueci de marcar a volta do almoço">${esc(ev?.note || "")}</textarea></label>
+      <label id="ev-note">Observação${mic(`<textarea name="note" rows="2" aria-label="Observação" placeholder="Ex.: esqueci de marcar a volta do almoço">${esc(ev?.note || "")}</textarea>`)}</label>
       ${ev?.original_ts ? `<p class="mut" style="margin-top:10px">Horário registrado primeiro: ${ev.original_ts.slice(11)}</p>` : ""}
       <p class="err" id="ev-err" role="alert"></p>
       <div class="row" style="margin-top:14px">${isNew ? "" : '<button type="button" class="btn" id="ev-del" data-a="del">Excluir</button>'}<span class="grow"></span><button type="button" class="btn" data-close>Cancelar</button><button class="btn go" id="ev-save">Salvar</button></div>
@@ -1005,7 +1005,7 @@ async function renderDay(dateStr) {
       ${old ? '<div class="pt-as"><div class="pt-al a-late"><span>Falta informar a hora em que esta jornada terminou. Até lá, ela fica fora das horas e do saldo.</span><button class="pt-l" id="day-end">Informar o fim</button></div></div>' : ""}<div class="ck pt-c">
         <section><header><h3>Resumo</h3></header><dl class="pt-d gde">${row("Trabalhado", old ? "Falta o fim" : hm(p.worked_seconds))}${old ? "" : row("Pausas", hm(p.pause_seconds - w.inPause))}${w.personalSeconds ? row("Projeto pessoal", hm(w.personalSeconds)) : ""}${row("Meta", hm(p.target_minutes * 60))}${old ? "" : row("Saldo do dia", hm(p.balance_seconds, true), `class="${sign(p.balance_seconds)}"`)}</dl></section>
         <section><header><h3>Linha do tempo</h3>${p.events?.length ? '<button class="pt-l" id="clear-day">Limpar o dia</button>' : ""}<button class="pt-l" data-add>+ Marcação</button></header>${timelineHTML(p)}</section>
-        <section class="pt-f"><header><h3>Observação do dia</h3></header><textarea id="day-note" rows="4" aria-label="Observação do dia" placeholder="Ex.: reunião externa, compensação de horas">${esc(p.note || "")}</textarea></section>
+        <section class="pt-f"><header><h3>Observação do dia</h3></header>${mic(`<textarea id="day-note" rows="4" aria-label="Observação do dia" placeholder="Ex.: reunião externa, compensação de horas">${esc(p.note || "")}</textarea>`)}</section>
       </div>`), "day", { title: "Dia", add: ADD, line: lineHTML(p) });
     const again = () => { S.bank = null; renderDay(dateStr); };
     $("#day-back").onclick = () => (history.length > 1 ? history.back() : (location.hash = "#/reports"));
