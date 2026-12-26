@@ -147,6 +147,50 @@ def test_subitems(client, agent, key):
     assert items(client)[0]["subitems"] == []
 
 
+def test_subitem_note_in_topics(client, agent, key):
+    s = sub(client, item(client, plan(client)), note="comprar tinta e ligar para o pintor", checks=[{"text": "Medir", "done": True}])
+    now = lambda: items(client)[0]["subitems"][0]  # noqa: E731
+    n = propose(agent, key, "propor_mudar_subitem", id=s["id"], observacao="• Comprar tinta\n• Ligar para o pintor\n", checklist=["Comprar  tinta", "medir"])
+    assert pending(client)[0]["rows"] == [
+        {"label": "Observações", "old": "comprar tinta e ligar para o pintor", "new": "• Comprar tinta\n• Ligar para o pintor", "block": True},
+        {"label": "Tarefas a acrescentar", "old": None, "new": "• Comprar tinta", "block": True}]
+    assert now()["note"] == s["note"]
+    approve(client, n)
+    assert (now()["note"], now()["title"]) == ("• Comprar tinta\n• Ligar para o pintor", s["title"])
+    assert now()["checks"] == [{"text": "Medir", "done": True}, {"text": "Comprar tinta", "done": False}]
+    undo(client, n)
+    assert (now()["note"], now()["checks"]) == (s["note"], s["checks"])
+
+
+def test_checklist_never_loses_tasks(client, agent, key):
+    s = sub(client, item(client, plan(client)), checks=[{"text": "Medir", "done": True}])
+    for tasks in ([], ["MEDIR"]):  # nada de novo: não é uma forma de limpar a lista
+        assert "Nada muda" in refused(agent, key, "propor_mudar_subitem", id=s["id"], checklist=tasks)
+    assert "lista de textos" in refused(agent, key, "propor_mudar_subitem", id=s["id"], checklist="Pintar")
+    assert "lista de textos" in refused(agent, key, "propor_mudar_subitem", id=s["id"], checklist=[{"texto": "Pintar"}])
+    assert refused(agent, key, "propor_mudar_subitem", id=s["id"], checklist=["a" * 201]) == "'checklist' passa do limite de 200 letras."
+    assert refused(agent, key, "propor_mudar_subitem", id=s["id"], checklist=[" "]) == "'checklist' está vazio ou tem um valor inválido."
+    assert refused(agent, key, "propor_mudar_subitem", id=s["id"], checklist=[f"t{n}" for n in range(100)]) == "'checklist' passa do limite de 100."
+    assert refused(agent, key, "propor_mudar_subitem", id=s["id"], observacao="a" * 2001) == "'observacao' passa do limite de 2000 letras."
+    n = propose(agent, key, "propor_mudar_subitem", id=s["id"], checklist=["Pintar"])
+    ok(client.put(f"/api/planner/plan-subitems/{s['id']}", json={"title": s["title"], "checks": [{"text": "Medir", "done": False}]}))
+    assert pending(client)[0]["stale"] == "changed"  # a pessoa mexeu na lista: não grava por cima
+    approve(client, n, 409)
+
+
+def test_new_subitems_show_everything(client, agent, key):
+    i = item(client, plan(client, name="Casa"))
+    n = propose(agent, key, "propor_novo_subitem", plano_id=i["id"], titulo="Pintura", observacao="• Azul", checklist=["Lixar", "Pintar"])
+    assert pending(client)[0]["rows"] == [{"label": "Observações", "old": None, "new": "• Azul", "block": True},
+                                          {"label": "Checklist", "old": None, "new": "• Lixar\n• Pintar", "block": True}]
+    approve(client, n)
+    made = items(client)[0]["subitems"][0]
+    assert (made["note"], [c["text"] for c in made["checks"]]) == ("• Azul", ["Lixar", "Pintar"])
+    propose(agent, key, "propor_novo_plano", titulo="Reforma", categoria="Casa", subitens=[{"titulo": "Sala", "observacao": "• Piso", "checklist": ["Medir"]}, {"titulo": "Cozinha"}])
+    rows = pending(client)[0]["rows"]
+    assert [(r["label"], r["new"]) for r in rows if r.get("block")] == [("Observações de Sala", "• Piso"), ("Checklist de Sala", "• Medir")]
+
+
 def test_item_changed_meanwhile(client, agent, key):
     e = event(client, title="Viagem", start="2026-12-28", end="2026-12-28")
     n = propose(agent, key, "propor_mudar_data", id=e["id"], titulo="Praia")

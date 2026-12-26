@@ -121,12 +121,13 @@ def test_plans(client, agent):
     key = make(client)["key"]
     p = plan(client, name="Estudos")
     i = item(client, p, title="Inglês", status="doing", start="2026-12-01", end="2026-12-30", note="todo dia")
-    sub(client, i, title="Aula 1", start="2026-12-02", end="2026-12-03", done=True)
+    sub(client, i, title="Aula 1", start="2026-12-02", end="2026-12-03", done=True, note="ditado", checks=[{"text": "Ler", "done": True}])
     item(client, p, title="Violão")
     out = call(agent, key, "consultar_planos")["structuredContent"]
     assert out == {"ano": 2026, "categorias": [{"nome": "Estudos", "planos": [
         {"titulo": "Inglês", "situacao": "Andamento", "inicio": "2026-12-01", "prazo": "2026-12-30", "observacao": "todo dia",
-         "subitens": [{"titulo": "Aula 1", "feito": True, "inicio": "2026-12-02", "prazo": "2026-12-03"}]},
+         "subitens": [{"titulo": "Aula 1", "feito": True, "inicio": "2026-12-02", "prazo": "2026-12-03",
+                       "observacao": "ditado", "checklist": [{"tarefa": "Ler", "feito": True}]}]},
         {"titulo": "Violão", "situacao": "A fazer", "inicio": None, "prazo": None, "observacao": "", "subitens": []}]}]}
     assert call(agent, key, "consultar_planos", ano=2030)["structuredContent"]["categorias"] == []
 
