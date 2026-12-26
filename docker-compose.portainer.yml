@@ -9,7 +9,6 @@ services:
     container_name: orbita-app
     restart: unless-stopped
     environment:
-      APP_PIN: ${APP_PIN:-}
       API_TOKEN: ${API_TOKEN:?defina API_TOKEN}
       STATUS_TOKEN: ${STATUS_TOKEN:-}
       SECRET_KEY: ${SECRET_KEY:?defina SECRET_KEY}
@@ -29,9 +28,9 @@ services:
       ALLOWED_EMAILS: ${ALLOWED_EMAILS:-}
       # Dono dos registros quando o acesso é via API_TOKEN/STATUS_TOKEN (widget de
       # celular, HTTP Shortcuts, KWGT), já que esse acesso não carrega cookie de
-      # login. Padrão 'pin'. Para apontar o widget para uma conta Google específica,
-      # use "google:seu-email@gmail.com".
-      WIDGET_OWNER: ${WIDGET_OWNER:-pin}
+      # login: "google:seu-email@gmail.com". Vazio = a conta do administrador, se houver
+      # um só em ADMIN_EMAILS.
+      WIDGET_OWNER: ${WIDGET_OWNER:-}
       WEBHOOK_URL: ${WEBHOOK_URL:-}
       WEBHOOK_FORMAT: ${WEBHOOK_FORMAT:-ntfy}
       ALERT_CHECK_SECONDS: ${ALERT_CHECK_SECONDS:-60}

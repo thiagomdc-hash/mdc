@@ -38,7 +38,7 @@ const I = {
   plus: icon('<path d="M12 6v12M6 12h12"/>'),
 };
 const EV_LABEL = { start: "Início", pause: "Pausa", resume: "Retorno", stop: "Fim" };
-const APP_VERSION = "1.7.21";  // igual a APP_VERSION em main.py
+const APP_VERSION = "1.7.22";  // igual a APP_VERSION em main.py
 
 const ST_LABEL = { idle: "Fora da jornada", working: "Trabalhando", paused: "Em pausa", closed: "Jornada encerrada" };
 
@@ -79,7 +79,7 @@ async function api(path, opts = {}) {
   }
   clearTimeout(timer);
   setOffline(false);
-  if (r.status === 401 && path !== "/api/login") { renderLogin(); throw new ApiError(401, "Não autenticado"); }
+  if (r.status === 401) { renderLogin(); throw new ApiError(401, "Não autenticado"); }
   const data = r.headers.get("content-type")?.includes("json") ? await r.json() : null;
   if (!r.ok) {
     let msg = data?.detail ?? `Erro ${r.status}`;
@@ -364,39 +364,19 @@ const GOOGLE_G = '<svg viewBox="0 0 48 48" width="18" height="18" aria-hidden="t
 async function renderLogin() {
   stopTimers(); leavePlanner(); closeSheet();
   localStorage.setItem(RELOGIN, "1");
-  if (!S.authCfg) S.authCfg = await fetch("/api/auth/config").then((r) => r.json()).catch(() => ({ pin: true, google: false }));
-  const { pin, google } = S.authCfg;
-  const sub = google && pin ? "Entre com sua conta Google ou com o PIN" : google ? "Entre com sua conta Google" : pin ? "Digite seu PIN para continuar" : "Nenhum método de login configurado no servidor.";
+  if (!S.authCfg) S.authCfg = await fetch("/api/auth/config").then((r) => r.json()).catch(() => ({ google: true }));
+  const { google } = S.authCfg, sub = google ? "Entre com sua conta Google" : "O login com Google não está configurado no servidor.";
   $("#root").innerHTML = `
     <div class="login"><div class="box">
       <img class="logo" src="/icons/logo.svg" alt="">
       <h1>Orbita</h1><p>${sub}</p>
       ${S.authError ? `<p class="err" role="alert">${esc(AUTH_ERRORS[S.authError] || "Falha no login.")}</p>` : ""}
       ${google ? `<a class="btn google" id="google-btn" href="/api/auth/google/login">${GOOGLE_G}<span>Fazer login com o Google</span></a>` : ""}
-      ${google && pin ? `<div class="divider"><span>ou</span></div>` : ""}
-      ${pin ? `<form id="login-form">
-        <input id="pin" type="password" inputmode="numeric" autocomplete="current-password" aria-label="PIN" ${google ? 'placeholder="PIN"' : "autofocus"}>
-        <button class="btn ${google ? "" : "go"}" type="submit">Entrar com PIN</button>
-      </form>` : ""}
     </div></div>`;
   S.authError = null;
   $("#google-btn")?.addEventListener("click", (e) => {
     if (S.pendingAction) sessionStorage.setItem("ponto-action", S.pendingAction);
     localStorage.setItem(RELOGIN, "2");
-  });
-  const f = $("#login-form");
-  if (!f) return;
-  if (!google) setTimeout(() => $("#pin").focus(), 50);
-  f.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    try {
-      const { owner } = await api("/api/login", { method: "POST", body: { pin: $("#pin").value } });
-      if (owner) setAccount(owner); else localStorage.setItem(RELOGIN, "2");
-      route();
-    } catch (err) {
-      f.classList.remove("shake"); void f.offsetWidth; f.classList.add("shake");
-      $("#pin").value = ""; toast(err.message, true);
-    }
   });
 }
 
@@ -1276,7 +1256,7 @@ async function renderSettings() {
     try { await api(`/api/agents/${b.dataset.agdel}`, { method: "DELETE" }); toast("Agente removido. A chave dele parou de funcionar."); renderSettings(); loadSug(); } catch (e) { fail(e); }
   });
   $("#exp-csv").onclick = () => { const m = $("#exp-month").value; if (m) location.href = `/api/export/csv?month=${m}`; };
-  $("#me").textContent = me.via === "google" ? `Conectado como ${me.email}` : me.via === "pin" ? "Conectado com PIN" : "";
+  $("#me").textContent = me.via === "google" ? `Conectado como ${me.email}` : "";
   $("#logout").onclick = async () => {
     await loadPending();
     if (S.pending.length) {

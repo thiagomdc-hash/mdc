@@ -11,11 +11,10 @@
 # =============================================================================
 
 # ---------------------------- AJUSTE AQUI ------------------------------------
-APP_PIN="auto"              # "auto" = sorteia um PIN. Ou ponha o seu. Vazio = só login com Google
 DOMAIN=""                   # vazio = usa <ip>.sslip.io automaticamente (HTTPS grátis)
-GOOGLE_CLIENT_ID=""         # opcional (README, seção 3.4)
+GOOGLE_CLIENT_ID=""         # sem o login com Google ninguém entra (README, seção 3.4)
 GOOGLE_CLIENT_SECRET=""
-ALLOWED_EMAILS=""           # ex.: voce@gmail.com
+ADMIN_EMAILS=""             # ex.: voce@gmail.com
 REPO_URL="https://github.com/thiagomdc-hash/mdc.git"
 REPO_BRANCH="claude/ecstatic-ramanujan-m7cj3n"
 # -----------------------------------------------------------------------------
@@ -31,9 +30,6 @@ fi
 
 APP_USER="$(id -un 1000 2>/dev/null || echo ubuntu)"
 APP_DIR="/home/${APP_USER}/ponto"
-if [ "$APP_PIN" = "auto" ]; then
-  APP_PIN="$(shuf -i 100000-999999 -n 1 --random-source=/dev/urandom)"
-fi
 export DEBIAN_FRONTEND=noninteractive
 
 # --- 1. Swap (a E2.1.Micro tem só 1 GB de RAM; ajuda no build da imagem) ------
@@ -93,7 +89,6 @@ ENV_FILE="$APP_DIR/.env"
 if [ ! -f "$ENV_FILE" ]; then
   echo "==> Gerando .env"
   cat > "$ENV_FILE" <<EOF
-APP_PIN=${APP_PIN}
 API_TOKEN=$(openssl rand -hex 24)
 STATUS_TOKEN=$(openssl rand -hex 16)
 SECRET_KEY=$(openssl rand -hex 32)
@@ -104,7 +99,7 @@ DOMAIN=${DOMAIN}
 PUBLIC_URL=https://${DOMAIN}
 GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID}
 GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET}
-ALLOWED_EMAILS=${ALLOWED_EMAILS}
+ADMIN_EMAILS=${ADMIN_EMAILS}
 WEBHOOK_URL=
 WEBHOOK_FORMAT=ntfy
 ALERT_CHECK_SECONDS=60
@@ -126,6 +121,9 @@ cat > /etc/cron.d/ponto-backup <<EOF
 EOF
 
 echo "==> Pronto! Acesse: https://${DOMAIN}"
-echo "    PIN de entrada: sudo grep APP_PIN ${ENV_FILE}"
+if [ -z "$GOOGLE_CLIENT_ID" ] || [ -z "$GOOGLE_CLIENT_SECRET" ] || [ -z "$ADMIN_EMAILS" ]; then
+  echo "    FALTA o login com Google: preencha GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET e ADMIN_EMAILS em ${ENV_FILE}"
+  echo "    (URI de redirecionamento: https://${DOMAIN}/api/auth/google/callback) e rode: cd ${APP_DIR} && docker compose --profile https up -d"
+fi
 echo "    Segredos (API_TOKEN para widgets etc.): sudo cat ${ENV_FILE}"
 echo "==> Fim da instalação $(date -Is)"

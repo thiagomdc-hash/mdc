@@ -117,14 +117,15 @@ test("todos os campos dos Ajustes salvam", opts, () => alone(async (a) => {
   await type("#tags", "Presencial, Curso"); await saved("tags", ["Presencial", "Curso"]);
   await page.waitForFunction(() => document.querySelector("#default-tag").options.length === 3);
   await page.selectOption("#default-tag", "Curso"); await saved("default_tag", "Curso");
-  await page.fill("#hol-date", "2026-12-08"); await page.fill("#hol-name", "Padroeira"); await page.click("#hol-add");
-  await page.waitForSelector('#hol-list:has-text("Padroeira")');
-  await page.click("#hol-list [data-hdel]"); await page.waitForSelector("text=Nenhum feriado cadastrado.");
-  await page.click("#import-br"); await page.waitForFunction(() => document.querySelectorAll("#hol-list .pt-r").length === 13);
+  const boss = await a.open("#/settings", { cookie: a.admin }); // os feriados são do administrador
+  await boss.fill("#hol-date", "2026-12-08"); await boss.fill("#hol-name", "Padroeira"); await boss.click("#hol-add");
+  await boss.waitForSelector('#hol-list:has-text("Padroeira")');
+  await boss.click("#hol-list [data-hdel]"); await boss.waitForSelector("text=Nenhum feriado cadastrado.");
+  await boss.click("#import-br"); await boss.waitForFunction(() => document.querySelectorAll("#hol-list .pt-r").length === 13);
+  assert.deepEqual(boss.errors, []);
   assert.equal(await page.locator("#inv-add").count(), 0);
-  await page.click("#logout"); await page.waitForSelector("#pin");
-  await page.fill("#pin", "0000"); await page.click("text=Entrar com PIN"); await page.waitForSelector(".shake");
-  await page.fill("#pin", "1234"); await page.click("text=Entrar com PIN"); await page.waitForSelector("#logout");
+  await page.click("#logout"); await page.waitForSelector("#google-btn");
+  assert.equal(await page.locator(".login input").count(), 0); assert.doesNotMatch(await page.textContent(".login"), /PIN/); // só o Google
   assert.deepEqual(page.errors, []);
 }));
 

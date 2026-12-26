@@ -64,7 +64,7 @@ def test_file_and_old_database(client, other):
 def test_type_enters_once():
     conn = sqlite3.connect(":memory:"); conn.row_factory = sqlite3.Row
     conn.execute("CREATE TABLE holidays (date TEXT, name TEXT)")
-    init(conn); store = Store(conn, "pin")
+    init(conn); store = Store(conn, "google:conta@example.com")
     conn.execute("DELETE FROM planner_types WHERE name = 'Aniversário'"); conn.execute("ALTER TABLE planner_events DROP COLUMN yearly")
     init(conn)
     assert [t["name"] for t in store.types()][-1] == "Aniversário"

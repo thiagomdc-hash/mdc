@@ -26,11 +26,9 @@ let browser, barred; // `barred`: com a barra de rolagem à vista, como no compu
 export async function start({ now = "2026-12-24T12:00:00", data } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "ponto-ui-")), port = await freePort(), base = `http://127.0.0.1:${port}`;
   const server = spawn("python3", [join(here, "serve.py"), port, join(dir, "ponto.db"), now], { cwd: repo, env: { ...process.env, PYTHONPATH: repo }, stdio: ["ignore", "pipe", "inherit"] });
-  const admin = await new Promise((ok, no) => { let out = ""; server.stdout.on("data", (d) => { out += d; const line = /cookie (\S+)\n/.exec(out); if (line) ok(line[1]); }); server.once("exit", () => no(new Error("o servidor não subiu"))); });
+  const [admin, user] = await new Promise((ok, no) => { let out = ""; server.stdout.on("data", (d) => { out += d; const line = /cookies (\S+) (\S+)\n/.exec(out); if (line) ok(line.slice(1)); }); server.once("exit", () => no(new Error("o servidor não subiu"))); });
   for (let i = 0; ; i++) { try { if ((await fetch(`${base}/api/health`)).ok) break; } catch { if (i > 100) throw new Error("sem resposta do servidor"); } await new Promise((r) => setTimeout(r, 50)); }
-  const login = await fetch(`${base}/api/login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: '{"pin":"1234"}' });
-  const pin = login.headers.get("set-cookie").match(/ponto_session=([^;]+)/)[1];
-  const call = async (method, path, body, cookie = pin) => {
+  const call = async (method, path, body, cookie = user) => {
     const r = await fetch(base + path, { method, headers: { "Content-Type": "application/json", Cookie: `ponto_session=${cookie}` }, body: body && JSON.stringify(body) });
     if (!r.ok) throw new Error(`${method} ${path}: ${r.status} ${await r.text()}`);
     return r.headers.get("content-type").includes("json") ? r.json() : r.text();
@@ -40,7 +38,7 @@ export async function start({ now = "2026-12-24T12:00:00", data } = {}) {
   await browser;
   const contexts = [];
   return {
-    base, call, admin,
+    base, call, admin, user,
     /** Liga uma agenda: [["2026-12-24", "08:30", "09:00", "Título", "Lugar"], …]; sem horas, o dia inteiro. `null` tira o calendário do ar. */
     async agenda(list, { connect = true } = {}) {
       const file = join(dir, "agenda.ics"), flat = (s) => s.replace(/[-:]/g, "");
@@ -50,7 +48,7 @@ export async function start({ now = "2026-12-24T12:00:00", data } = {}) {
       if (connect) await call("PUT", "/api/planner/calendar", { url: "https://outlook.office365.com/owa/calendar/x/calendar.ics" });
     },
     /** Abre uma página já com login. `width` até 640 vira celular. */
-    async open(hash = "", { width = 1280, height = 900, cookie = pin, workers = "block", scrollbars = false, init, ...options } = {}) {
+    async open(hash = "", { width = 1280, height = 900, cookie = user, workers = "block", scrollbars = false, init, ...options } = {}) {
       if (scrollbars) barred ??= playwright.chromium.launch({ ignoreDefaultArgs: ["--hide-scrollbars"] });
       const context = await (await (scrollbars ? barred : browser)).newContext({ viewport: { width, height }, timezoneId: "America/Sao_Paulo", locale: "pt-BR", serviceWorkers: workers, hasTouch: width <= 640, isMobile: width <= 640, acceptDownloads: true, ...options });
       contexts.push(context);

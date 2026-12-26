@@ -9,7 +9,7 @@ from .rules import BIRTHDAY, RESTFUL
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS planner_settings (
-    owner        TEXT PRIMARY KEY,                    -- mesmo dono usado no Ponto: 'pin' ou 'google:email'
+    owner        TEXT PRIMARY KEY,                    -- mesmo dono usado no Ponto: 'google:email'
     first_month  INTEGER NOT NULL DEFAULT 1 CHECK (first_month BETWEEN 1 AND 12),
     week_start   INTEGER NOT NULL DEFAULT 0 CHECK (week_start IN (0, 1))   -- 0 = domingo
 );

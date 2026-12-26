@@ -287,7 +287,7 @@ def test_database_from_the_previous_version(main, client):
     conn.executescript("""DROP TABLE agent_suggestions; DROP TABLE agent_keys;
         CREATE TABLE agent_keys (id INTEGER PRIMARY KEY AUTOINCREMENT, owner TEXT NOT NULL, name TEXT NOT NULL, key_hash TEXT NOT NULL UNIQUE,
             planner INTEGER NOT NULL, ponto INTEGER NOT NULL, created_at TEXT NOT NULL, last_used TEXT);
-        INSERT INTO agent_keys (owner, name, key_hash, planner, ponto, created_at) VALUES ('pin', 'Antigo', 'h', 1, 0, '2026-12-24T10:00:00');""")
+        INSERT INTO agent_keys (owner, name, key_hash, planner, ponto, created_at) VALUES ('google:conta@example.com', 'Antigo', 'h', 1, 0, '2026-12-24T10:00:00');""")
     conn.close()
     main.init_db(), main.init_db()
     assert [(a["name"], a["propose"]) for a in ok(client.get("/api/agents"))] == [("Antigo", False)]
