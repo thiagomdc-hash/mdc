@@ -14,7 +14,7 @@ const readHidden = () => { try { return new Set(JSON.parse(localStorage.getItem(
 const toggle = (set, v) => { if (!set.delete(v)) set.add(v); };
 const fresh = (owner) => ({
   owner, year: null, data: null, offline: null, // offline: quando a cópia em uso foi guardada
-  screen: "ano", month: null, zoom: false, hidden: readHidden(), // tela Ano
+  screen: "ano", month: null, zoom: false, hidden: readHidden(), item: null, // tela Ano; `item`: plano aberto na régua do mês
   filter: 0, view: 0, open: new Set(), previous: new Map(), // tela Planos: categoria, forma de ver, itens abertos, situação antes de "Feito"
   date: null, week: null, weekSaved: null, // tela Agenda: dia escolhido, reuniões da semana e, se for cópia, de quando é
   toggleType(id) { toggle(this.hidden, id); localStorage.setItem(HIDDEN_KEY, JSON.stringify([...this.hidden])); },
@@ -59,7 +59,7 @@ export async function mount(root, { screen, me, app }) {
     line.lastElementChild.classList.toggle("solo", screen !== "ano");
     const ruler = $(".sr", root)?.scrollLeft;
     root.innerHTML = drawn = agenda ? agendaHTML(state, deviceNow()) : screen === "ano" ? yearHTML(state) : plansHTML(state);
-    if (a) $$(`[data-a="${a}"]`, root).find((b) => b.dataset.v === v)?.focus({ preventScroll: true });
+    if (a) $$(`[data-a="${a}"]:not(div)`, root).find((b) => b.dataset.v === v)?.focus({ preventScroll: true });
     if (screen !== "ano") return;
     if (ruler != null && drawnMonth === state.month) $(".sr", root).scrollLeft = ruler; else scrollToToday(root);
     drawnMonth = state.month;
@@ -197,6 +197,7 @@ export async function mount(root, { screen, me, app }) {
     "rt-yes": (v) => attempt(() => answer(ctx, v, state.week.start, true)),
     "rt-no": (v) => attempt(() => answer(ctx, v, state.week.start, false)),
     // ano
+    "open-item": (v) => { state.item = state.item === +v ? null : +v; draw(); },
     month: (v) => gestures.select(v),
     "zoom-month": (v) => { state.month = v; draw(); $('.cr [data-a="zoom-month"]', root)?.focus({ preventScroll: true }); },
     back: () => gestures.back(),

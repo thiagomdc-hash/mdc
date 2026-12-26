@@ -140,7 +140,7 @@ test("Planner: item de trabalho ou pessoal e horas no mês", opts, async () => {
     await app.call("POST", `/api/day/${D}/tasks`, { item_id: ids["Relatório anual"], time: "08:00" });
     await app.call("POST", `/api/day/${D}/tasks`, { item_id: ids["Meu site"], time: "12:30", end: "13:45" });
     const page = await app.open("#/ano");
-    const rows = await page.locator(".pms button").allInnerTexts();
+    const rows = await page.locator(".pms .it").allInnerTexts();
     assert.ok(rows.some((r) => /Relatório anual\s*4:00/.test(r)) && rows.some((r) => /Meu site\s*1:15 pessoal/.test(r)), rows.join("|"));
     await page.goto(`${app.base}/#/planos`); await page.waitForSelector(".kp");
     const saved = () => page.waitForFunction(() => !document.querySelector("dialog[open]"));
