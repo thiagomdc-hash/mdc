@@ -135,7 +135,7 @@ test("mudar a carga do dia atualiza o banco do mês", opts, () => alone(async (a
   await page.click('header [aria-label="Ajustes"]'); await page.waitForSelector("#logout");
   await page.fill('[data-wd="0"]', "00:00"); await page.locator('[data-wd="0"]').blur();
   await until(async () => (await a.call("GET", "/api/settings")).weekday_targets[0] === 0, "carga salva");
-  await page.click('#tabs a:text-is("Hoje")'); await page.waitForSelector("#s-bank:not([hidden])");
+  await page.click('#tabs span:text-is("Ponto")'); await page.waitForSelector("#s-bank:not([hidden])");
   assert.notEqual(await bank(), before);
 }));
 
@@ -250,9 +250,9 @@ test("fundo de borda a borda e página centrada em qualquer largura", opts, asyn
 
 test("ícone do app: no cabeçalho, na aba e no app instalado", opts, async () => {
   const size = (page, s) => page.$eval(s, (i) => (i.checkVisibility() && i.complete ? [i.naturalWidth > 0, Math.round(i.getBoundingClientRect().height)] : null));
-  for (const [width, seen, hidden, px] of [[1280, ".mk-l", ".mk-s", 28], [390, ".mk-s", ".mk-l", 26], [320, ".mk-s", ".mk-l", 26]]) for (const hash of ["#/", "#/reports", "#/planos"]) {
+  for (const [width, px] of [[1280, 28], [390, 26], [320, 26]]) for (const hash of ["#/", "#/reports", "#/planos"]) {
     const page = await app.open(hash, { width }); await page.waitForLoadState("load");
-    await page.waitForFunction((s) => document.querySelector(s).naturalWidth > 0, seen); assert.deepEqual(await size(page, seen), [true, px]); assert.equal(await size(page, hidden), null);
+    await page.waitForFunction(() => document.querySelector(".mk-o").naturalWidth > 0); assert.deepEqual(await size(page, ".mk-o"), [true, px]); assert.equal(await page.$eval(".mk-o", (i) => getComputedStyle(i).backgroundColor), "rgba(0, 0, 0, 0)");
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
     // tudo na mesma linha, e a seta do ano (ou o título) na margem quando não há ícone antes
     const row = await page.evaluate(() => {
@@ -305,7 +305,7 @@ test("topo fixo: do ícone à linha do tempo, com o resto rolando por baixo", op
   }
   // trocar de tela começa do alto
   let page = await a.open("#/planos", { width: 1280, height: 500 }); await page.evaluate(() => scrollTo(0, 300));
-  await page.click('#tabs a:has-text("Ano")'); await page.waitForSelector(".mp"); assert.equal(await page.evaluate(() => scrollY), 0); await page.close();
+  await page.click('#tabs span:text-is("Ano")'); await page.waitForSelector(".mp"); assert.equal(await page.evaluate(() => scrollY), 0); await page.close();
   // o que o app rola até a vista não para atrás do topo
   page = await a.open("#/ano", { width: 1280, height: 640 });
   const top = (s) => page.evaluate((q) => document.querySelector(q).getBoundingClientRect().top - document.querySelector("#hd .ln0").getBoundingClientRect().bottom, s);

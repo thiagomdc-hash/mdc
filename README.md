@@ -38,7 +38,7 @@ Os dois usam o mesmo login, o mesmo banco e o mesmo backup. Cada conta vê só o
 │   ├── planner/                 # backend do Planner: tabelas planner_*, rotas em /api/planner; meetings.py lê a agenda de reuniões; routines.py, as rotinas da semana
 │   └── static/                  # PWA servido pelo próprio FastAPI
 │       ├── index.html
-│       ├── app.js               # moldura dos dois espaços e telas Hoje / Dia / Relatórios / Ajustes
+│       ├── app.js               # moldura, menu e telas Hoje / Dia / Relatórios / Ajustes
 │       ├── dayline.js           # linha do dia: da entrada até a saída prevista
 │       ├── meetings.js          # reuniões do dia: a de agora, a próxima, o tempo total
 │       ├── routines.js          # rotinas: onde cabe na semana, a lista com anéis e a fila para marcar sem internet

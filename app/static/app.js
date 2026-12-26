@@ -108,16 +108,9 @@ function toast(msg, err = false, undo = null) {
 const fail = (e) => { if (e.status !== 401) toast(e.message || "Algo deu errado", true); };
 
 // ---------------------------------------------------------------- shell
-/* Dois espaços: Ponto e Planner. Cada um volta na última tela em que estava. */
-const SPACES = {
-  ponto: { label: "Ponto", home: "#/", tabs: [["home", "#/", "Hoje", "Ponto"], ["reports", "#/reports", "Relatórios", "Relatórios"]] },
-  planner: { label: "Planner", home: "#/ano", tabs: [["ano", "#/ano", "Ano", "Ano"], ["planos", "#/planos", "Planos", "Planos"], ["agenda", "#/agenda", "Agenda", "Agenda"]] },
-};
-const spaceOf = (route) => (["ano", "planos", "agenda"].includes(route) ? "planner" : "ponto");
-const lastScreen = (space) => {
-  const saved = localStorage.getItem(`space:${space}`);
-  return SPACES[space].tabs.some((t) => t[1] === saved) ? saved : SPACES[space].home;
-};
+/* O menu, igual no computador (no cabeçalho) e no celular (embaixo): rota, endereço e nome. */
+const MENU = [["home", "#/", "Ponto"], ["reports", "#/reports", "Relatórios"], ["ano", "#/ano", "Ano"], ["planos", "#/planos", "Planos"], ["agenda", "#/agenda", "Agenda"]];
+const PLANNER = ["ano", "planos", "agenda"];
 const MENU_ICONS = {
   home: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.2 2"/>',
   reports: '<path d="M5.5 19v-7M12 19V5M18.5 19V9.5"/>',
@@ -128,23 +121,19 @@ const MENU_ICONS = {
 
 /** Moldura das telas. `route` é a aba acesa; `line`, a linha do dia; `add`, o botão da direita. */
 function shell(content, route, { title = "", line = "", add = "", settings = "#/settings" } = {}) {
-  const space = spaceOf(route), { tabs } = SPACES[space], planner = space === "planner";
-  const current = tabs.find((t) => t[0] === route), step = route === "agenda" ? ["Semana anterior", "Próxima semana"] : ["Ano anterior", "Próximo ano"];
-  if (current) localStorage.setItem(`space:${space}`, current[1]);
+  const planner = PLANNER.includes(route), step = route === "agenda" ? ["Semana anterior", "Próxima semana"] : ["Ano anterior", "Próximo ano"];
   document.documentElement.classList.toggle("ispt", !planner);
-  const spaces = Object.keys(SPACES).map((k) => `<a href="${k === space ? current?.[1] || lastScreen(k) : lastScreen(k)}" ${k === space ? 'aria-current="true"' : ""}>${SPACES[k].label}</a>`).join("");
-  const link = (t) => `<a href="${t[1]}" ${t[0] === route ? 'aria-current="page"' : ""}>`;
+  const menu = MENU.map(([id, href, name]) => `<a href="${href}" ${id === route ? 'aria-current="page"' : ""}><svg viewBox="0 0 24 24" aria-hidden="true">${MENU_ICONS[id]}</svg><span>${name}</span></a>`).join("");
   if (!planner) document.title = "Orbita";
   const focused = document.activeElement?.id;
   $("#root").innerHTML = `
     <div class="wrap"><div class="fld">
-      <nav id="esp" aria-label="Espaço"><img class="mk-l" src="/icons/logo-small.svg" alt="" width="28" height="28">${spaces}</nav>
-      <header class="row"><img class="mk-s" src="/icons/logo-small.svg" alt="" width="26" height="26">${planner ? `<button class="btn sq" data-a="year" data-v="-1" aria-label="${step[0]}">‹</button>` : ""}<h1 id="yl">${title}</h1>${planner ? `<button class="btn sq" data-a="year" data-v="1" aria-label="${step[1]}">›</button>` : ""}<span class="grow"></span>
-        <nav class="tabs" id="tabs" aria-label="Telas">${tabs.map((t) => `${link(t)}${t[2]}</a>`).join("")}</nav><span class="grow"></span>
+      <header class="row"><img class="mk-o" src="/icons/logo-small.svg" alt="" width="28" height="28">${planner ? `<button class="btn sq" data-a="year" data-v="-1" aria-label="${step[0]}">‹</button>` : ""}<h1 id="yl">${title}</h1>${planner ? `<button class="btn sq" data-a="year" data-v="1" aria-label="${step[1]}">›</button>` : ""}<span class="grow"></span>
+        <nav class="tabs" id="tabs" aria-label="Menu">${menu}</nav><span class="grow"></span>
         ${sugHTML()}<button class="gr" id="upd" aria-label="Atualizar" title="Atualizar">${I.refresh}</button>${planner ? `<button class="gr" data-a="settings" aria-label="Ajustes" title="Ajustes">${I.gear}</button>` : `<a class="gr" href="${settings}" ${route === "settings" ? 'aria-current="page"' : ""} aria-label="Ajustes" title="Ajustes">${I.gear}</a>`}${add}</header>
       <div id="hd">${line}</div>
     </div><main id="v">${content}</main></div>
-    <nav id="pb" aria-label="Menu"><div>${Object.values(SPACES).flatMap((s) => s.tabs).map((t) => `${link(t)}<svg viewBox="0 0 24 24" aria-hidden="true">${MENU_ICONS[t[0]]}</svg><span>${t[3]}</span></a>`).join("")}</div></nav>`;
+    <nav id="pb" aria-label="Menu"><div>${menu}</div></nav>`;
   if (focused) document.getElementById(focused)?.focus({ preventScroll: true });
 }
 /** Faixa de título e conteúdo das telas do Ponto. */

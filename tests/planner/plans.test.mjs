@@ -28,10 +28,10 @@ test("quadro: arrastar muda a situação e aparece no ano", opts, async () => {
   await page.dragAndDrop('.kk:has-text("Vender pela internet")', '.kc[data-st="done"]');
   await page.waitForSelector('.kc[data-st="done"] .kk:has-text("Vender pela internet")');
   await page.reload(); await page.waitForSelector('.kc[data-st="done"] .kk:has-text("Vender pela internet")');
-  await page.click('#tabs a:text-is("Ano")'); await page.waitForSelector(".bc");
+  await page.click('#tabs span:text-is("Ano")'); await page.waitForSelector(".bc");
   assert.match(await page.textContent(".bc >> nth=0"), /2 de 4/);
   assert.equal(await page.locator(".bc >> nth=0 >> .s-done").count(), 2);
-  await page.click('#tabs a:text-is("Planos")'); await page.waitForSelector(".kb");
+  await page.click('#tabs span:text-is("Planos")'); await page.waitForSelector(".kb");
   await page.dragAndDrop('.kk:has-text("Vender pela internet")', '.kc[data-st="partial"]');
   await page.waitForSelector('.kc[data-st="partial"] .kk:has-text("Vender pela internet")'); await undo(page);
   await page.waitForSelector('.kc[data-st="done"] .kk:has-text("Vender pela internet")');
@@ -52,7 +52,7 @@ test("quadro: filtro por categoria, incluir e mudar de categoria", opts, async (
   await page.waitForSelector('.kf [aria-pressed=true]:has-text("Todas")');
   assert.ok((await year()).plans.find((p) => p.name === "Futuro").items.some((i) => i.title === "Acampar"));
   await page.click('.kk:has-text("Acampar")'); await page.click("dialog [data-a=del]"); await page.waitForSelector('.kb:not(:has-text("Acampar"))');
-  await page.click('#tabs a:text-is("Ano")'); await page.click("text=Ver tudo"); await page.waitForSelector(".kb");
+  await page.click('#tabs span:text-is("Ano")'); await page.click("text=Ver tudo"); await page.waitForSelector(".kb");
   assert.equal(await page.locator(".kk").count(), 14);
 });
 
@@ -186,7 +186,7 @@ test("desfazer depois de trocar de tela atualiza a tela aberta", opts, async () 
   const page = await app.open("#/planos");
   await page.click('.kk:has-text("Planejar férias")'); await page.click("dialog [data-a=del]");
   await page.waitForSelector("#toast:not([hidden]) button");
-  await page.click('#tabs a:text-is("Ano")'); await page.waitForSelector(".tw");
+  await page.click('#tabs span:text-is("Ano")'); await page.waitForSelector(".tw");
   const lazer = page.locator('.bc:has-text("Lazer")');
   await page.waitForFunction(() => /2 de 3/.test(document.querySelector("#v").textContent));
   await page.click("#toast button");
