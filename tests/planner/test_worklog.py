@@ -268,3 +268,81 @@ def test_forgotten_journey_gives_no_hours_to_the_plan(client, work, clock):
     clock("12:00", "2026-12-24")
     assert plans(client, DAY, "2026-12-24")[0] == {("Relatório", False): 120}
     assert year(client)["ponto"]["plans"] == {str(work["a"]["id"]): [7200, 0]}
+
+
+# ---------------------------------------------------------------- projetos pessoais que se cruzam
+def own(c, item_id, start, end=None):
+    return c.post(f"/api/day/{DAY}/tasks", json={"item_id": item_id, "time": start, "end": end})
+
+
+@pytest.fixture
+def two(client, work, clock):
+    """Projeto das 18:00 às 19:00 e outro, ainda sem registro; agora são 22:00."""
+    clock("22:00")
+    second = item(client, plan(client, name="Outros"), title="Violão", personal=True)
+    assert own(client, work["me"]["id"], "18:00", "19:00").status_code == 201
+    return work["me"]["id"], second["id"]
+
+
+def test_personal_projects_do_not_overlap(client, two):
+    a, b = two
+    for start, end in (("17:00", "21:00"), ("18:30", "18:45"), ("17:30", "18:30"), ("18:59", "20:00"), ("18:00", "19:00"), ("17:00", None)):
+        r = own(client, b, start, end)
+        assert r.status_code == 422 and "Meu site" in r.json()["detail"] and "18:00" in r.json()["detail"], (start, end)
+    assert plans(client)[0] == {("Meu site", True): 60}
+
+
+def test_personal_projects_may_touch(client, two):
+    a, b = two
+    assert own(client, b, "17:00", "18:00").status_code == 201 and own(client, b, "19:00", "20:30").status_code == 201
+    assert plans(client)[0] == {("Meu site", True): 60, ("Violão", True): 150}
+
+
+def test_editing_a_personal_project_over_another_is_refused(client, two):
+    a, b = two
+    assert own(client, b, "20:00", "21:00").status_code == 201
+    task = next(t for t in client.get(f"/api/day/{DAY}").json()["tasks"] if t["title"] == "Violão")["id"]
+    edit = lambda start, end: client.put(f"/api/tasks/{task}", json={"item_id": b, "time": start, "end": end}).status_code
+    assert edit("18:30", "21:00") == 422 and edit("17:00", "20:00") == 422
+    assert edit("20:15", "21:30") == 200 and plans(client)[0][("Violão", True)] == 75
+    assert edit("19:00", "20:00") == 200 and plans(client)[0] == {("Meu site", True): 60, ("Violão", True): 60}
+    assert edit("17:00", "18:00") == 200 and plans(client)[0] == {("Meu site", True): 60, ("Violão", True): 60}
+
+
+def test_moving_the_first_one_after_the_second_keeps_both(client, two):
+    a, b = two
+    assert own(client, b, "20:00", "21:00").status_code == 201
+    task = next(t for t in client.get(f"/api/day/{DAY}").json()["tasks"] if t["title"] == "Meu site")["id"]
+    assert client.put(f"/api/tasks/{task}", json={"item_id": a, "time": "21:00", "end": "21:30"}).status_code == 200
+    assert plans(client)[0] == {("Meu site", True): 30, ("Violão", True): 60}
+
+
+def test_switching_from_the_running_project_still_works(client, work, clock):
+    clock("20:00")
+    b = item(client, plan(client, name="Outros"), title="Violão", personal=True)["id"]
+    tap(client, "personal", "18:00", work["me"]["id"])
+    r = own(client, b, "18:30", "19:00")
+    assert r.status_code == 422 and "em andamento" in r.json()["detail"]
+    assert own(client, b, "19:00").status_code == 201
+    assert plans(client)[0] == {("Meu site", True): 60, ("Violão", True): 60}
+
+
+def test_project_inside_the_pause_of_another(client, work, clock):
+    clock("21:00")
+    b = item(client, plan(client, name="Outros"), title="Violão", personal=True)["id"]
+    me = work["me"]["id"]
+    tap(client, "personal", "18:00", me), tap(client, "personal_pause", "18:30"), tap(client, "personal", "19:30", me), tap(client, "personal_stop", "20:00")
+    assert own(client, b, "18:45", "19:30").status_code == 201
+    assert own(client, b, "18:40", "19:45").status_code == 422
+    assert plans(client)[0] == {("Meu site", True): 60, ("Violão", True): 45}
+
+
+def test_project_closed_by_the_next_one_can_be_edited_without_an_end(client, work, clock):
+    clock("20:00")
+    b = item(client, plan(client, name="Outros"), title="Violão", personal=True)["id"]
+    me = work["me"]["id"]
+    tap(client, "personal", "17:00", me), tap(client, "personal", "18:00", b), tap(client, "personal_stop", "19:00")
+    task = client.get(f"/api/day/{DAY}").json()["tasks"][0]["id"]
+    edit = lambda start: client.put(f"/api/tasks/{task}", json={"item_id": me, "time": start, "end": None}).status_code
+    assert edit("17:30") == 200 and plans(client)[0] == {("Meu site", True): 30, ("Violão", True): 60}
+    assert edit("18:30") == 422

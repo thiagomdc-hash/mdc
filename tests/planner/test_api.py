@@ -376,3 +376,33 @@ def test_deadline_in_next_year(client):
     assert y["plans"] == [] and y["can_carry"]
     assert [(o["name"], o["year"], [i["title"] for i in o["items"]]) for o in y["other_plans"]] == [("Curso", 2026, ["Vira o ano"])]
     assert year(client, 2028)["other_plans"] == []
+
+
+def test_a_repeated_request_is_not_saved_twice(client, other):
+    key = lambda k: {"Idempotency-Key": k}
+    p = plan(client)
+    it = item(client, p)
+    for path, body, count in (
+            ("events", {"title": "Teste", "start": "2026-12-26", "end": "2026-12-26"}, lambda y: len(y["events"])),
+            ("types", {"name": "Prova", "color": "#123456"}, lambda y: len(y["types"])),
+            ("work-periods", {"name": "Obra", "start": "2026-12-01", "end": "2026-12-05"}, lambda y: len(y["work_periods"])),
+            ("plans", {"year": 2026, "name": "Casa"}, lambda y: len(y["plans"])),
+            (f"plans/{p['id']}/items", {"title": "Item"}, lambda y: len(y["plans"][0]["items"])),
+            (f"plan-items/{it['id']}/subitems", {"title": "Sub"}, lambda y: len(y["plans"][0]["items"][0]["subitems"])),
+            ("routines", {"name": "Correr", "color": "#123456", "goal": 3, "minutes": 60, "prefer": "any"}, lambda y: len(y["routines"]))):
+        before = count(year(client))
+        first, again = (client.post(f"{API}/{path}", json=body, headers=key(f"k-{path}")) for _ in range(2))
+        assert first.status_code == again.status_code == 201 and first.json() == again.json(), path
+        assert count(year(client)) == before + 1, path
+    data = {"version": 1, "events": [{"title": "Importada", "start": "2026-12-26", "end": "2026-12-26"}]}
+    first, again = (other.post(f"{API}/import", json=data, headers=key("imp")) for _ in range(2))
+    assert first.status_code == again.status_code == 200 and first.json() == again.json()
+    # a chave é de quem enviou, e sem ela nada muda
+    body = {"title": "Teste", "start": "2026-12-26", "end": "2026-12-26"}
+    ok(other.post(f"{API}/events", json=body, headers=key("k-events")), 201)
+    assert [e["title"] for e in year(other)["events"]] == ["Importada", "Teste"]
+    ok(client.post(f"{API}/events", json=body), 201), ok(client.post(f"{API}/events", json=body), 201)
+    assert len(year(client)["events"]) == 3
+    # um pedido recusado não guarda a chave
+    assert client.post(f"{API}/events", json={**body, "type_id": 999999}, headers=key("ruim")).status_code == 404
+    ok(client.post(f"{API}/events", json=body, headers=key("ruim")), 201)

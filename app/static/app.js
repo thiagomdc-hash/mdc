@@ -38,7 +38,7 @@ const I = {
   plus: icon('<path d="M12 6v12M6 12h12"/>'),
 };
 const EV_LABEL = { start: "Início", pause: "Pausa", resume: "Retorno", stop: "Fim" };
-const APP_VERSION = "1.7.19";  // igual a APP_VERSION em main.py
+const APP_VERSION = "1.7.20";  // igual a APP_VERSION em main.py
 
 const ST_LABEL = { idle: "Fora da jornada", working: "Trabalhando", paused: "Em pausa", closed: "Jornada encerrada" };
 
@@ -1283,7 +1283,10 @@ async function renderSettings() {
       await syncNow();
       if (S.pending.length) return toast("Há marcações ainda não enviadas. Conecte-se à internet antes de sair.", true);
     }
-    await api("/api/logout", { method: "POST" }).catch(() => {});
+    try { await api("/api/logout", { method: "POST" }); } catch (e) {
+      // só o servidor apaga o login deste aparelho: sem ele, a tela de entrada enganaria
+      if (e.status !== 401) return toast("Não deu para sair: você continua conectado. Tente de novo com internet.", true);
+    }
     dropCopies();
     renderLogin();
   };

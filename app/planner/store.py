@@ -3,7 +3,8 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from datetime import date, timedelta
+from collections.abc import Callable
+from datetime import date, datetime, timedelta
 from typing import Any, Optional
 
 from . import models as m
@@ -62,6 +63,19 @@ class Store:
             )
 
     # ------------------------------------------------------------ apoio
+    def once(self, key: Optional[str], now: datetime, make: Callable[[], Any]) -> Any:
+        """Com uma chave já usada por esta conta, devolve a resposta de antes sem gravar de novo. As chaves valem dois dias."""
+        if key is None:
+            return make()
+        row = self.conn.execute("SELECT answer FROM planner_requests WHERE owner = ? AND key = ?", (self.owner, key)).fetchone()
+        if row:
+            return json.loads(row["answer"])
+        answer = make()
+        self.conn.execute("DELETE FROM planner_requests WHERE created_at < ?", ((now - timedelta(days=2)).isoformat(),))
+        self.conn.execute("INSERT INTO planner_requests (owner, key, answer, created_at) VALUES (?, ?, ?, ?)",
+                          (self.owner, key, json.dumps(answer, ensure_ascii=False), now.isoformat()))
+        return answer
+
     def _own(self, table: str, row_id: int) -> sqlite3.Row:
         row = self.conn.execute(f"SELECT * FROM {table} WHERE id = ? AND owner = ?", (row_id, self.owner)).fetchone()
         if row is None:

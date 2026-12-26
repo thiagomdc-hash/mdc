@@ -12,18 +12,21 @@ import threading
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 import icalendar
 import recurring_ical_events
 
+from .. import outbound
+
 log = logging.getLogger("ponto")
 
 DAYS_BACK, DAYS_AHEAD = 62, 183  # o que fica guardado em volta de hoje
 MAX_BYTES, MAX_MEETINGS, MAX_REDIRECTS = 10_000_000, 5000, 3
-TIMEOUT = 20
+TIMEOUT, TOTAL = 20, 30  # segundos: por leitura e para tudo, com os redirecionamentos
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS planner_calendars (
@@ -63,15 +66,18 @@ def clean_url(url: str) -> str:
     return url
 
 
-class _Stay(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *args, **kwargs):  # cada destino é conferido antes de seguir
-        return None
-
-
-_opener = urllib.request.build_opener(_Stay)
+_opener = outbound.opener()  # não segue redirecionamento: cada destino é conferido antes
 
 
 def fetch(url: str, is_safe: Callable[[str], bool]) -> bytes:
+    try:
+        with outbound.time_limit(TOTAL):
+            return _fetch(url, is_safe)
+    except TimeoutError:
+        raise Unavailable("O calendário não respondeu.") from None
+
+
+def _fetch(url: str, is_safe: Callable[[str], bool]) -> bytes:
     for _ in range(MAX_REDIRECTS + 1):
         if urllib.parse.urlsplit(url).scheme.lower() != "https" or not is_safe(url):
             raise Unavailable("Não encontrei esse endereço na internet. Confira o link.")
@@ -161,7 +167,23 @@ class Calendars:
 
     def __init__(self, db: Callable, now_local: Callable[[], datetime], tz: ZoneInfo, is_safe: Callable[[str], bool]):
         self.db, self.now, self.tz, self.is_safe = db, now_local, tz, is_safe
-        self._turn = threading.Lock()  # uma leitura por vez: abrir um calendário grande pesa
+        self._turns = threading.Semaphore(3)  # poucas leituras por vez, no servidor inteiro: um calendário grande ocupa memória
+        self._parsing = threading.Lock()  # abrir um calendário grande pesa: um de cada vez
+        self._busy: set[str] = set()  # contas com uma leitura em andamento
+        self._guard = threading.Lock()
+
+    @contextmanager
+    def _alone(self, owner: str) -> Iterator[bool]:
+        """Uma leitura por conta. Diz se é a vez dela; se não for, não espera: uma agenda lenta só atrasa a si mesma."""
+        with self._guard:
+            free = owner not in self._busy
+            self._busy.add(owner)
+        try:
+            yield free
+        finally:
+            if free:
+                with self._guard:
+                    self._busy.discard(owner)
 
     def _window(self) -> tuple[date, date]:
         today = self.now().date()
@@ -169,10 +191,12 @@ class Calendars:
 
     def _read(self, url: str, known: str = "") -> tuple[list[dict] | None, str]:
         """As reuniões, ou None se nada mudou desde a última leitura, e a marca do conteúdo."""
-        body, (first, last) = fetch(url, self.is_safe), self._window()
-        # DTSTAMP muda a cada download, mesmo com a agenda igual
-        digest = hashlib.sha256(f"{first}{self.tz}".encode() + re.sub(rb"(?m)^DTSTAMP[:;].*$", b"", body)).hexdigest()
-        return (None if digest == known else parse(body, first, last, self.tz)), digest
+        with self._turns:
+            body, (first, last) = fetch(url, self.is_safe), self._window()
+            with self._parsing:
+                # DTSTAMP muda a cada download, mesmo com a agenda igual
+                digest = hashlib.sha256(f"{first}{self.tz}".encode() + re.sub(rb"(?m)^DTSTAMP[:;].*$", b"", body)).hexdigest()
+                return (None if digest == known else parse(body, first, last, self.tz)), digest
 
     def _store(self, conn: sqlite3.Connection, owner: str, rows: list[dict] | None, digest: str) -> None:
         first, last = self._window()
@@ -186,7 +210,9 @@ class Calendars:
     def connect(self, owner: str, url: str) -> None:
         """Só guarda o link depois de conseguir ler a agenda com ele."""
         url = clean_url(url)
-        with self._turn:
+        with self._alone(owner) as free:
+            if not free:
+                raise Unavailable("A sua agenda está sendo lida agora. Tente de novo em instantes.")
             rows, digest = self._read(url)
             with self.db() as conn:
                 conn.execute("BEGIN IMMEDIATE")
@@ -194,8 +220,10 @@ class Calendars:
                 self._store(conn, owner, rows, digest)
 
     def sync(self, owner: str) -> None:
-        """Lê de novo. Se falhar, as reuniões que já estavam continuam e a tela avisa."""
-        with self._turn:
+        """Lê de novo. Se falhar, as reuniões que já estavam continuam e a tela avisa. Se já estiver lendo, não faz nada."""
+        with self._alone(owner) as free:
+            if not free:
+                return
             with self.db() as conn:
                 row = conn.execute("SELECT url, digest FROM planner_calendars WHERE owner = ?", (owner,)).fetchone()
             if row is None:

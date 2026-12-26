@@ -189,3 +189,66 @@ def test_needs_login(main):
     from fastapi.testclient import TestClient
     c = TestClient(main.app)
     assert [c.get("/api/planner/agenda/today").status_code, c.put("/api/planner/calendar", json={"url": URL}).status_code] == [401, 401]
+
+
+def test_slow_calendar_has_a_total_limit(monkeypatch):
+    import socket
+    import threading
+    import time
+    from app import outbound
+    listener = socket.create_server(("127.0.0.1", 0))
+
+    def drip():
+        conn, _ = listener.accept()
+        conn.recv(9999)
+        conn.sendall(b"HTTP/1.0 200 OK\r\n\r\n")
+        try:
+            for _ in range(40):
+                conn.sendall(b"x")
+                time.sleep(0.1)
+        except OSError:
+            pass
+        conn.close()
+    threading.Thread(target=drip, daemon=True).start()
+    monkeypatch.setattr(outbound, "is_public_ip", lambda ip: True)
+    monkeypatch.setattr(meetings, "TOTAL", 0.5)
+    original = meetings._opener.open
+    monkeypatch.setattr(meetings._opener, "open", lambda request, timeout: original(f"http://127.0.0.1:{listener.getsockname()[1]}/", timeout=timeout))
+    began = time.monotonic()
+    with pytest.raises(meetings.Unavailable, match="não respondeu"):
+        meetings.fetch(URL, lambda url: True)
+    assert time.monotonic() - began < 2
+    listener.close()
+
+
+def test_a_stuck_calendar_does_not_hold_the_others(client, other, feed, monkeypatch):
+    import threading
+    other.put("/api/planner/calendar", json={"url": URL})
+    client.put("/api/planner/calendar", json={"url": URL})
+    stuck, free, quick = threading.Event(), threading.Event(), meetings.fetch
+
+    def fetch(url, is_safe):
+        if threading.current_thread().name == "lenta":
+            stuck.set()
+            assert free.wait(10)
+        return quick(url, is_safe)
+    monkeypatch.setattr(meetings, "fetch", fetch)
+    calendars = __import__("app.main").main.calendars
+    slow = threading.Thread(target=calendars.sync, args=("google:b@example.com",), name="lenta", daemon=True)
+    slow.start()
+    assert stuck.wait(5)
+    asked, done = feed.asked, []
+
+    def rest():
+        done.append(client.post("/api/planner/calendar/sync").status_code)          # outra conta: lê na hora
+        done.append(other.post("/api/planner/calendar/sync").status_code)           # a mesma: não abre outra leitura
+        done.append(other.put("/api/planner/calendar", json={"url": URL}).status_code)
+    worker = threading.Thread(target=rest, daemon=True)
+    worker.start()
+    worker.join(5)
+    try:
+        assert done == [200, 200, 422] and feed.asked == asked + 1
+    finally:
+        free.set()
+        slow.join(5)
+    assert other.put("/api/planner/calendar", json={"url": URL}).status_code == 200

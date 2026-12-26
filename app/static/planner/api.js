@@ -28,19 +28,29 @@ export function saveWeek(owner, start, data) {
 }
 export const weekCopy = (owner, start) => { const copy = read(WEEK); return copy?.owner === owner && copy.start === start ? copy : null; };
 
+// Pedidos de inclusão sem resposta: o servidor pode ter gravado. Repetir o mesmo pedido leva a mesma chave, e ele não grava de novo.
+const unanswered = new Map();
+export const forgetUnanswered = () => unanswered.clear();
+const newKey = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
+
 export async function request(method, path, body, limit = 12000) {
   const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), limit);
+  const sent = body === undefined ? undefined : JSON.stringify(body), same = `${path} ${sent}`, headers = body === undefined ? {} : { "Content-Type": "application/json" };
+  if (method === "POST") {
+    if (!unanswered.has(same)) unanswered.set(same, newKey());
+    headers["Idempotency-Key"] = unanswered.get(same);
+  }
   let res, data = null;
   try {
     res = await fetch(`/api/planner${path}`, {
       method, credentials: "same-origin", signal: ctrl.signal,
-      headers: body === undefined ? {} : { "Content-Type": "application/json" },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      headers, body: sent,
     });
     if (res.headers.get("content-type")?.includes("json")) data = await res.json();
   } catch {
-    throw new ApiError(0, method === "GET" ? "Sem conexão. Tente de novo quando a internet voltar." : "Sem conexão. Nada foi gravado: tente de novo quando a internet voltar.");
+    throw new ApiError(0, method === "GET" ? "Sem conexão. Tente de novo quando a internet voltar." : "Sem conexão: não deu para confirmar a gravação. Tente de novo quando a internet voltar.");
   } finally { clearTimeout(timer); }
+  if (res.status < 500) unanswered.delete(same);
   if (res.ok) return data;
   if (res.status === 401) throw new ApiError(401, "Sua sessão expirou. Entre de novo para continuar.");
   let message = data?.detail ?? `Erro ${res.status}`;

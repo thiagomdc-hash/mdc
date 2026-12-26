@@ -14,6 +14,15 @@ CREATE TABLE IF NOT EXISTS planner_settings (
     week_start   INTEGER NOT NULL DEFAULT 0 CHECK (week_start IN (0, 1))   -- 0 = domingo
 );
 
+-- Inclusões já respondidas: um pedido repetido depois de uma resposta perdida não grava de novo.
+CREATE TABLE IF NOT EXISTS planner_requests (
+    owner       TEXT NOT NULL,
+    key         TEXT NOT NULL,                        -- sorteada pela tela
+    answer      TEXT NOT NULL,                        -- JSON
+    created_at  TEXT NOT NULL,
+    PRIMARY KEY (owner, key)
+);
+
 CREATE TABLE IF NOT EXISTS planner_types (
     id        INTEGER PRIMARY KEY AUTOINCREMENT,
     owner     TEXT NOT NULL,
