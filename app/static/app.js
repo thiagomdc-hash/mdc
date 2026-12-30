@@ -38,7 +38,7 @@ const I = {
   plus: icon('<path d="M12 6v12M6 12h12"/>'),
 };
 const EV_LABEL = { start: "Início", pause: "Pausa", resume: "Retorno", stop: "Fim" };
-const APP_VERSION = "1.7.22";  // igual a APP_VERSION em main.py
+const APP_VERSION = "1.7.23";  // igual a APP_VERSION em main.py
 
 const ST_LABEL = { idle: "Fora da jornada", working: "Trabalhando", paused: "Em pausa", closed: "Jornada encerrada" };
 
@@ -230,9 +230,10 @@ const plannerCss = () => $("#planner-css") || new Promise((ok, no) => {
 async function renderPlanner(screen) {
   stopTimers();
   const turn = ++plannerTurn;
+  S.agendaAt = 0; // o que mudar na Agenda aparece ao voltar para o Ponto
   document.title = "Planner · Orbita";
   shell('<div class="be"><p class="mut">Abrindo…</p></div>', screen, {
-    add: screen === "planos" ? addButton('data-a="new-plan"', "Categoria") : addButton('data-a="new"', "Data") });
+    add: screen === "planos" ? addButton('data-a="new-plan"', "Categoria") : screen === "agenda" ? addButton('data-a="new-appt"', "Compromisso") : addButton('data-a="new"', "Data") });
   try {
     await plannerCss();
     const [{ mount }, me] = await Promise.all([import("/planner/planner.js"), api("/api/me")]);
@@ -577,8 +578,8 @@ async function loadBank(date) {
   } catch { /* sem internet e sem cópia: a linha some */ }
 }
 
-/** Reuniões de hoje: aparecem se a agenda estiver ligada (tela Agenda do Planner). */
-const agendaOn = () => !!S.agenda?.calendar && S.agenda.today === isoDate(new Date()) && typeof MEETINGS === "object";
+/** Compromissos de hoje: aparecem com o Outlook ligado ou quando a semana tem algum (tela Agenda do Planner). */
+const agendaOn = () => !!(S.agenda?.calendar || S.agenda?.meetings.length) && S.agenda.today === isoDate(new Date()) && typeof MEETINGS === "object";
 async function loadAgenda() {
   const path = "/api/planner/agenda/today", copy = localStorage.getItem(CACHE_KEY(path)), redraw = () => { if ($("#timer") && (!!$("#rn") !== agendaOn() || !!$("#rt") !== routinesOn())) renderHome(); };
   sendMarks();
@@ -644,7 +645,7 @@ function paintAgenda() {
   if (!agendaOn()) { S.agendaAt = 0; return renderHome(); }  // virou o dia: busca as de hoje
   const now = new Date(), d = MEETINGS.day(S.agenda.meetings, isoDate(now), { date: isoDate(now), min: now.getHours() * 60 + now.getMinutes() });
   const late = MEETINGS.stale(S.agenda.calendar, S.agenda.today);
-  const html = `<header><h3>Reuniões</h3>${d.timed.length ? `<small>${MEETINGS.count(d, `${d.timed.length} hoje`)}</small>` : ""}<a class="pt-l" href="#/agenda">Ver a semana</a></header>${d.allDay.map((m) => `<p class="rn-d">${esc(m.title)}, dia inteiro</p>`).join("")}${d.timed.length ? MEETINGS.rows(d) : d.allDay.length ? "" : '<p class="mut">Nenhuma reunião hoje.</p>'}${late ? `<p class="pt-n">${esc(late)}</p>` : ""}`;
+  const html = `<header><h3>Compromissos</h3>${d.timed.length ? `<small>${MEETINGS.count(d, `${d.timed.length} hoje`)}</small>` : ""}<a class="pt-l" href="#/agenda">Ver a semana</a></header>${d.allDay.map((m) => `<p class="rn-d">${esc(m.title)}, dia inteiro</p>`).join("")}${d.timed.length ? MEETINGS.rows(d) : d.allDay.length ? "" : '<p class="mut">Nenhum compromisso hoje.</p>'}${late ? `<p class="pt-n">${esc(late)}</p>` : ""}`;
   if (paintAgenda.el !== el || paintAgenda.html !== html) el.innerHTML = html;
   paintAgenda.el = el; paintAgenda.html = html;
 }

@@ -16,11 +16,11 @@ const mic = globalThis.mic || ((html) => html); // dictate.js; sem ele, só falt
 export const closeDialog = () => { if (dialog().open) dialog().close(); };
 export const field = (id, label, value, max = 120) => `<label>${label}${mic(`<input id="${id}" maxlength="${max}" autocomplete="off" aria-label="${label}" value="${esc(value)}">`)}</label>`;
 export const options = (list, value) => list.map(([v, text]) => `<option value="${v}" ${v === value ? "selected" : ""}>${esc(text)}</option>`).join("");
-const dateField = (id, label, value, attrs = "") => `<label>${label}<input id="${id}" type="date" value="${value || ""}" ${attrs}></label>`;
+export const dateField = (id, label, value, attrs = "") => `<label>${label}<input id="${id}" type="date" value="${value || ""}" ${attrs}></label>`;
 export const showError = (text) => { $("#er").textContent = text; };
 class Invalid extends Error {}
-const stop = (text) => { throw new Invalid(text); };
-const text = (id, message) => $(id).value.trim() || stop(message);
+export const stop = (text) => { throw new Invalid(text); };
+export const text = (id, message) => $(id).value.trim() || stop(message);
 /** Uma data só vale para as duas pontas; as duas vazias, só quando o prazo é opcional. */
 const range = (message) => {
   // o navegador devolve "" quando a data foi digitada pela metade ou não existe
@@ -69,7 +69,7 @@ export const change = async (path, body, before, message) => {
   await request("PUT", path, body);
   return { message, undo: () => request("PUT", path, before) };
 };
-const erase = async (path, parent, before, message) => {
+export const erase = async (path, parent, before, message) => {
   await request("DELETE", path);
   return { message, undo: () => request("POST", parent, before) };
 };
@@ -77,9 +77,9 @@ const pick = (o, keys) => Object.fromEntries(keys.map((k) => [k, o[k]]));
 
 // ------------------------------------------------------------ datas
 const EVENT = ["title", "note", "type_id", "start", "end", "status", "no_target", "yearly"];
-export function openEvent(ctx, { event, start, end = start }) {
+export function openEvent(ctx, { event, start, end = start, title = "" }) {
   const { data, hidden } = ctx.state, named = (name) => data.types.find((t) => t.name === name && !t.kind);
-  const e = event || { title: "", note: "", start, end, status: "tbd", no_target: null, yearly: false, type_id: ((start !== end && named("Férias")) || named("Passeio") || data.types.find((t) => !t.kind) || data.types[0])?.id ?? null };
+  const e = event || { title, note: "", start, end, status: "tbd", no_target: null, yearly: false, type_id: ((start !== end && named("Férias")) || named("Passeio") || data.types.find((t) => !t.kind) || data.types[0])?.id ?? null };
   const types = data.types.map((t) => [t.id, t.name]);
   if (e.type_id === null) types.push(["", "Sem tipo"]);
   // a data anual aparece com o ano da tela, mas guarda o da primeira vez

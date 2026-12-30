@@ -102,7 +102,7 @@ ADMIN_EMAILS = {e.strip().lower() for e in os.getenv("ADMIN_EMAILS", "").split("
 # Dono usado para acesso via token de API/widget (não carrega cookie, logo não dá
 # para saber "quem" fez a chamada): uma conta Google (ex.: "google:voce@gmail.com").
 # Sem isso, é a conta do administrador, se houver um só. "pin" era a conta do login
-# por PIN, retirado na 1.7.22: ninguém mais a abre, mas os registros dela continuam no banco.
+# por PIN, retirado na 1.7.23: ninguém mais a abre, mas os registros dela continuam no banco.
 WIDGET_OWNER = os.getenv("WIDGET_OWNER", "").strip() or "pin"
 if WIDGET_OWNER == "pin" and len(ADMIN_EMAILS) == 1:
     WIDGET_OWNER = f"google:{next(iter(ADMIN_EMAILS))}"
@@ -123,7 +123,7 @@ TRANSITIONS: dict[str, dict[str, str]] = {
     "closed": {"resume": "working"},
 }
 # Versão do app. Ao mudar, atualize também APP_VERSION em static/app.js e o CACHE em static/sw.js.
-APP_VERSION = "1.7.22"
+APP_VERSION = "1.7.23"
 
 MAX_BODY_BYTES, MAX_IMPORT_BYTES = 1 << 20, 8 << 20  # 8 MB só para importar o Planner
 WEEKDAYS_PT = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"]
@@ -2154,6 +2154,7 @@ def remove_user(email: str, _: str = Depends(require_admin)):
         agents.forget(conn, f"google:{email}")
         planner.forget_calendar(conn, f"google:{email}")
         planner.forget_routines(conn, f"google:{email}")
+        planner.forget_appointments(conn, f"google:{email}")
     return {"ok": True}
 
 

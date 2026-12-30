@@ -35,7 +35,7 @@ Os dois usam o mesmo login, o mesmo banco e o mesmo backup. Cada conta vê só o
 │   ├── worklog.py               # plano em que se trabalha e tempo em projetos pessoais
 │   ├── agents.py                # agentes de IA: chaves por pessoa e o endereço /mcp
 │   ├── suggestions.py           # sugestões dos agentes, que a pessoa aprova
-│   ├── planner/                 # backend do Planner: tabelas planner_*, rotas em /api/planner; meetings.py lê a agenda de reuniões; routines.py, as rotinas da semana
+│   ├── planner/                 # backend do Planner: tabelas planner_*, rotas em /api/planner; meetings.py lê a agenda de reuniões; appointments.py, os compromissos criados aqui; routines.py, as rotinas da semana
 │   └── static/                  # PWA servido pelo próprio FastAPI
 │       ├── index.html
 │       ├── app.js               # moldura, menu e telas Hoje / Dia / Relatórios / Ajustes
@@ -134,7 +134,7 @@ Autenticação (qualquer uma serve):
 | GET | `/api/report?start=&end=&tag=` | Dias + resumo (média, banco de horas, dias acima da meta) |
 | GET | `/api/export/csv?month=YYYY-MM` | Espelho de ponto (`;` + BOM UTF-8, abre direto no Excel) |
 | GET | `/api/backup` | Cópia consistente do SQLite |
-| — | `/api/planner/*` | Planner: `year/{ano}`, `events`, `types`, `work-periods`, `plans`, `plan-items`, `plan-subitems`, `settings`, `export`, `import`, `agenda`, `agenda/today`, `calendar`, `calendar/sync`, `routines`, `routines/{id}/marks/{dia}`, `routines/{id}/makeup` |
+| — | `/api/planner/*` | Planner: `year/{ano}`, `events`, `types`, `work-periods`, `plans`, `plan-items`, `plan-subitems`, `settings`, `export`, `import`, `agenda`, `agenda/today`, `calendar`, `calendar/sync`, `appointments`, `routines`, `routines/{id}/marks/{dia}`, `routines/{id}/makeup` |
 | POST | `/api/sync` | Recebe marcações feitas offline (`client_id`, `action`, `ts`); idempotente |
 | GET · POST | `/api/conflicts` · `/api/conflicts/{id}/dismiss` | Marcações offline que não couberam no dia · dispensar |
 | GET/PUT | `/api/settings` | Metas por dia da semana, almoço, alertas, etiquetas, webhook |
@@ -160,6 +160,13 @@ Modificadores das ações e do status: `?plain=1` devolve só uma linha de texto
 }
 ```
 
+### Compromissos
+
+A tela **Agenda** funciona sozinha, sem nenhum calendário ligado. **+ Compromisso** (ou um clique num horário livre da semana,
+no computador) inclui título, lugar, dia, início e fim; clicar num compromisso muda ou exclui. **Dia inteiro**, na mesma janela, cria uma
+data do Planner, e as datas do ano também aparecem na semana. Os compromissos de hoje entram na tela Hoje do Ponto, contam para as
+sugestões das rotinas e vão na exportação. Não são enviados ao Outlook nem lidos pelos agentes de IA.
+
 ### Agenda de reuniões (Outlook e outros)
 
 O Orbita lê o calendário publicado por um link ICS e mostra as reuniões na tela Hoje do Ponto e na tela **Agenda** do
@@ -167,7 +174,7 @@ Planner. Ele só lê: nada muda no Outlook. Para ligar:
 
 1. No Outlook da web, abra **Configurações → Calendário → Calendários compartilhados**.
 2. Em **Publicar um calendário**, escolha o calendário e **Pode exibir todos os detalhes**, e toque em **Publicar**.
-3. Copie o link **ICS**. No Orbita, abra **Planner → Agenda** e cole em **Colar o link**.
+3. Copie o link **ICS**. No Orbita, abra **Planner → Agenda** e cole em **Ligar a agenda do Outlook**.
 
 Se a opção de publicar não aparecer, a empresa a desativou. O servidor lê o link a cada 15 minutos
 (`CALENDAR_SYNC_MINUTES`; `0` desativa), e o botão de atualizar da tela Agenda lê na hora; o Outlook pode demorar mais para publicar uma mudança.
@@ -180,7 +187,7 @@ Academia, corrida, leitura: cada rotina tem uma meta de vezes por semana (segund
 preferido. Crie a primeira em **Planner → Agenda** ou em **Ajustes do Planner → Rotinas**; ela passa a aparecer na tela Hoje.
 
 - Tocar no centro do anel marca o dia, mesmo sem internet. Tocar no nome corrige o horário ou edita a rotina.
-- A Agenda sugere onde o próximo cabe, desviando das reuniões. As sugestões são calculadas na hora e nunca gravadas.
+- A Agenda sugere onde o próximo cabe, desviando dos compromissos. As sugestões são calculadas na hora e nunca gravadas.
   Funciona também sem calendário ligado.
 - Se faltou na semana passada, de segunda a quarta aparece o convite para repor: aceitar soma 1 à meta só daquela semana.
 - Férias, viagens e datas "sem meta no Ponto" diminuem a meta na proporção dos dias. Cada tipo de data tem a opção

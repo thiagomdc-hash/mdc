@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query
 from .. import worklog
 from . import meetings
 from . import models as m
+from .appointments import Appointments
 from .routines import Routines, monday
 from .store import Conflict, NotFound, Store, shift
 from .transfer import export_data, import_data
@@ -79,7 +80,8 @@ def create_router(db: Callable, identity: Callable, now_local: Callable, hours: 
             rest = {*ponto["rest"], *(h["date"] for h in holidays if h["kind"] == "holiday" and week <= h["date"] <= shift(week, 6))}
             return {"today": today(), "start": start, "end": end, "routines": {**Routines(s, today()).week(week), "rest": sorted(rest), "leave": ponto["leave"]},
                     "calendar": calendars.info(s.conn, who),
-                    "meetings": meetings.between(s.conn, who, start, end), "holidays": [h for h in holidays if start <= h["date"] <= end]}
+                    "meetings": sorted(meetings.between(s.conn, who, start, end) + Appointments(s).between(start, end), key=lambda r: (r["start"], r["end"])),
+                    "dates": [e for e in s.between(start, end)[0] if e["status"] != "cancelled"], "holidays": [h for h in holidays if start <= h["date"] <= end]}
 
     @router.get("/agenda")
     def get_agenda(start: m.IsoDate, who: Owner, days: Annotated[int, Query(ge=1, le=31)] = 7):
@@ -110,6 +112,22 @@ def create_router(db: Callable, identity: Callable, now_local: Callable, hours: 
     def delete_calendar(who: Owner):
         with store(who) as s:
             meetings.forget(s.conn, who)
+        return {"ok": True}
+
+    # ---------------------------------------------------------------- compromissos
+    @router.post("/appointments", status_code=201)
+    def add_appointment(body: m.AppointmentIn, who: Owner, key: Key = None):
+        return once(who, key, lambda s: Appointments(s).save(body))
+
+    @router.put("/appointments/{row_id}")
+    def put_appointment(row_id: RowId, body: m.AppointmentIn, who: Owner):
+        with store(who) as s:
+            return Appointments(s).save(body, row_id)
+
+    @router.delete("/appointments/{row_id}")
+    def delete_appointment(row_id: RowId, who: Owner):
+        with store(who) as s:
+            s.delete("planner_appointments", row_id)
         return {"ok": True}
 
     # ---------------------------------------------------------------- rotinas

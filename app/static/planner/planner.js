@@ -1,5 +1,5 @@
 /* Entrada do Planner: guarda o estado, desenha a tela pedida e trata os cliques. Carregado por app.js só quando aberto. */
-import { agendaHTML, mondayOf, openCalendar, openMeeting, routinesOf, weekTitle } from "./agenda.js";
+import { HOUR, agendaHTML, mondayOf, openAppointment, openCalendar, openMeeting, routinesOf, weekTitle } from "./agenda.js";
 import { ApiError, bestCopy, copyOf, request, saveCopy, saveWeek, weekCopy } from "./api.js";
 import { closeDialog, findItem, findSubitem, openDay, openEvent, openItem, openPlan, openSubitem, openType, openWorkPeriod, toggleItem, toggleSubitem } from "./dialogs.js";
 import { addDays, iso, eventOf } from "./calendar.js";
@@ -185,7 +185,12 @@ export async function mount(root, { screen, me, app }) {
     day: (v) => pickDay(v),
     today: () => pickDay(deviceToday()),
     calendar: () => openCalendar(ctx),
-    meeting: (v) => openMeeting(ctx, state.week.meetings[+v]),
+    meeting: (v) => { const m = state.week.meetings[+v]; if (m.id) openAppointment(ctx, { appointment: m }); else openMeeting(ctx, m); },
+    "new-appt": () => openAppointment(ctx, { date: state.date, now: deviceNow() }),
+    // clique num espaço livre da semana: começa na meia hora tocada
+    slot: (v, e) => { const [date, from] = v.split("|"), box = e.target.closest("[data-a=slot]").getBoundingClientRect(); openAppointment(ctx, { date, start: Math.min(1410, +from + Math.floor((e.clientY - box.top) / HOUR * 2) * 30) }); },
+    "all-day": () => openEvent(ctx, { start: $("#fs").value || state.date, title: $("#ft").value.trim() }),
+    date: (v) => { const [id, start] = v.split("|"); openEvent(ctx, { event: state.week.dates.find((d) => d.id === +id && d.start === start) }); },
     year: (v) => { if (agenda) return pickDay(addDays(state.date, 7 * +v)); const year = Math.min(2100, Math.max(1970, state.year + +v)); if (year !== state.year) attempt(() => load(year)); },
     settings: () => openSettings(ctx),
     // rotinas
@@ -228,7 +233,7 @@ export async function mount(root, { screen, me, app }) {
   };
   addEventListener("click", (e) => {
     const button = e.target.closest?.("[data-a]"), action = button && actions[button.dataset.a];
-    if (action && (state.data || action === open)) action(button.dataset.v);
+    if (action && (state.data || action === open)) action(button.dataset.v, e);
   }, { signal: ctrl.signal });
   addEventListener("online", () => { if (state.data) refresh(); }, { signal: ctrl.signal });
   document.addEventListener("visibilitychange", () => { if (!document.hidden && state.offline) refresh(); }, { signal: ctrl.signal });

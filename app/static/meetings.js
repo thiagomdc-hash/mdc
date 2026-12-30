@@ -1,4 +1,4 @@
-/* Reuniões do dia (puro, sem DOM): o que já passou, a de agora e a próxima. Usado pelo Ponto e pela tela Agenda. */
+/* Compromissos do dia, criados aqui ou lidos do Outlook (puro, sem DOM): o que já passou, a de agora e a próxima. Usado pelo Ponto e pela tela Agenda. */
 (function (root) {
   const pad = (n) => String(n).padStart(2, "0");
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -7,7 +7,7 @@
   const clock = (min) => `${pad(Math.floor(min / 60))}:${pad(min % 60)}`;
   /** 80 → "1 h 20"; 30 → "30 min". */
   const span = (min) => (min < 60 ? `${min} min` : `${Math.floor(min / 60)} h${min % 60 ? ` ${pad(min % 60)}` : ""}`);
-  const plural = (n) => `${n} ${n === 1 ? "reunião" : "reuniões"}`;
+  const plural = (n) => `${n} ${n === 1 ? "compromisso" : "compromissos"}`;
 
   /** Reuniões de um dia, em minutos desde a meia-noite; a que vira a noite aparece nos dois dias, cortada.
       `now` = { date, min } do aparelho. */
@@ -33,7 +33,8 @@
 
   const count = (d, label = plural(d.timed.length)) => (d.timed.length ? `${label}${d.total ? `, ${span(d.total)}` : ""}` : "");
   const side = (d, m) => (m.state === "past" ? "" : m.state === "now" ? "agora" : m.next ? `em ${span(m.from - d.now)}` : m.to > m.from ? span(m.to - m.from) : "");
-  const rows = (d) => `<ul class="rn-l">${d.timed.map((m) => `<li class="${m.state === "past" ? "past" : m.next || m.state === "now" ? "nx1" : ""}"><time>${clock(m.from)}</time><i></i><span><b>${esc(m.title)}</b><small>${[m.to > m.from ? `até ${m.to === 1440 ? "meia-noite" : clock(m.to)}` : "", esc(m.place)].filter(Boolean).join(", ")}</small></span><em>${side(d, m)}</em></li>`).join("")}</ul>`;
+  /** `open`: o nome vira botão, que abre o compromisso (tela Agenda). */
+  const rows = (d, open = false) => `<ul class="rn-l">${d.timed.map((m) => `<li class="${m.state === "past" ? "past" : m.next || m.state === "now" ? "nx1" : ""}"><time>${clock(m.from)}</time><i></i><span><b>${open ? `<button type="button" data-a="meeting" data-v="${m.index}">${esc(m.title)}</button>` : esc(m.title)}</b><small>${[m.to > m.from ? `até ${m.to === 1440 ? "meia-noite" : clock(m.to)}` : "", esc(m.place)].filter(Boolean).join(", ")}</small></span><em>${side(d, m)}</em></li>`).join("")}</ul>`;
   /** "Agenda de hoje às 09:12", quando a última leitura falhou. */
   const stale = (calendar, today) => {
     if (!calendar?.error) return "";

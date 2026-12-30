@@ -12,9 +12,9 @@ const day = (list, now = NOW, date = "2026-12-23") => M.day(list, date, now);
 test("estado de cada reunião e tempo total sem contar duas vezes", () => {
   const d = day([meet("14:00", "15:00"), meet("08:30", "09:40"), meet("09:30", "10:00"), meet("14:30", "15:30")]);
   assert.deepEqual(d.timed.map((m) => [m.start.slice(11), m.state, !!m.next]), [["08:30", "past", false], ["09:30", "now", false], ["14:00", "ahead", true], ["14:30", "ahead", false]]);
-  assert.equal(d.total, 180); assert.equal(M.count(d), "4 reuniões, 3 h");
+  assert.equal(d.total, 180); assert.equal(M.count(d), "4 compromissos, 3 h");
   assert.deepEqual(day([meet("08:00", "09:00")], NOW, "2026-12-23").timed[0].state, "past");
-  assert.equal(M.span(80), "1 h 20"); assert.equal(M.plural(1), "1 reunião");
+  assert.equal(M.span(80), "1 h 20"); assert.equal(M.plural(1), "1 compromisso");
 });
 
 test("reunião que vira a noite aparece nos dois dias; a de dia inteiro fica à parte", () => {
@@ -29,12 +29,12 @@ test("nomes de reunião não viram código", () => assert.doesNotMatch(M.rows(da
 
 test("centro do relógio em cada momento do dia", () => {
   const list = [meet("08:30", "09:00"), meet("10:00", "11:00"), meet("16:00", "16:30")], on = (min) => center(day(list, { ...NOW, min }));
-  assert.deepEqual(on(580), ["20 min", "até a próxima", "livre depois das 16:30"]);
-  assert.deepEqual(on(630), ["30 min", "até terminar", "próxima às 16:00"]);
+  assert.deepEqual(on(580), ["20 min", "até o próximo", "livre depois das 16:30"]);
+  assert.deepEqual(on(630), ["30 min", "até terminar", "próximo às 16:00"]);
   assert.deepEqual(on(970), ["20 min", "até terminar", "livre depois das 16:30"]);
   assert.deepEqual(on(1000), ["Livre", "pelo resto do dia", ""]);
-  assert.deepEqual(center(day([])), ["Livre", "sem reuniões hoje", ""]);
-  assert.deepEqual(center(day(list, { date: "2026-12-22", min: 0 })), ["3", "reuniões", "2 h"]);
+  assert.deepEqual(center(day([])), ["Livre", "sem compromissos hoje", ""]);
+  assert.deepEqual(center(day(list, { date: "2026-12-22", min: 0 })), ["3", "compromissos", "2 h"]);
 });
 
 test("relógio começa às 8 e se desloca para o que fica fora", () => {
@@ -88,7 +88,7 @@ test("Agenda no computador: relógio, semana com horários e feriado", opts, asy
   for (const width of [1280, 800]) {
     const page = await app.open("#/agenda", { width }); await page.waitForSelector(".re-c");
     assert.equal(await page.textContent("#yl"), "21 a 25");
-    assert.match(await page.getAttribute(".re-c", "aria-label"), /^20 min até a próxima, livre depois das 16:30$/);
+    assert.match(await page.getAttribute(".re-c", "aria-label"), /^20 min até o próximo, livre depois das 16:30$/);
     assert.deepEqual(await text(page, ".re-1 li b"), ["Conversa com cliente", "Fechamento"]); // o que passou só no relógio
     assert.equal(await page.locator(".re-c .ac").count(), 3); assert.equal(await page.locator(".re-c .ac.past:visible").count(), 1);
     assert.deepEqual(await text(page, ".re-n div>*"), ["Meio expediente", "Natal"]);
@@ -100,7 +100,7 @@ test("Agenda no computador: relógio, semana com horários e feriado", opts, asy
 test("escolher o dia, abrir uma reunião e mudar de semana", opts, async () => {
   const page = await app.open("#/agenda"); await page.waitForSelector(".re-c");
   await page.click('.re-h [data-v="2026-12-21"]'); assert.deepEqual(await text(page, ".re-1 li b"), ["Planejamento"]);
-  assert.equal(await page.getAttribute(".re-c", "aria-label"), "1 reunião, 1 h");
+  assert.equal(await page.getAttribute(".re-c", "aria-label"), "1 compromisso, 1 h");
   await page.click('.re-b:has-text("Entrevista")'); assert.match(await page.textContent("#dlg, dialog"), /Terça, 22 de dezembro.*10:30 a 11:30/); await page.keyboard.press("Escape");
   await page.click('[aria-label="Próxima semana"]'); await page.waitForSelector('.re-b:has-text("Semana seguinte")');
   assert.equal(await page.textContent("#yl"), "28 a 1");
@@ -119,9 +119,9 @@ test("Agenda no celular: faixa de dias, relógio e lista do dia", opts, async ()
   assert.equal(await sideways(page), 0); assert.deepEqual(page.errors, []);
 });
 
-test("a data nova começa no dia escolhido e não vira reunião", opts, async () => {
+test("o compromisso novo começa no dia escolhido", opts, async () => {
   const page = await app.open("#/agenda"); await page.waitForSelector(".re-c");
-  await page.click('.re-h [data-v="2026-12-22"]'); await page.click('#hd ~ * [data-a="new"], [data-a="new"]');
+  await page.click('.re-h [data-v="2026-12-22"]'); await page.click('header [data-a="new-appt"]');
   assert.ok((await page.$$eval("dialog input, #f input", (all) => all.map((i) => i.value))).some((v) => /2026-12-22|22\/12\/2026/.test(v)));
 });
 
@@ -137,17 +137,17 @@ test("ligar, falhar, desligar", opts, async () => {
   const own = await start({ now: "2026-12-23T09:40:00" });
   try {
     for (const width of [1280, 390]) {
-      const page = await own.open("#/agenda", { width }); await page.waitForSelector(".re-0"); assert.equal(await sideways(page), 0);
+      const page = await own.open("#/agenda", { width }); await page.waitForSelector(".re-l"); assert.equal(await sideways(page), 0);
       await page.goto(`${own.base}/#/`); await page.waitForSelector("#timer"); await page.waitForTimeout(200); assert.equal(await page.locator("#rn").count(), 0); await page.close();
     }
-    const page = await own.open("#/agenda"); await page.click('button:has-text("Colar o link")');
+    const page = await own.open("#/agenda"); await page.click('button:has-text("Ligar a agenda do Outlook")');
     await page.fill("#fu", "https://outlook.office365.com/x/calendar.html"); await page.click("#f .go"); await page.waitForFunction(() => /link HTML/.test(document.querySelector("#f").textContent));
     await own.agenda(WEEK, { connect: false });
     await page.fill("#fu", "https://outlook.office365.com/x/calendar.ics"); await page.click("#f .go"); await page.waitForSelector(".re-b");
     // o calendário sai do ar: as reuniões ficam e a tela avisa
     await own.agenda(null); await page.click("#upd"); await page.waitForSelector(".pt-al:has-text('não respondeu')"); assert.ok(await page.locator(".re-b").count());
     await page.click('[data-a="settings"]'); await page.click('button:has-text("Trocar ou desligar")');
-    await page.click('#f [data-a="del"]'); await page.click('#f [data-a="del"]:has-text("Desligar agenda")'); await page.waitForSelector(".re-0");
+    await page.click('#f [data-a="del"]'); await page.click('#f [data-a="del"]:has-text("Desligar agenda")'); await page.waitForSelector(".re-l");
     assert.deepEqual(page.errors, []);
   } finally { await own.stop(); }
 });

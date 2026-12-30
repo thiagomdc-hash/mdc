@@ -177,13 +177,13 @@ test("Agenda: feito, sugestões, dia escolhido e nada encostado", opts, async ()
 
 test("sem Outlook e sem rotina: cria a primeira e a Agenda funciona", opts, async () => {
   const home = await bare.open("#/"); await home.waitForSelector(".pt-d"); assert.equal(await home.locator("#rt").count(), 0);
-  const page = await bare.open("#/agenda", { width: 390 }); await page.waitForSelector(".re-0");
+  const page = await bare.open("#/agenda", { width: 390 }); await page.waitForSelector(".re-e");
   await page.tap("[data-a=rt-new]"); await page.waitForSelector("#rg"); await page.tap("#f .go"); await page.waitForFunction(() => /Dê um nome/.test(document.querySelector("#f").textContent));
   await page.fill("#ft", "Natação"); await page.selectOption("#rg", "2"); await page.selectOption("#rp", "lunch"); await page.tap("#f .go");
   await page.waitForSelector(".re-r li"); assert.deepEqual(await words(page, ".re-r li em"), ["0 de 2"]); assert.match(await page.textContent(".re-c"), /0 de 2/);
   assert.match(await page.textContent(".re-l"), /Ligar a agenda/); assert.ok(await sideways(page) <= 0);
   await page.tap(".re-r .rt-n"); await page.waitForSelector("#rz"); await page.tap("#f [data-a=del]"); assert.match(await page.textContent("#f"), /sem volta/);
-  await page.check("#rz"); await page.tap("#f .go"); await page.waitForSelector(".re-0");
+  await page.check("#rz"); await page.tap("#f .go"); await page.waitForSelector(".re-e");
   await page.evaluate(() => { location.hash = "#/ano"; }); await page.waitForSelector("[data-a=settings]"); await page.locator("[data-a=settings]").first().tap(); await page.waitForSelector("[data-a=rt-edit]");
   assert.match(await page.textContent("[data-a=rt-edit]"), /em pausa/); await page.tap("[data-a=rt-edit]"); await page.waitForSelector("#rz");
   await page.tap("#f [data-a=del]"); await page.tap("#f [data-a=del]"); await page.waitForFunction(() => !document.querySelector("dialog[open] #rz"));

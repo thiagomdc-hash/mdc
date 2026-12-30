@@ -168,6 +168,20 @@ class RoutineIn(BaseModel):
     paused: bool = False
 
 
+class AppointmentIn(BaseModel):
+    title: Title
+    place: Annotated[str, StringConstraints(strip_whitespace=True, max_length=120)] = ""
+    date: IsoDate
+    start: Time
+    end: Time  # 00:00 = meia-noite
+
+    @model_validator(mode="after")
+    def _order(self):
+        if self.end != "00:00" and self.end <= self.start:
+            raise ValueError("O fim precisa ser depois do início.")
+        return self
+
+
 class MarkIn(BaseModel):
     start: Optional[Time] = None
     minutes: Optional[int] = Field(None, ge=1, le=1440)
@@ -228,6 +242,7 @@ class Transfer(BaseModel):
     work_periods: list[WorkPeriodIn] = Field(default_factory=list, max_length=500)
     plans: list[PlanIn] = Field(default_factory=list, max_length=1000)
     routines: list[TransferRoutine] = Field(default_factory=list, max_length=30)
+    appointments: list[AppointmentIn] = Field(default_factory=list, max_length=5000)
 
 
 def check_inside(title: str, start: Optional[str], end: Optional[str],

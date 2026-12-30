@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import sqlite3
 
-from . import meetings, routines
+from . import appointments, meetings, routines
 from .rules import BIRTHDAY, RESTFUL
 
 
@@ -105,6 +105,7 @@ def init(conn: sqlite3.Connection) -> None:
     conn.executescript(SCHEMA)
     conn.executescript(meetings.SCHEMA)
     conn.executescript(routines.SCHEMA)
+    conn.executescript(appointments.SCHEMA)
     if "pause_routines" not in {c[1] for c in conn.execute("PRAGMA table_info(planner_types)")}:  # banco da 1.7.12 ou anterior
         conn.execute("ALTER TABLE planner_types ADD COLUMN pause_routines INTEGER NOT NULL DEFAULT 0 CHECK (pause_routines IN (0, 1))")
         conn.execute(f"UPDATE planner_types SET pause_routines = 1 WHERE name IN ({', '.join('?' * len(RESTFUL))})", RESTFUL)
