@@ -58,7 +58,7 @@ services:
           reverse_proxy ponto:8000
         }
         # FinUp: fica em outra stack (financas), na mesma rede
-        finup.orbitabr.duckdns.org {
+        finup.duckdns.org {
           encode zstd gzip
           reverse_proxy financas:8000
         }
