@@ -16,6 +16,12 @@ for (const width of [1280, 1024, 390]) test(`régua, linhas e rodas em ${width} 
     const days = [...document.querySelectorAll(".st0 .d")], now = document.querySelector(".st0 .now");
     days.forEach((d) => [...d.children].forEach((x) => near(c(x), c(d), `dia ${d.dataset.d}`)));
     near(c(document.querySelector(".pms > s")), c(now), "fio de hoje");
+    // o Quadro já teve classes com os mesmos nomes, e o estilo dele esticava a bolinha e riscava o grupo de subitens
+    const dots = [...document.querySelectorAll(".st0 .mk.k0")].map((e) => e.getBoundingClientRect());
+    if (!dots.length || dots.some((r) => r.width !== 9 || r.height !== 9)) out.push(`bolinhas do fim de semana: ${dots.map((r) => `${r.width}x${r.height}`)}`);
+    const group = Object.assign(document.createElement("div"), { className: "kd" }); document.querySelector(".pms").append(group);
+    if (getComputedStyle(group).borderTopWidth !== "0px") out.push("linha acima dos subitens abertos");
+    group.remove();
     document.querySelectorAll(".pms .fi var").forEach((v) => near(c(v), c(days[+v.textContent - 1]), `fim no dia ${v.textContent}`));
     const bar = document.querySelector(".ln2 .lb:not(.ou)").getBoundingClientRect();
     near(bar.right, days.at(-1).querySelector(".mk").getBoundingClientRect().right, "fim da barra");

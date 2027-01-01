@@ -137,7 +137,7 @@ test("mudar a carga do dia atualiza o banco do mês", opts, () => alone(async (a
   await page.fill('[data-wd="3"]', "00:00"); await page.locator('[data-wd="3"]').blur();
   await until(async () => (await a.call("GET", "/api/settings")).weekday_targets[3] === 0, "carga salva");
   await page.click('#tabs span:text-is("Ponto")'); await page.waitForSelector("#s-bank:not([hidden])");
-  assert.notEqual(await bank(), before);
+  await until(async () => (await bank()) !== before, "banco refeito"); // o valor de antes pode aparecer até o dia chegar do servidor
 }));
 
 test("sem a linha do dia, o Ponto registra do mesmo jeito", opts, () => alone(async (a) => {

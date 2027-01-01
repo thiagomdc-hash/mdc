@@ -25,8 +25,8 @@ function board(state, rows) {
   const columns = open.length ? `<div class="kg">${TERMS.map(([name, match], n) => {
     const list = open.filter((r) => match(r.left));
     return `<section class="kc ${list.length ? "" : "nil"}"><header><h3 class="${n ? "" : "lt"}">${name}</h3><span>${list.length}</span></header>${list.map(card).join("")}</section>`;
-  }).join("")}</div>` : only === "done" && done.length ? "" : `<p class="k0">${only ? "Nenhum plano nesta situação." : "Nenhum plano em aberto."}</p>`;
-  return `<div class="kb">${summary}${columns}${done.length ? `<section class="kd"><button data-a="show-done" aria-expanded="${shown}" ${only === "done" ? "disabled" : ""}><i class="s-done"></i><b>Concluído</b> ${done.length}<em>${only === "done" ? "" : shown ? "Recolher" : "Mostrar"}</em></button>${
+  }).join("")}</div>` : only === "done" && done.length ? "" : `<p class="kb-none">${only ? "Nenhum plano nesta situação." : "Nenhum plano em aberto."}</p>`;
+  return `<div class="kb">${summary}${columns}${done.length ? `<section class="kb-done"><button data-a="show-done" aria-expanded="${shown}" ${only === "done" ? "disabled" : ""}><i class="s-done"></i><b>Concluído</b> ${done.length}<em>${only === "done" ? "" : shown ? "Recolher" : "Mostrar"}</em></button>${
     shown ? done.map(({ plan, item }) => `<button class="ku" data-a="item" data-v="${item.id}"><i style="background:${plan.color}" title="${esc(plan.name)}"></i><b>${esc(item.title)}</b>${cardHours(data, item.id) || "<small></small>"}<span>${item.end ? shortDate(item.end, year) : ""}</span></button>`).join("") : ""}</section>` : ""}</div>`;
 }
 
