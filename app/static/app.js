@@ -38,7 +38,7 @@ const I = {
   plus: icon('<path d="M12 6v12M6 12h12"/>'),
 };
 const EV_LABEL = { start: "Início", pause: "Pausa", resume: "Retorno", stop: "Fim" };
-const APP_VERSION = "1.7.28";  // igual a APP_VERSION em main.py
+const APP_VERSION = "1.7.29";  // igual a APP_VERSION em main.py
 
 const ST_LABEL = { idle: "Fora da jornada", working: "Trabalhando", paused: "Em pausa", closed: "Jornada encerrada" };
 
@@ -557,12 +557,53 @@ function timelineHTML(p) {
 
 /** Etiquetas do dia na faixa: tocar na escolhida tira a etiqueta. */
 function tagsHTML(p) {
-  const tags = [...new Set([...(S.settings?.tags || []), ...(p.tag ? [p.tag] : [])])];
-  return `<nav class="kf" aria-label="Etiqueta do dia">${tags.map((t) => `<button data-tag="${esc(t)}" aria-pressed="${t === p.tag}"><span>${esc(t)}</span></button>`).join("")}</nav>`;
+  const tags = [...new Set([...(S.settings?.tags || []), ...(p.tag ? [p.tag] : [])])].filter((t) => !/^dia não útil$/i.test(t.trim()));  // quem tinha essa etiqueta agora usa o botão
+  return `<nav class="kf" aria-label="Etiqueta do dia">${tags.map((t) => `<button data-tag="${esc(t)}" aria-pressed="${t === p.tag}"><span>${esc(t)}</span></button>`).join("")}<button id="off-day" aria-pressed="${!!offName(p)}"><span>Dia não útil</span></button></nav>`;
 }
 function bindTags(p, after) {
+  $("#off-day").onclick = () => offDay(p.work_date);
   $$("[data-tag]").forEach((b) => b.onclick = async () => {
     try { await api(`/api/day/${p.work_date}`, { method: "PATCH", body: { tag: b.dataset.tag === p.tag ? "" : b.dataset.tag } }); vibrate(); after(); } catch (e) { fail(e); }
+  });
+}
+/** Dia não útil: uma data no calendário da pessoa, sem meta no Ponto. Feriado e fim de semana já são; período se muda no calendário. */
+async function offDay(date) {
+  const btn = $("#off-day"), here = at();
+  let d, cal;
+  btn.disabled = true;
+  try { [d, cal] = await Promise.all([api(`/api/day/${date}`), api(`/api/planner/year/${date.slice(0, 4)}`)]); } catch (e) { return fail(e); } finally { btn.disabled = false; }
+  if (at() !== here || $("#modal-root dialog")) return;
+  if (d.holiday) return toast(`Já é feriado: ${d.holiday}. O dia não tem meta.`);
+  const own = cal.events.filter((e) => e.no_target && e.status !== "cancelled" && e.start <= date && e.end >= date), old = own[0];
+  if (own.length > 1 || (old && (old.start !== old.end || old.yearly))) {
+    location.hash = "#/ano";
+    return toast(`Este dia faz parte de “${old.title}”. Mude a data no calendário.`);
+  }
+  if (!old && !d.target_minutes) return toast(d.is_weekend ? "Já é fim de semana, sem meta." : "Este dia já não tem meta.");
+  const path = "/api/planner/events", body = (e) => ({ title: e.title, note: e.note, type_id: e.type_id, start: e.start, end: e.end, status: e.status, no_target: e.no_target, yearly: e.yearly });
+  const type = old ? old.type_id : cal.types.find((t) => t.kind === "holiday")?.id, key = crypto.randomUUID?.() || `${Date.now()}-${Math.random()}`;  // a chave evita a data em dobro se a resposta se perder
+  const redraw = () => { S.bank = null; return route(); };
+  const undo = (path, method, body) => async () => { try { await api(path, { method, body }); await redraw(); } catch (e) { fail(e); } };
+  sheet(old ? "Dia não útil" : "Marcar dia não útil", `<p class="pt-n">${longDate(parseDate(date))}. O dia fica sem meta e entra no calendário.</p><form novalidate>
+    <label>O que é esta data${mic(`<input id="off-name" maxlength="120" autocomplete="off" placeholder="Aniversário da cidade" value="${esc(old?.title || "")}">`)}</label>
+    <label>Categoria<select id="off-type">${cal.types.map((t) => `<option value="${t.id}" ${t.id === type ? "selected" : ""}>${esc(t.name)}</option>`).join("")}${old && !type ? '<option value="" selected>Sem tipo</option>' : ""}</select></label>
+    <p class="err" role="alert"></p>
+    <div class="row" style="margin-top:14px">${old ? '<button type="button" class="btn" id="off-del">Voltar a ser dia útil</button>' : ""}<span class="grow"></span><button type="button" class="btn" data-close>Cancelar</button><button class="btn go">Salvar</button></div></form>`, (el, close) => {
+    const go = $(".go", el), send = async (work, message) => {
+      go.disabled = true;
+      try { const back = await work(); close(); await redraw(); toast(message, false, back); } catch (e) { fail(e); go.disabled = false; }
+    };
+    $("form", el).onsubmit = (e) => {
+      e.preventDefault();
+      const title = $("#off-name", el).value.trim(), type_id = +$("#off-type", el).value || null;
+      if (!title) { $(".err", el).textContent = "Escreva o que é esta data."; return $("#off-name", el).focus(); }
+      if (old) return send(async () => { await api(`${path}/${old.id}`, { method: "PUT", body: { ...body(old), title, type_id } }); return undo(`${path}/${old.id}`, "PUT", body(old)); }, "Data alterada.");
+      send(async () => {
+        const made = await api(path, { method: "POST", headers: { "Idempotency-Key": key }, body: { title, note: "", type_id, start: date, end: date, status: "ok", no_target: true, yearly: false } });
+        return undo(`${path}/${made.id}`, "DELETE");
+      }, "Dia marcado como não útil.");
+    };
+    if (old) $("#off-del", el).onclick = () => send(async () => { await api(`${path}/${old.id}`, { method: "DELETE" }); return undo(path, "POST", body(old)); }, "O dia voltou a ter meta.");
   });
 }
 const offName = (d) => d.holiday || d.day_off || "";
@@ -763,7 +804,7 @@ function startTimers() {
 }
 function stopTimers() { clearInterval(S.ticker); clearInterval(S.poller); }
 
-const dayKey = () => { const p = viewDay(); return `${p.work_date}:${p.state}:${p.events.length}:${p.tag}:${JSON.stringify(p.tasks.map((x) => [x.ts, x.kind, x.title, x.color]))}`; };
+const dayKey = () => { const p = viewDay(); return `${p.work_date}:${p.state}:${p.events.length}:${p.tag}:${p.target_minutes}:${offName(p)}:${JSON.stringify(p.tasks.map((x) => [x.ts, x.kind, x.title, x.color]))}`; };
 async function refreshHome(silent = false) {
   try {
     const prev = dayKey();

@@ -93,7 +93,8 @@ Máquina de estados: `idle → start → working ⇄ (pause/resume) paused → s
 - **Pausas** = soma dos intervalos `pause → resume|stop`.
 - **Saldo** = trabalhado − meta do dia. A meta vem do dia da semana; feriados e folgas têm meta 0.
   Os nacionais contam sozinhos a partir de 2027; os da cidade e os facultativos são incluídos em Ajustes. A folga é
-  marcada na data do Planner (“Sem meta no Ponto nestes dias”).
+  marcada na data do Planner (“Sem meta no Ponto nestes dias”) ou no Ponto, em **Dia não útil**, que pergunta o que é a data e a
+  inclui no calendário da própria conta.
 - **Hora de ir embora** = agora + (meta − trabalhado). Como só o tempo líquido conta, as pausas já
   feitas ficam automaticamente descontadas. Se ainda não houve pausa, também é mostrada a previsão
   *com almoço*, usando a meta de almoço configurada.
