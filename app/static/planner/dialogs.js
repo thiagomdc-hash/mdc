@@ -309,7 +309,7 @@ export function openSubitem(ctx, { item, sub }, edit = !sub, dirty = false) {
 export const toggleSubitem = (sub) => change(`/plan-subitems/${sub.id}`, { ...pick(sub, SUB), done: !sub.done }, pick(sub, SUB), sub.done ? "Subitem reaberto." : "Subitem concluído.");
 export function setStatus(state, item, status) {
   if (status === "done" && item.status !== "done") state.previous.set(item.id, item.status);
-  return change(`/plan-items/${item.id}`, { ...itemFields(item), status }, itemFields(item), status === "done" ? "Plano feito." : item.status === "done" ? "Plano reaberto." : "Situação alterada.");
+  return change(`/plan-items/${item.id}`, { ...itemFields(item), status }, itemFields(item), status === "done" ? "Plano concluído." : item.status === "done" ? "Plano reaberto." : "Situação alterada.");
 }
 export const toggleItem = (state, item) => setStatus(state, item, item.status === "done" ? state.previous.get(item.id) || "doing" : "done");
 export const moveItem = (item, start, end, shift) => change(`/plan-items/${item.id}`, { ...itemFields(item), start, end, shift_subitems: shift }, { ...itemFields(item), shift_subitems: shift }, "Prazo alterado.");

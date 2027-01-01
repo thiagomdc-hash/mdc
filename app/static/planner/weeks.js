@@ -35,5 +35,5 @@ export function weekColors(item, grid, today) {
 export const lateText = (today, end) => plural(daysBetween(end, today), "dia", "dias");
 export const remainingText = (kind, start, end, today, year) => {
   const left = daysBetween(today, end);
-  return kind === "done" ? "Feito" : kind === "late" ? `${lateText(today, end)} de atraso` : start > today ? `Começa ${shortDate(start, year)}` : left > 1 ? `Faltam ${left} dias` : left ? "Falta 1 dia" : "Termina hoje";
+  return kind === "done" ? "Concluído" : kind === "late" ? `${lateText(today, end)} de atraso` : start > today ? `Começa ${shortDate(start, year)}` : left > 1 ? `Faltam ${left} dias` : left ? "Falta 1 dia" : "Termina hoje";
 };

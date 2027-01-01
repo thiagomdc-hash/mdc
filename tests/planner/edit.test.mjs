@@ -83,7 +83,7 @@ test("título com HTML aparece como texto", opts, async () => {
   await page.click("dialog >> text=Fechar"); await page.locator('.sg[data-v="2026-12"]').dblclick(); await page.waitForSelector(".cr");
   assert.match(await page.textContent(".cr"), /<img src=x/);
   await page.goto(`${app.base}/#/planos`); await page.waitForSelector(".kb");
-  await page.click('.kc[data-st="todo"] .kn'); await page.fill("#ft", title); await page.fill("#fs", "2026-12-20"); await page.fill("#fe", "2026-12-30"); await page.click("dialog .go"); await page.waitForSelector('.kk:has-text("<img")');
+  await page.click(".kb >> text=+ Item"); await page.fill("#ft", title); await page.fill("#fs", "2026-12-20"); await page.fill("#fe", "2026-12-30"); await page.click("dialog .go"); await page.waitForSelector('.kk:has-text("<img")');
   for (const view of ["Cronograma", "Checklist"]) { await page.click(`.kt >> text=${view}`); assert.match(await page.textContent(".bx"), /<img src=x/); }
   assert.equal(await page.locator("#v img, dialog img").count(), 0);
   assert.equal(alerts, 0);

@@ -54,14 +54,14 @@ export function yearLine({ data, year }) {
 // ------------------------------------------------------------ caixa de planos
 function plansBox(state) {
   const { plans } = state.data, items = plans.flatMap((p) => p.items), used = SEGMENT_ORDER.filter((s) => items.some((i) => i.status === s));
-  const head = `<header class="bh"><h2>Planos</h2><span>${items.length ? `${items.filter((i) => i.status === "done").length} de ${items.length} feitos` : ""}</span><p class="sl">${
+  const head = `<header class="bh"><h2>Planos</h2><span>${items.length ? `${items.filter((i) => i.status === "done").length} de ${items.length} concluídos` : ""}</span><p class="sl">${
     used.map((s) => `<span><i class="s-${s}"></i>${PLAN_STATUS[s]}</span>`).join("")}</p><button class="lk" data-a="plans" data-v="0">Ver tudo</button></header>`;
   if (!plans.length) return `<section class="bx">${head}<div class="be"><p class="mut">Nenhum plano em ${state.year}.</p>${carryButton(state)}</div></section>`;
   const cell = (p) => {
     const count = p.items.length ? `${doneCount(p)} de ${p.items.length}` : "Sem itens";
     const summary = SEGMENT_ORDER.map((s) => [p.items.filter((i) => i.status === s).length, PLAN_STATUS[s].toLowerCase()]).filter((x) => x[0]).map((x) => x.join(" ")).join(", ");
     const segments = [...p.items].sort((a, b) => SEGMENT_ORDER.indexOf(a.status) - SEGMENT_ORDER.indexOf(b.status));
-    return `<button class="bc" data-a="plans" data-v="${p.id}" aria-label="${esc(p.name)}: ${count}${p.items.length ? ` feitos. ${summary}` : ""}"><b>${esc(p.name)}</b><span class="sg2" aria-hidden="true">${
+    return `<button class="bc" data-a="plans" data-v="${p.id}" aria-label="${esc(p.name)}: ${count}${p.items.length ? ` concluídos. ${summary}` : ""}"><b>${esc(p.name)}</b><span class="sg2" aria-hidden="true">${
       segments.map((i) => `<i class="s-${i.status}" title="${esc(i.title)}: ${PLAN_STATUS[i.status]}"></i>`).join("") || '<i class="s-0"></i>'}</span><em>${count}</em></button>`;
   };
   return `<section class="bx">${head}<div class="bg" style="--n:${plans.length}">${plans.map(cell).join("")}</div></section>`;
@@ -152,7 +152,7 @@ function monthPlans(state, year, month) {
   const row = ([p, i], subs, parent) => {
     const sub = !!parent, open = !sub && state.item === i.id, from = startOf(i), ends = i.end <= last, to = ends ? +i.end.slice(8) : total;
     const done = i.status === "done", left = daysBetween(today, i.end), late = !done && left < 0;
-    const text = done ? "Feito" : late ? "Prazo passou" : left > 1 ? `Faltam ${left} dias` : left ? "Falta 1 dia" : "Termina hoje";
+    const text = done ? "Concluído" : late ? "Prazo passou" : left > 1 ? `Faltam ${left} dias` : left ? "Falta 1 dia" : "Termina hoje";
     const until = Math.max(from, Math.min(to - (ends ? 0.5 : 0), done ? total : now - 0.5));
     const origin = !sub && p.year && p.year !== state.year ? `<em>de ${p.year}</em>` : "";  // item de outro ano que passa por este
     const act = `data-a="${sub ? "sub" : "open-item"}" data-v="${i.id}"`;

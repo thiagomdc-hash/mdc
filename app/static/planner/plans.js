@@ -1,7 +1,7 @@
 /* Tela Planos: Quadro, Cronograma por semana e Checklist. */
 import { MONTHS, daysBetween, iso, plural, shortDate, shortPeriod, toNumber, fromNumber } from "./calendar.js";
 import { $, $$, PLAN_STATUS, carryButton, check, doneCount, esc } from "./dom.js";
-import { findItem, findSubitem, moveItem, moveSubitem, setStatus } from "./dialogs.js";
+import { findItem, findSubitem, moveItem, moveSubitem, options, setStatus } from "./dialogs.js";
 import { cardHours, hoursHTML } from "./hours.js";
 import { itemState, lateText, remainingText, spanColors, subState, weekColors, weekGrid } from "./weeks.js";
 
@@ -9,10 +9,26 @@ const VIEWS = ["Quadro", "Cronograma", "Checklist", "Horas"];
 const rowsOf = (plans) => plans.flatMap((plan) => plan.items.map((item) => ({ plan, item })));
 
 // ------------------------------------------------------------ quadro
-const board = (state, rows) => `<div class="kb">${Object.entries(PLAN_STATUS).map(([status, name]) => {
-  const list = rows.filter((r) => r.item.status === status);
-  return `<section class="kc" data-st="${status}"><header><i class="s-${status}"></i><h3>${name}</h3><span>${list.length}</span></header>${list.map(({ plan, item }) => `<button class="kk" draggable="true" data-i="${item.id}" data-a="item" data-v="${item.id}"><small class="ct" style="--c:${plan.color}"><i></i>${esc(plan.name)}</small><b>${esc(item.title)}</b>${item.note ? `<span>${esc(item.note)}</span>` : ""}${cardHours(state.data, item.id)}</button>`).join("")}<button class="kn" data-a="new-item" data-v="${status}">+ Item</button></section>`;
-}).join("")}</div>`;
+/** Colunas do prazo; recebem os dias que faltam, ou null sem prazo. */
+const TERMS = [["Atrasado", (d) => d !== null && d < 0], ["Próximos 7 dias", (d) => d !== null && d >= 0 && d <= 7], ["Até 30 dias", (d) => d > 7 && d <= 30], ["Depois", (d) => d > 30], ["Sem prazo", (d) => d === null]];
+function board(state, rows) {
+  const { data, year } = state, only = state.status, count = (status) => rows.filter((r) => r.item.status === status).length;
+  const due = (item, left) => (left === null ? "Sem prazo" : left < 0 ? `<em class="lt">${lateText(data.today, item.end)} atrasado</em>` : left <= 7 ? `<em>${left ? `em ${plural(left, "dia", "dias")}` : "Hoje"}</em>` : shortDate(item.end, year));
+  const card = ({ plan, item, left }) => {
+    const n = item.subitems.length, ok = item.subitems.filter((s) => s.done).length, hours = cardHours(data, item.id);
+    return `<article class="kk k-${item.status}"><p><span class="kt0"><i style="background:${plan.color}"></i>${esc(plan.name)}</span><span>${due(item, left)}</span></p><button data-a="item" data-v="${item.id}"><b>${esc(item.title)}</b></button>${item.note ? `<small class="nt">${esc(item.note)}</small>` : ""}${
+      n ? `<u class="kr" aria-hidden="true"><i style="width:${ok / n * 100}%"></i></u>` : ""}${n || hours ? `<p><span>${n ? `${ok} de ${n}` : ""}</span>${hours}</p>` : ""}<label><i class="s-${item.status}"></i><select data-a="status" data-v="${item.id}" aria-label="Situação de ${esc(item.title)}">${options(Object.entries(PLAN_STATUS), item.status)}</select></label></article>`;
+  };
+  const open = rows.filter(({ item }) => item.status !== "done" && (!only || item.status === only)).map((r) => ({ ...r, left: r.item.end ? daysBetween(data.today, r.item.end) : null })).sort((a, b) => a.left - b.left);
+  const done = only && only !== "done" ? [] : rows.filter(({ item }) => item.status === "done").sort((a, b) => (b.item.end || "0").localeCompare(a.item.end || "0")), shown = state.done || only === "done";
+  const summary = `<div class="ks"><div aria-hidden="true">${Object.keys(PLAN_STATUS).filter(count).map((s) => `<i class="s-${s} ${only && only !== s ? "of" : ""}" style="--n:${count(s)}"></i>`).join("")}</div><nav aria-label="Situação">${Object.entries(PLAN_STATUS).map(([s, name]) => `<button data-a="status-filter" data-v="${s}" aria-pressed="${s === only}"><i class="s-${s}"></i><span>${name}</span> <b>${count(s)}</b></button>`).join("")}</nav><button class="kn" data-a="new-item" data-v="${only || "todo"}">+ Item</button></div>`;
+  const columns = open.length ? `<div class="kg">${TERMS.map(([name, match], n) => {
+    const list = open.filter((r) => match(r.left));
+    return `<section class="kc ${list.length ? "" : "nil"}"><header><h3 class="${n ? "" : "lt"}">${name}</h3><span>${list.length}</span></header>${list.map(card).join("")}</section>`;
+  }).join("")}</div>` : only === "done" && done.length ? "" : `<p class="k0">${only ? "Nenhum plano nesta situação." : "Nenhum plano em aberto."}</p>`;
+  return `<div class="kb">${summary}${columns}${done.length ? `<section class="kd"><button data-a="show-done" aria-expanded="${shown}" ${only === "done" ? "disabled" : ""}><i class="s-done"></i><b>Concluído</b> ${done.length}<em>${only === "done" ? "" : shown ? "Recolher" : "Mostrar"}</em></button>${
+    shown ? done.map(({ plan, item }) => `<button class="ku" data-a="item" data-v="${item.id}"><i style="background:${plan.color}" title="${esc(plan.name)}"></i><b>${esc(item.title)}</b>${cardHours(data, item.id) || "<small></small>"}<span>${item.end ? shortDate(item.end, year) : ""}</span></button>`).join("") : ""}</section>` : ""}</div>`;
+}
 
 // ------------------------------------------------------------ checklist
 /** Entram os subitens e os itens que não têm subitens. */
@@ -63,7 +79,7 @@ function schedule(state, rows) {
     const about = `${esc(item.title)}: ${shortPeriod(item, year)}, ${PLAN_STATUS[item.status]}`;
     return `<section class="w-r ${open ? "op" : ""}"><div class="w-l"><button class="w-n" data-a="expand" data-v="${item.id}" aria-expanded="${open}" title="${open ? "Recolher" : "Abrir"} subitens"><svg viewBox="0 0 10 10" width="10" height="10" aria-hidden="true"><path d="M3 1.5 7 5 3 8.5"/></svg><span><b>${esc(item.title)}</b><small class="${late || kind === "late" ? "at" : ""}"><i style="background:${plan.color}" title="${esc(plan.name)}"></i>${summary}</small></span></button></div>${
       track(weekColors(item, grid, today), item.start, item.end, `data-i="${item.id}" data-a="item" data-v="${item.id}" title="${about}" aria-label="Editar ${about}"`)}${
-      open ? `<div class="w-s">${[...subitems].sort((a, b) => (a.start || "9").localeCompare(b.start || "9")).map((s) => subRow(item, s)).join("")}<p class="w-f"><button data-a="new-sub" data-v="${item.id}">+ Subitem</button><button data-a="item" data-v="${item.id}">Editar plano</button>${subitems.length && finished === subitems.length && item.status !== "done" ? `<button class="go" data-a="check-item" data-v="${item.id}">Marcar plano como feito</button>` : ""}</p></div>` : ""}</section>`;
+      open ? `<div class="w-s">${[...subitems].sort((a, b) => (a.start || "9").localeCompare(b.start || "9")).map((s) => subRow(item, s)).join("")}<p class="w-f"><button data-a="new-sub" data-v="${item.id}">+ Subitem</button><button data-a="item" data-v="${item.id}">Editar plano</button>${subitems.length && finished === subitems.length && item.status !== "done" ? `<button class="go" data-a="check-item" data-v="${item.id}">Marcar plano como concluído</button>` : ""}</p></div>` : ""}</section>`;
   };
   const legend = [["done", "Concluído"], ["late", "Atrasado"], ["doing", "Em andamento"], ["next", "Ainda vem"], ...(inYear ? [["doing w-h", "Esta semana"]] : [])];
   return `<div class="w-c" style="--W:${grid.count}"><div class="w-m"><span></span><div>${MONTHS.map((m, i) => `<span class="${inYear && +today.slice(5, 7) === i + 1 ? "on" : ""}" style="--x:${grid.of(iso(year, i + 1, 1))}">${m.slice(0, 3)}</span>`).join("")}</div></div>${dated.map(row).join("") || '<p class="w-0">Nenhum item com prazo neste ano.</p>'}
@@ -78,32 +94,21 @@ export function plansHTML(state) {
   const shown = chosen ? [chosen] : plans, rows = rowsOf(shown), view = VIEWS[state.view] ? state.view : 0;
   const filter = plans.length ? `<nav class="kf kp" aria-label="Categoria">${[{ id: 0, name: "Todas" }, ...plans].map((p) => `<button data-a="plan-filter" data-v="${p.id}" aria-pressed="${p.id === state.filter}">${p.color ? `<i style="--c:${p.color}"></i>` : ""}<span>${esc(p.name)}</span></button>`).join("")}${chosen ? `<button class="ke" data-a="plan" data-v="${chosen.id}">Editar<span> categoria</span></button>` : ""}</nav>` : "";
   const body = plans.length || VIEWS[view] === "Horas" ? [() => board(state, rows), () => schedule(state, rows), () => checklist(state, rows), () => hoursHTML(state, chosen)][view]() : `<div class="be"><p class="mut">Nenhum plano em ${state.year}.</p>${carryButton(state)}</div>`;
-  return `<section class="bx kx"><header class="bh"><h2>Planos</h2><nav class="kt" aria-label="Forma de ver">${VIEWS.map((name, n) => `<button data-a="view" data-v="${n}" aria-pressed="${n === view}">${name}</button>`).join("")}</nav><span>${rows.length ? `${shown.reduce((n, p) => n + doneCount(p), 0)} de ${rows.length} feitos` : ""}</span>${filter}</header>${body}</section><div class="kz" aria-hidden="true"></div>`;
+  return `<section class="bx kx"><header class="bh"><h2>Planos</h2><nav class="kt" aria-label="Forma de ver">${VIEWS.map((name, n) => `<button data-a="view" data-v="${n}" aria-pressed="${n === view}">${name}</button>`).join("")}</nav><span>${rows.length ? `${shown.reduce((n, p) => n + doneCount(p), 0)} de ${rows.length} concluídos` : ""}</span>${filter}</header>${body}</section><div class="kz" aria-hidden="true"></div>`;
 }
 
-// ------------------------------------------------------------ arrastar
-/** Quadro: solta um cartão em outra coluna. Cronograma: move, puxa a ponta ou dá prazo, de semana em semana. */
+// ------------------------------------------------------------ gestos
+/** Quadro: troca a situação. Cronograma: move, puxa a ponta ou dá prazo, de semana em semana. */
 export function planGestures(root, { state, commit, fail, redraw }) {
   const ctrl = new AbortController(), on = (name, fn, options) => addEventListener(name, fn, { signal: ctrl.signal, ...options });
   const save = async (action) => { try { await commit(await action()); } catch (e) { redraw(); fail(e); } };
   const active = (e) => state.screen === "planos" && root.contains(e.target);
 
-  // quadro
-  let card = null;
-  const column = (e) => card && active(e) && e.target.closest(".kc");
-  const clearColumns = () => $$(".kc.ov", root).forEach((c) => c.classList.remove("ov"));
-  on("dragstart", (e) => {
-    const b = active(e) && e.target.closest?.(".kk"); if (!b) return;
-    card = +b.dataset.i; e.dataTransfer.setData("text/plain", b.textContent.trim()); e.dataTransfer.effectAllowed = "move";
-    setTimeout(() => b.classList.add("dr"));
-  });
-  on("dragover", (e) => { const c = column(e); clearColumns(); if (c) { e.preventDefault(); c.classList.add("ov"); } });
-  on("dragend", () => { card = null; clearColumns(); $$(".kk.dr", root).forEach((b) => b.classList.remove("dr")); });
-  on("drop", (e) => {
-    const c = column(e); if (!c) return;
-    e.preventDefault();
-    const { item } = findItem(state.data, card); card = null; clearColumns();
-    if (item && item.status !== c.dataset.st) save(() => setStatus(state, item, c.dataset.st));
+  // quadro: a situação muda no próprio cartão
+  on("change", (e) => {
+    const box = active(e) && e.target.closest?.("select[data-a=status]"); if (!box) return;
+    const { item } = findItem(state.data, box.dataset.v);
+    if (item && item.status !== box.value) save(() => setStatus(state, item, box.value));
   });
 
   // cronograma

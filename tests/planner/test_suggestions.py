@@ -97,7 +97,7 @@ def test_new_plan(client, agent, key):
                 subitens=[{"titulo": "Aula 1", "inicio": "2026-11-05", "prazo": "2026-11-06"}, {"titulo": "Aula 2"}])
     got = pending(client)[0]
     assert (got["kind"], got["title"]) == ("Novo plano em Estudos", "Fotografia")
-    assert [r["new"] for r in got["rows"]] == ["A fazer", "05/11/2026 a 30/12/2026", "Aula 1 (05/11/2026 a 06/11/2026); Aula 2"]
+    assert [r["new"] for r in got["rows"]] == ["Iniciar", "05/11/2026 a 30/12/2026", "Aula 1 (05/11/2026 a 06/11/2026); Aula 2"]
     approve(client, n)
     assert [(i["title"], [s["title"] for s in i["subitems"]]) for i in items(client)] == [("Fotografia", ["Aula 1", "Aula 2"])]
     undo(client, n)
@@ -122,7 +122,7 @@ def test_change_plan(client, agent, key):
     sub(client, i, title="Livro 1", start="2026-12-01", end="2026-12-10")
     n = propose(agent, key, "propor_mudar_plano", id=i["id"], prazo="2027-01-31", situacao="Andamento", observacao="n")
     assert pending(client)[0]["rows"] == [{"label": "Prazo", "old": "01/12/2026 a 31/12/2026", "new": "01/12/2026 a 31/01/2027"},
-                                          {"label": "Situação", "old": "A fazer", "new": "Andamento"}]
+                                          {"label": "Situação", "old": "Iniciar", "new": "Andamento"}]
     approve(client, n)
     now = items(client)[0]
     assert (now["title"], now["note"], now["start"], now["end"], now["status"], len(now["subitems"])) == ("Ler", "n", "2026-12-01", "2027-01-31", "doing", 1)

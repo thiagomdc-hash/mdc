@@ -4,8 +4,8 @@ export const $ = (sel, el = document) => el.querySelector(sel);
 export const $$ = (sel, el = document) => [...el.querySelectorAll(sel)];
 
 /** Situação do plano: nome e ordem no segmento da categoria. */
-export const PLAN_STATUS = { todo: "A fazer", doing: "Andamento", partial: "Parcial", stopped: "Parado", done: "Feito" };
-export const SEGMENT_ORDER = ["done", "doing", "partial", "stopped", "todo"];
+export const PLAN_STATUS = { todo: "Iniciar", doing: "Andamento", stopped: "Parado", done: "Concluído" };
+export const SEGMENT_ORDER = ["done", "doing", "stopped", "todo"];
 /** Situação da data: nome e classe de cor. */
 export const EVENT_STATUS = { tbd: ["A definir", "no"], ok: ["Certo", "ok"], cancelled: ["Não rolou", "stop"], unsure: ["Em dúvida", "run"] };
 /** Cores de categoria, na ordem em que são oferecidas. */

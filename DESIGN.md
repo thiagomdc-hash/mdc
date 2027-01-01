@@ -53,9 +53,9 @@ Use sempre as mesmas cores para as mesmas ideias, em barra, ponto ou bloco.
 |---|---|---|
 | `--done` | `#567d68` | feito, na meta, trabalhando |
 | `--doing` | `#4b678c` | em andamento |
-| `--partial` | `#a57d2f` | parcial, pausa, atenção |
+| `--partial` | `#a57d2f` | pausa, atenção |
 | `--stopped` | `#a3523f` | parado, atrasado, gravando |
-| `--todo` | contorno `--mark`, fundo branco | a fazer |
+| `--todo` | contorno `--mark`, fundo branco | a iniciar |
 
 Em **texto**, use os tons mais escuros: `#3f614f` (positivo), `#3d5a80` (em andamento) e `#8f3a2b` (negativo, atraso). Erro e "Excluir" usam `#7d2216`.
 

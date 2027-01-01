@@ -74,7 +74,7 @@ CREATE TABLE IF NOT EXISTS planner_plan_items (
     category_id  INTEGER NOT NULL REFERENCES planner_plan_categories(id) ON DELETE CASCADE,
     title        TEXT NOT NULL,
     note         TEXT NOT NULL DEFAULT '',
-    status       TEXT NOT NULL DEFAULT 'todo' CHECK (status IN ('todo', 'doing', 'partial', 'stopped', 'done')),
+    status       TEXT NOT NULL DEFAULT 'todo' CHECK (status IN ('todo', 'doing', 'partial', 'stopped', 'done')),  -- 'partial' não é mais gravado (1.7.26)
     start_date   TEXT,
     end_date     TEXT,
     position     INTEGER NOT NULL DEFAULT 0,
@@ -120,6 +120,7 @@ def init(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE planner_plan_items ADD COLUMN personal INTEGER NOT NULL DEFAULT 0 CHECK (personal IN (0, 1))")
         if "personal" in {c[1] for c in conn.execute("PRAGMA table_info(planner_plan_categories)")}:  # 1.7.5 e 1.7.6: era da categoria
             conn.execute("UPDATE planner_plan_items SET personal = 1 WHERE category_id IN (SELECT id FROM planner_plan_categories WHERE personal = 1)")
+    conn.execute("UPDATE planner_plan_items SET status = 'doing' WHERE status = 'partial'")  # banco da 1.7.26 ou anterior
     have = {c[1] for c in conn.execute("PRAGMA table_info(planner_plan_subitems)")}
     for name, default in (("note", "''"), ("checks", "'[]'")):  # banco da 1.7.1 ou anterior
         if name not in have:

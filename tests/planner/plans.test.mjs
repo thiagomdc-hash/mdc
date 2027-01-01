@@ -23,20 +23,15 @@ async function pull(page, el, dx, side = "middle") {
 }
 const week = (page) => page.$eval(".w-m div", (e) => e.getBoundingClientRect().width / 53);
 
-test("quadro: arrastar muda a situação e aparece no ano", opts, async () => {
-  const page = await app.open("#/planos");
-  await page.dragAndDrop('.kk:has-text("Vender pela internet")', '.kc[data-st="done"]');
-  await page.waitForSelector('.kc[data-st="done"] .kk:has-text("Vender pela internet")');
-  await page.reload(); await page.waitForSelector('.kc[data-st="done"] .kk:has-text("Vender pela internet")');
+test("quadro: mudar a situação aparece no ano", opts, async () => {
+  const page = await app.open("#/planos"), t = "Vender pela internet", select = page.locator(`.kk:has-text("${t}") select`);
+  await select.selectOption("done"); await page.click("[data-a=show-done]"); await page.waitForSelector(`.ku:has-text("${t}")`);
+  await page.reload(); await page.click("[data-a=show-done]"); await page.waitForSelector(`.ku:has-text("${t}")`);
   await page.click('#tabs span:text-is("Ano")'); await page.waitForSelector(".bc");
   assert.match(await page.textContent(".bc >> nth=0"), /2 de 4/);
   assert.equal(await page.locator(".bc >> nth=0 >> .s-done").count(), 2);
-  await page.click('#tabs span:text-is("Planos")'); await page.waitForSelector(".kb");
-  await page.dragAndDrop('.kk:has-text("Vender pela internet")', '.kc[data-st="partial"]');
-  await page.waitForSelector('.kc[data-st="partial"] .kk:has-text("Vender pela internet")'); await undo(page);
-  await page.waitForSelector('.kc[data-st="done"] .kk:has-text("Vender pela internet")');
-  const { id, title, note, start, end } = await item("Vender pela internet");
-  await app.call("PUT", `/api/planner/plan-items/${id}`, { title, note, start, end, status: "partial" });
+  const { id, title, note, start, end } = await item(t);
+  await app.call("PUT", `/api/planner/plan-items/${id}`, { title, note, start, end, status: "doing" });
   assert.deepEqual(page.errors, []);
 });
 
@@ -44,16 +39,16 @@ test("quadro: filtro por categoria, incluir e mudar de categoria", opts, async (
   const page = await app.open("#/ano");
   await page.click('.bc:has-text("Lazer")'); await page.waitForSelector(".kb");
   assert.equal(await page.getAttribute('.kf button:has-text("Lazer")', "aria-pressed"), "true");
-  assert.equal(await page.locator(".kk").count(), 4);
-  await page.click('.kc[data-st="stopped"] .kn');
+  await page.click("[data-a=show-done]"); assert.equal(await page.locator(".kk, .ku").count(), 4);
+  await page.click('.ks button:has-text("Parado")'); await page.click(".kb >> text=+ Item");
   assert.equal(await page.$eval("#fc", (s) => s.selectedOptions[0].text), "Lazer"); assert.equal(await page.inputValue("#fz"), "stopped");
   await page.fill("#ft", "Acampar"); await page.click("dialog .go"); await page.waitForSelector('.kk:has-text("Acampar")');
   await page.click('.kk:has-text("Acampar")'); await page.selectOption("#fc", { label: "Futuro" }); await page.click("dialog .go");
   await page.waitForSelector('.kf [aria-pressed=true]:has-text("Todas")');
   assert.ok((await year()).plans.find((p) => p.name === "Futuro").items.some((i) => i.title === "Acampar"));
   await page.click('.kk:has-text("Acampar")'); await page.click("dialog [data-a=del]"); await page.waitForSelector('.kb:not(:has-text("Acampar"))');
-  await page.click('#tabs span:text-is("Ano")'); await page.click("text=Ver tudo"); await page.waitForSelector(".kb");
-  assert.equal(await page.locator(".kk").count(), 14);
+  await page.click('#tabs span:text-is("Ano")'); await page.click("text=Ver tudo"); await page.waitForSelector(".kb"); await page.click('.ks button:has-text("Parado")');
+  assert.equal(await page.locator(".kk, .ku").count(), 14);
 });
 
 for (const width of [1280, 390]) test(`mês: clicar no item marca com o anel e abre os subitens agrupados (${width})`, opts, async () => {
@@ -159,13 +154,13 @@ test("cronograma: abrir, concluir subitens e fechar o plano", opts, async () => 
   assert.match(await arrow.textContent(), /3 de 5, 1 atrasado/);
   await row(page, t).locator('.w-sr:has-text("Primeiros anúncios") .ckb').click();
   await page.waitForFunction(() => [...document.querySelectorAll(".w-n")].some((n) => /4 de 5$/.test(n.textContent)));
-  assert.equal(await page.locator("text=Marcar plano como feito").count(), 0);
-  await row(page, t).locator('.w-sr:has-text("Primeira venda") .ckb').click(); await page.waitForSelector("text=Marcar plano como feito");
-  assert.equal((await item(t)).status, "partial");
+  assert.equal(await page.locator("text=Marcar plano como concluído").count(), 0);
+  await row(page, t).locator('.w-sr:has-text("Primeira venda") .ckb').click(); await page.waitForSelector("text=Marcar plano como concluído");
+  assert.equal((await item(t)).status, "doing");
   await page.waitForSelector("#toast button"); const before = await page.textContent("#toast");
-  await page.click("text=Marcar plano como feito"); await until(async () => (await item(t)).status === "done", "feito");
+  await page.click("text=Marcar plano como concluído"); await until(async () => (await item(t)).status === "done", "feito");
   await page.waitForFunction((old) => document.querySelector("#toast").textContent !== old, before); // o aviso novo: antes dele, "Desfazer" é o da ação anterior
-  await undo(page); await until(async () => (await item(t)).status === "partial", "voltou");
+  await undo(page); await until(async () => (await item(t)).status === "doing", "voltou");
   for (const s of old.subitems) await app.call("PUT", `/api/planner/plan-subitems/${(await item(t)).subitems.find((x) => x.title === s.title).id}`, { title: s.title, start: s.start, end: s.end, done: s.done });
 });
 
@@ -210,8 +205,8 @@ test("prazo do plano não muda dias úteis nem a contagem de datas", opts, async
 });
 
 test("desfazer depois de trocar de tela atualiza a tela aberta", opts, async () => {
-  const page = await app.open("#/planos");
-  await page.click('.kk:has-text("Planejar férias")'); await page.click("dialog [data-a=del]");
+  const page = await app.open("#/planos"); await page.click("[data-a=show-done]");
+  await page.click('.ku:has-text("Planejar férias")'); await page.click("dialog [data-a=del]");
   await page.waitForSelector("#toast:not([hidden]) button");
   await page.click('#tabs span:text-is("Ano")'); await page.waitForSelector(".tw");
   const lazer = page.locator('.bc:has-text("Lazer")');
@@ -221,7 +216,7 @@ test("desfazer depois de trocar de tela atualiza a tela aberta", opts, async () 
   assert.match(await lazer.textContent(), /3 de 4/);
 });
 
-test("régua do mês: subitens aparecem com o próprio nome, item de outro ano diz o ano e A fazer também tem barra", opts, async () => {
+test("régua do mês: subitens aparecem com o próprio nome, item de outro ano diz o ano e Iniciar também tem barra", opts, async () => {
   const a = await start({ now: "2026-12-24T12:00:00" });
   try {
     const add = async (year, item) => { const plan = await a.call("POST", "/api/planner/plans", { year, name: "Investimentos" }); return a.call("POST", `/api/planner/plans/${plan.id}/items`, { title: "Investimentos", ...item }); };

@@ -5,7 +5,7 @@ import re
 from datetime import date
 from typing import Annotated, Literal, Optional
 
-from pydantic import AfterValidator, BaseModel, Field, StringConstraints, model_validator
+from pydantic import AfterValidator, BeforeValidator, BaseModel, Field, StringConstraints, model_validator
 
 # sugeridas às categorias novas; a pessoa pode escolher qualquer outra
 PLAN_COLORS = ("#7a5577", "#2f7480", "#73753a", "#a3557a", "#6a63a0", "#7d5f48", "#4a4a46")
@@ -33,7 +33,8 @@ LongNote = Annotated[str, StringConstraints(strip_whitespace=True, max_length=20
 Task = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 Color = Annotated[str, StringConstraints(pattern=r"^#[0-9a-f]{6}$", to_lower=True)]
 EventStatus = Literal["tbd", "ok", "cancelled", "unsure"]
-PlanStatus = Literal["todo", "doing", "partial", "stopped", "done"]
+# "partial" saiu na 1.7.26: ainda chega de backup antigo e de tela que não se atualizou, e vale Andamento
+PlanStatus = Annotated[Literal["todo", "doing", "stopped", "done"], BeforeValidator(lambda v: "doing" if v == "partial" else v)]
 Position = Annotated[int, Field(ge=0, le=10_000)]
 
 

@@ -39,7 +39,7 @@ CHANGED = "O item mudou depois desta sugestão. Recuse e peça de novo."
 GONE = "O item desta sugestão não existe mais. Recuse e peça de novo."
 
 EVENT_STATUS = {"tbd": "A definir", "ok": "Certo", "cancelled": "Não rolou", "unsure": "Em dúvida"}
-PLAN_STATUS = {"todo": "A fazer", "doing": "Andamento", "partial": "Parcial", "stopped": "Parado", "done": "Feito"}
+PLAN_STATUS = {"todo": "Iniciar", "doing": "Andamento", "stopped": "Parado", "done": "Concluído"}
 DECIDED = {"pending": "esperando aprovação", "approved": "aprovada", "refused": "recusada", "undone": "desfeita"}
 REPEATS = {"nenhuma": False, "anual": True}
 STATUS = {"event": EVENT_STATUS, "item": PLAN_STATUS, "sub": {}}
@@ -57,6 +57,9 @@ class BadArgument(ValueError):
 
 def init(conn: sqlite3.Connection) -> None:
     conn.executescript(SCHEMA)
+    # a situação "partial" virou "doing" na 1.7.26: sem isto, a sugestão que a viu pareceria vencida
+    for col in ("changes", "before", "result"):
+        conn.execute(f"UPDATE agent_suggestions SET {col} = replace({col}, ?, ?) WHERE {col} LIKE '%partial%'", ('"status": "partial"', '"status": "doing"'))
 
 
 def explain(exc: Exception) -> str:

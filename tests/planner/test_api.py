@@ -325,7 +325,7 @@ def fill(c):
     event(c, title="Sem tipo", start="2027-05-01", end="2027-05-03")
     ok(c.post(f"{API}/work-periods", json={"name": "Obra", "start": "2026-01-01", "end": "2026-02-01"}), 201)
     p = plan(c, color=COLORS[3])
-    i = item(c, p, note="online", status="partial", start="2026-08-10", end="2026-12-28")
+    i = item(c, p, note="online", status="doing", start="2026-08-10", end="2026-12-28")
     sub(c, i, start="2026-09-01", end="2026-09-02", done=True)
     sub(c, i, title="Outra", note="Ver taxa", checks=[{"text": "Ligar", "done": True}, {"text": "Assinar"}])
     plan(c, 2027, "Lazer")

@@ -12,7 +12,7 @@ test("2026 com a semana no domingo tem 53 semanas", () => {
 
 test("a cor da semana vem dos subitens", () => {
   const g = weekGrid(2026, 0);
-  const item = { status: "partial", start: "2026-08-10", end: "2026-12-28", subitems: [
+  const item = { status: "doing", start: "2026-08-10", end: "2026-12-28", subitems: [
     sub("2026-08-10", "2026-08-31", true), sub("2026-11-16", "2026-12-18"), sub("2026-12-10", "2026-12-28")] };
   const c = weekColors(item, g, TODAY);
   assert.equal(c.length, 53);

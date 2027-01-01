@@ -74,7 +74,7 @@ h1 { font-weight: 300; font-size: 36px; letter-spacing: -.045em; }
 .bh .lk { margin-left: auto; }
 .bh .lk:hover { text-decoration: underline; }
 .be { padding: 16px 0; }
-:root { --s-done: #567d68; --s-doing: #4b678c; --s-partial: #a57d2f; --s-stopped: #a3523f; }
+:root { --s-done: #567d68; --s-doing: #4b678c; --s-stopped: #a3523f; }
 @media (max-width:799px) {
   .bh { flex-wrap: wrap; }
   input, select:not(.st) { font-size: 16px; }

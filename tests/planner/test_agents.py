@@ -128,7 +128,7 @@ def test_plans(client, agent):
         {"titulo": "Inglês", "situacao": "Andamento", "inicio": "2026-12-01", "prazo": "2026-12-30", "observacao": "todo dia",
          "subitens": [{"titulo": "Aula 1", "feito": True, "inicio": "2026-12-02", "prazo": "2026-12-03",
                        "observacao": "ditado", "checklist": [{"tarefa": "Ler", "feito": True}]}]},
-        {"titulo": "Violão", "situacao": "A fazer", "inicio": None, "prazo": None, "observacao": "", "subitens": []}]}]}
+        {"titulo": "Violão", "situacao": "Iniciar", "inicio": None, "prazo": None, "observacao": "", "subitens": []}]}]}
     assert call(agent, key, "consultar_planos", ano=2030)["structuredContent"]["categorias"] == []
 
 
