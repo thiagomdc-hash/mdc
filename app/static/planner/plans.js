@@ -2,15 +2,16 @@
 import { MONTHS, daysBetween, iso, plural, shortDate, shortPeriod, toNumber, fromNumber } from "./calendar.js";
 import { $, $$, PLAN_STATUS, carryButton, check, doneCount, esc } from "./dom.js";
 import { findItem, findSubitem, moveItem, moveSubitem, setStatus } from "./dialogs.js";
+import { cardHours, hoursHTML } from "./hours.js";
 import { itemState, lateText, remainingText, spanColors, subState, weekColors, weekGrid } from "./weeks.js";
 
-const VIEWS = ["Quadro", "Cronograma", "Checklist"];
+const VIEWS = ["Quadro", "Cronograma", "Checklist", "Horas"];
 const rowsOf = (plans) => plans.flatMap((plan) => plan.items.map((item) => ({ plan, item })));
 
 // ------------------------------------------------------------ quadro
-const board = (rows) => `<div class="kb">${Object.entries(PLAN_STATUS).map(([status, name]) => {
+const board = (state, rows) => `<div class="kb">${Object.entries(PLAN_STATUS).map(([status, name]) => {
   const list = rows.filter((r) => r.item.status === status);
-  return `<section class="kc" data-st="${status}"><header><i class="s-${status}"></i><h3>${name}</h3><span>${list.length}</span></header>${list.map(({ plan, item }) => `<button class="kk" draggable="true" data-i="${item.id}" data-a="item" data-v="${item.id}"><small class="ct" style="--c:${plan.color}"><i></i>${esc(plan.name)}</small><b>${esc(item.title)}</b>${item.note ? `<span>${esc(item.note)}</span>` : ""}</button>`).join("")}<button class="kn" data-a="new-item" data-v="${status}">+ Item</button></section>`;
+  return `<section class="kc" data-st="${status}"><header><i class="s-${status}"></i><h3>${name}</h3><span>${list.length}</span></header>${list.map(({ plan, item }) => `<button class="kk" draggable="true" data-i="${item.id}" data-a="item" data-v="${item.id}"><small class="ct" style="--c:${plan.color}"><i></i>${esc(plan.name)}</small><b>${esc(item.title)}</b>${item.note ? `<span>${esc(item.note)}</span>` : ""}${cardHours(state.data, item.id)}</button>`).join("")}<button class="kn" data-a="new-item" data-v="${status}">+ Item</button></section>`;
 }).join("")}</div>`;
 
 // ------------------------------------------------------------ checklist
@@ -76,7 +77,7 @@ export function plansHTML(state) {
   if (!chosen) state.filter = 0;
   const shown = chosen ? [chosen] : plans, rows = rowsOf(shown), view = VIEWS[state.view] ? state.view : 0;
   const filter = plans.length ? `<nav class="kf kp" aria-label="Categoria">${[{ id: 0, name: "Todas" }, ...plans].map((p) => `<button data-a="plan-filter" data-v="${p.id}" aria-pressed="${p.id === state.filter}">${p.color ? `<i style="--c:${p.color}"></i>` : ""}<span>${esc(p.name)}</span></button>`).join("")}${chosen ? `<button class="ke" data-a="plan" data-v="${chosen.id}">Editar<span> categoria</span></button>` : ""}</nav>` : "";
-  const body = plans.length ? [() => board(rows), () => schedule(state, rows), () => checklist(state, rows)][view]() : `<div class="be"><p class="mut">Nenhum plano em ${state.year}.</p>${carryButton(state)}</div>`;
+  const body = plans.length || VIEWS[view] === "Horas" ? [() => board(state, rows), () => schedule(state, rows), () => checklist(state, rows), () => hoursHTML(state, chosen)][view]() : `<div class="be"><p class="mut">Nenhum plano em ${state.year}.</p>${carryButton(state)}</div>`;
   return `<section class="bx kx"><header class="bh"><h2>Planos</h2><nav class="kt" aria-label="Forma de ver">${VIEWS.map((name, n) => `<button data-a="view" data-v="${n}" aria-pressed="${n === view}">${name}</button>`).join("")}</nav><span>${rows.length ? `${shown.reduce((n, p) => n + doneCount(p), 0)} de ${rows.length} feitos` : ""}</span>${filter}</header>${body}</section><div class="kz" aria-hidden="true"></div>`;
 }
 

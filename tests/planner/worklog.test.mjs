@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import "../../app/static/tasks.js";
 import { closeBrowser, skip, start, workday } from "./browser.mjs";
+import { plans } from "./worklog-plans.mjs";
 
 const D = "2026-12-22", at = (t) => `${D}T${t}:00`, now = (t) => new Date(at(t)).getTime();
 const ev = (list) => list.split(", ").map((x) => { const [event_type, t] = x.split(" "); return { event_type, ts: at(t) }; });
@@ -28,15 +29,6 @@ test("tasks.js: pessoal na pausa, plano por trecho e volta à empresa", () => {
   assert.deepEqual(taskView({ work_date: D, events: [] }, now("10:00")).entries, []);
 });
 
-const PLANS = [["Trabalho", "#7a5577", false, ["Relatório anual", "Treinamento"]], ["Projetos", "#2f7480", true, ["Meu site"]]];
-export async function plans(app, year = 2026) {
-  const ids = {};
-  for (const [name, color, personal, items] of PLANS) {
-    const p = await app.call("POST", "/api/planner/plans", { year, name, color });
-    for (const title of items) ids[title] = (await app.call("POST", `/api/planner/plans/${p.id}/items`, { title, personal, status: "doing", start: `${year}-12-01`, end: `${year}-12-30` })).id;
-  }
-  return ids;
-}
 const txt = (page, sel) => page.locator(sel).innerText();
 
 after(closeBrowser);

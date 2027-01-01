@@ -15,7 +15,7 @@ const toggle = (set, v) => { if (!set.delete(v)) set.add(v); };
 const fresh = (owner) => ({
   owner, year: null, data: null, offline: null, // offline: quando a cópia em uso foi guardada
   screen: "ano", month: null, zoom: false, hidden: readHidden(), item: null, // tela Ano; `item`: plano aberto na régua do mês
-  filter: 0, view: 0, open: new Set(), previous: new Map(), // tela Planos: categoria, forma de ver, itens abertos, situação antes de "Feito"
+  filter: 0, view: 0, span: "month", open: new Set(), previous: new Map(), // tela Planos: categoria, forma de ver, período das horas, itens abertos, situação antes de "Feito"
   date: null, week: null, weekSaved: null, // tela Agenda: dia escolhido, reuniões da semana e, se for cópia, de quando é
   toggleType(id) { toggle(this.hidden, id); localStorage.setItem(HIDDEN_KEY, JSON.stringify([...this.hidden])); },
   unhide(id) { if (this.hidden.has(id)) this.toggleType(id); },
@@ -216,6 +216,7 @@ export async function mount(root, { screen, me, app }) {
     "new-type": () => openType(ctx),
     // planos
     view: (v) => { state.view = +v; draw(); },
+    span: (v) => { state.span = v; draw(); },
     "plan-filter": (v) => { state.filter = +v; draw(); },
     plan: (v) => openPlan(ctx, byId(state.data.plans, v)),
     "new-plan": () => openPlan(ctx),

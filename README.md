@@ -100,7 +100,8 @@ Máquina de estados: `idle → start → working ⇄ (pause/resume) paused → s
 - **Planos e projetos pessoais:** cada item dos Planos é de trabalho ou pessoal, escolhido ao criar ou editar. As horas trabalhadas vão para
   o plano escolhido em “Trabalhando em”, que vale até a próxima troca. Iniciar um projeto pessoal pausa a jornada, e retomar a
   jornada encerra o projeto. O tempo pessoal fica fora do trabalhado, da meta, do saldo e do espelho em CSV (onde aparece só a
-  pausa) e não é enviado aos agentes de IA.
+  pausa) e não é enviado aos agentes de IA. Em Planos, a visão **Horas** soma esse tempo por plano na semana, no mês e no ano, e cada
+  cartão do Quadro mostra o total desde o começo.
 - **Ditado:** os campos de texto têm um microfone que usa o reconhecimento de voz do navegador, em português. Precisa de HTTPS e,
   em geral, de internet; no Chrome o áudio vai para o Google. Onde o navegador não oferece o recurso (Firefox), o botão não aparece.
 - Uma jornada que passa da meia-noite continua pertencendo ao dia em que começou.

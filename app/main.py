@@ -123,7 +123,7 @@ TRANSITIONS: dict[str, dict[str, str]] = {
     "closed": {"resume": "working"},
 }
 # Versão do app. Ao mudar, atualize também APP_VERSION em static/app.js e o CACHE em static/sw.js.
-APP_VERSION = "1.7.23"
+APP_VERSION = "1.7.24"
 
 MAX_BODY_BYTES, MAX_IMPORT_BYTES = 1 << 20, 8 << 20  # 8 MB só para importar o Planner
 WEEKDAYS_PT = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"]
@@ -2257,16 +2257,28 @@ def delete_holiday(holiday_id: int, _: str = Depends(require_holidays)):
 def planner_hours(conn: sqlite3.Connection, owner: str, start: str, end: str) -> dict:
     """Por dia, [segundos trabalhados, segundos da meta], vazio se não houve trabalho no período; em `missing`, os
     dias em que falta informar o fim da jornada, fora dessa conta;
-    por plano, [segundos da empresa, segundos pessoais] desde o começo."""
-    days = build_report(conn, owner, date.fromisoformat(start), date.fromisoformat(end), None)["days"]
+    por plano, [segundos da empresa, segundos pessoais] desde o começo; em `work`, as horas por plano do ano e, no ano
+    de hoje, também da semana e do mês em andamento."""
+    report = build_report(conn, owner, date.fromisoformat(start), date.fromisoformat(end), None)
+    days = report["days"]
     rows = {d["date"]: [d["worked_seconds"], d["target_minutes"] * 60] for d in days if not d["missing_end"]}
     used = any(worked for worked, _ in rows.values())
     now, settings = now_local(), get_settings(conn, owner)
     missing = [d["date"] for d in days if d["missing_end"]]
-    return {"targets": settings["weekday_targets"],
+
+    def lost(evs: list[dict]) -> bool:
+        return is_forgotten(evs, now, settings)
+
+    today, spans = now.date(), {}
+    if start <= today.isoformat() <= end:
+        monday = today - timedelta(days=today.weekday())
+        spans = {"week": (monday, monday + timedelta(days=6)), "month": _month_range(today.isoformat()[:7])}
+    work = {k: worklog.summary(conn, owner, a.isoformat(), b.isoformat(), now, forgotten=lost)["plans"] for k, (a, b) in spans.items()}
+    work["year"] = report["plans"]
+    return {**({"work": work} if any(work.values()) else {}), "targets": settings["weekday_targets"],
             "days": {k: v for k, v in rows.items() if any(v)} if used else {},
             **({"missing": missing} if missing else {}),
-            "plans": worklog.item_totals(conn, owner, now, lambda evs: is_forgotten(evs, now, settings))}
+            "plans": worklog.item_totals(conn, owner, now, lost)}
 
 
 def planner_workdays(conn: sqlite3.Connection, owner: str, start: str) -> dict:

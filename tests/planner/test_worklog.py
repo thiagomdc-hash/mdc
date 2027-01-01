@@ -346,3 +346,25 @@ def test_project_closed_by_the_next_one_can_be_edited_without_an_end(client, wor
     edit = lambda start: client.put(f"/api/tasks/{task}", json={"item_id": me, "time": start, "end": None}).status_code
     assert edit("17:30") == 200 and plans(client)[0] == {("Meu site", True): 30, ("Violão", True): 60}
     assert edit("18:30") == 422
+
+
+def test_planner_gets_hours_by_week_month_and_year(client, other, work, clock):
+    """Dezembro de 2026: dia 1 é terça; a semana de hoje vai de 21 a 27."""
+    for day, plan_id, stop in (("2026-11-30", "a", "09:00"), ("2026-12-01", "a", "10:00"), (DAY, "b", "11:00")):
+        clock("23:00", day)
+        tap(client, "play", "08:00", work[plan_id]["id"], day)
+        tap(client, "company", "08:00", work[plan_id]["id"], day)
+        tap(client, "stop_end", stop, day=day)
+    tap(client, "personal", "20:00", work["me"]["id"]); tap(client, "personal_stop", "20:30")
+
+    def spent(c=client, y=2026):
+        return {k: {(p["title"], p["personal"]): p["seconds"] // 60 for p in v} for k, v in year(c, y)["ponto"].get("work", {}).items()}
+    me = {("Meu site", True): 30}
+    assert spent() == {"week": {("Curso", False): 180, **me}, "month": {("Relatório", False): 120, ("Curso", False): 180, **me},
+                       "year": {("Relatório", False): 180, ("Curso", False): 180, **me}}
+    # os mesmos números de Relatórios
+    assert spent()["month"] == plans(client, "2026-12-01", "2026-12-31")[0]
+    # outro ano não tem semana nem mês em andamento
+    assert spent(y=2025) == {} == spent(other)
+    clock("10:00", "2027-01-02")
+    assert list(spent()) == ["year"] and spent(y=2027) == {}
