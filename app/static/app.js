@@ -33,12 +33,12 @@ const I = {
   stop: icon('<rect x="7" y="7" width="10" height="10" fill="currentColor"/>'),
   left: icon('<path d="m14.5 18-6-6 6-6"/>'),
   right: icon('<path d="m9.5 18 6-6-6-6"/>'),
-  gear: icon('<path d="M10.2 4.9L10.5 2.3L13.5 2.3L13.8 4.9L15.8 5.7L17.8 4.1L19.9 6.2L18.3 8.2L19.1 10.2L21.7 10.5L21.7 13.5L19.1 13.8L18.3 15.8L19.9 17.8L17.8 19.9L15.8 18.3L13.8 19.1L13.5 21.7L10.5 21.7L10.2 19.1L8.2 18.3L6.2 19.9L4.1 17.8L5.7 15.8L4.9 13.8L2.3 13.5L2.3 10.5L4.9 10.2L5.7 8.2L4.1 6.2L6.2 4.1L8.2 5.7Z"/><circle cx="12" cy="12" r="3"/>'),
-  refresh: icon('<path d="M19.8 12a7.8 7.8 0 1 1-2.3-5.5L20 9M20 4v5h-5"/>'),
+  gear: icon('<path d="M10.2 4.9L10.5 2.3L13.5 2.3L13.8 4.9L15.8 5.7L17.8 4.1L19.9 6.2L18.3 8.2L19.1 10.2L21.7 10.5L21.7 13.5L19.1 13.8L18.3 15.8L19.9 17.8L17.8 19.9L15.8 18.3L13.8 19.1L13.5 21.7L10.5 21.7L10.2 19.1L8.2 18.3L6.2 19.9L4.1 17.8L5.7 15.8L4.9 13.8L2.3 13.5L2.3 10.5L4.9 10.2L5.7 8.2L4.1 6.2L6.2 4.1L8.2 5.7Z"/><circle class="c3" cx="12" cy="12" r="3"/>'),
+  refresh: icon('<path d="M19 7.1A8.6 8.6 0 0 0 4 15.2M19.3 3.6 19 7.1l-3.5-.3M5 16.9A8.6 8.6 0 0 0 20 8.8M4.7 20.4l.3-3.5 3.5.3"/>'),
   plus: icon('<path d="M12 6v12M6 12h12"/>'),
 };
 const EV_LABEL = { start: "Início", pause: "Pausa", resume: "Retorno", stop: "Fim" };
-const APP_VERSION = "1.7.24";  // igual a APP_VERSION em main.py
+const APP_VERSION = "1.7.25";  // igual a APP_VERSION em main.py
 
 const ST_LABEL = { idle: "Fora da jornada", working: "Trabalhando", paused: "Em pausa", closed: "Jornada encerrada" };
 
@@ -156,12 +156,13 @@ const fail = (e) => { if (e.status !== 401) toast(e.message || "Algo deu errado"
 /* O menu, igual no computador (no cabeçalho) e no celular (embaixo): rota, endereço e nome. */
 const MENU = [["home", "#/", "Ponto"], ["reports", "#/reports", "Relatórios"], ["ano", "#/ano", "Ano"], ["planos", "#/planos", "Planos"], ["agenda", "#/agenda", "Agenda"]];
 const PLANNER = ["ano", "planos", "agenda"];
+// c1, c2 e c3 são as partes que ganham as cores do símbolo na tela aberta (ver o CSS)
 const MENU_ICONS = {
-  home: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.2 2"/>',
-  reports: '<path d="M5.5 19v-7M12 19V5M18.5 19V9.5"/>',
-  ano: '<circle cx="12" cy="12" r="4.5"/><path d="M12 2.5V5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3 7 7M17 17l1.7 1.7M18.7 5.3 17 7M7 17l-1.7 1.7"/>',
-  planos: '<path d="M4 6h9M4 12h16M4 18h6"/>',
-  agenda: '<path d="M4 6h16v14H4zM4 10.5h16M8.5 3.5V8M15.5 3.5V8"/>',
+  home: '<path class="c1" stroke="none" d="M12 12V6.2a5.8 5.8 0 0 1 5.02 8.7z"/><circle cx="12" cy="12" r="9"/><path d="M12 6.2V12l3.7 2.14M12 3v1M21 12h-1M12 21v-1M3 12h1"/>',
+  reports: '<path class="c3" d="M4 20.5V14h4v6.5"/><path class="c2" d="M10 20.5V9h4v11.5"/><path class="c1" d="M16 20.5V4h4v16.5"/><path d="M2.5 20.5h19"/>',
+  ano: '<circle class="c3" cx="12" cy="12" r="4.8"/><path d="M12 2v2.4M12 19.6V22M2 12h2.4M19.6 12H22M4.9 4.9l1.7 1.7M17.4 17.4l1.7 1.7M19.1 4.9l-1.7 1.7M6.6 17.4l-1.7 1.7"/>',
+  planos: '<path class="c1" d="M3 4h10v4H3z"/><path class="c2" d="M8 10h13v4H8z"/><path class="c3" d="M5 16h8v4H5z"/>',
+  agenda: '<path d="M4 5.5h16v15H4z"/><path class="c2" d="M4 5.5h16V10H4z"/><path class="c1" d="M13 13h4v4.2h-4z"/><path d="M8.3 3v4.2M15.7 3v4.2"/>',
 };
 
 /** Moldura das telas. `route` é a aba acesa; `line`, a linha do dia; `add`, o botão da direita. */

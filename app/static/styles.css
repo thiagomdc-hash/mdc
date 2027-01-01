@@ -180,11 +180,15 @@ dialog .err { font-size: 11.5px; color: #7d2216; }
 .fld header .mk-o ~ .sq:first-of-type { margin-left: -8px; }
 .tabs { display: flex; flex: none; gap: 6px; }
 .tabs a { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 78px; font: 400 11.5px/14px var(--f); color: #5d5d58; }
-.tabs svg { box-sizing: border-box; width: 38px; height: 38px; padding: 8px; border-radius: 50%; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.tabs svg { box-sizing: border-box; width: 38px; height: 38px; padding: 7px; border-radius: 50%; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
 .tabs a:hover { color: #111; }
 .tabs a:hover svg { box-shadow: inset 0 0 0 1px #c4c2b7; }
 .tabs [aria-current] { color: #111; font-weight: 600; }
 .tabs [aria-current] svg { box-shadow: inset 0 0 0 2px #edc662 !important; }
+/* as cores do símbolo, mais claras, só no ícone da tela aberta */
+[aria-current] .c1 { fill: #a4ad97; }
+[aria-current] .c2 { fill: #d09a85; }
+[aria-current] .c3 { fill: #e2c39f; }
 /* fora da fila: o que muda no título ou nos botões não move o menu */
 .fld header .tabs { position: absolute; left: 50%; top: 50%; transform: translate(-50%,-50%); }
 @media (min-width:800px) and (max-width:1099px) {
@@ -199,6 +203,7 @@ dialog .err { font-size: 11.5px; color: #7d2216; }
 /* cabeçalho: engrenagem dos Ajustes, botão de adicionar e ícone do app */
 .gr { position: relative; flex: none; display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; margin-right: 6px; color: #111; }
 .gr svg, .ad svg { display: block; width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.gr svg { stroke-width: 1.3; }
 #upd { padding: 0; margin-right: 0; cursor: pointer; }
 #upd.spin svg { animation: upd .8s linear infinite; }
 @keyframes upd { to { transform: rotate(1turn); } }
@@ -207,7 +212,7 @@ dialog .err { font-size: 11.5px; color: #7d2216; }
 .gr[aria-current]::after { content: ""; position: absolute; left: 10px; right: 10px; bottom: 2px; height: 2px; background: #111; }
 .ad svg { display: none; }
 #pb a { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 64px; font: 400 11.5px/14px var(--f); color: #5d5d58; cursor: pointer; position: relative; }
-#pb svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+#pb svg { width: 23px; height: 23px; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
 .pt-w { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); gap: 0 10px; }
 .pt-w input { text-align: left; }
 .pt-o li button { justify-self: start; cursor: pointer; }

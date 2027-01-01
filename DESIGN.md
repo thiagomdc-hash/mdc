@@ -59,6 +59,16 @@ Use sempre as mesmas cores para as mesmas ideias, em barra, ponto ou bloco.
 
 Em **texto**, use os tons mais escuros: `#3f614f` (positivo), `#3d5a80` (em andamento) e `#8f3a2b` (negativo, atraso). Erro e "Excluir" usam `#7d2216`.
 
+### Símbolo nos ícones
+
+| Cor | Valor |
+|---|---|
+| Verde | `#a4ad97` |
+| Terracota | `#d09a85` |
+| Areia | `#e2c39f` |
+
+Só nos ícones do menu e na engrenagem. Todos ficam em traço de 1,3 px, e só o da tela aberta ganha essas cores.
+
 ### Categorias
 
 São tons fechados, com peso parecido, para nenhuma categoria gritar. Ofereça nesta ordem:
