@@ -105,6 +105,8 @@ Máquina de estados: `idle → start → working ⇄ (pause/resume) paused → s
 - **Quadro dos Planos:** as colunas seguem o prazo (Atrasado, Próximos 7 dias, Até 30 dias, Depois e Sem prazo). A situação (Iniciar,
   Andamento, Parado ou Concluído) muda no próprio cartão; a barra do topo mostra o total de cada uma e filtra. Os concluídos ficam
   recolhidos no fim. “Parcial” saiu na 1.7.26: ao atualizar, esses planos passam para Andamento.
+- **Cores das barras:** em Relatórios, o botão **Cores** troca as cores de “Horas por dia” (na meta, abaixo, hoje e pessoal). Ficam na conta
+  e valem em todos os aparelhos dela.
 - **Ditado:** os campos de texto têm um microfone que usa o reconhecimento de voz do navegador, em português. Precisa de HTTPS e,
   em geral, de internet; no Chrome o áudio vai para o Google. Onde o navegador não oferece o recurso (Firefox), o botão não aparece.
 - Uma jornada que passa da meia-noite continua pertencendo ao dia em que começou.

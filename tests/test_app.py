@@ -518,6 +518,16 @@ def test_settings_rejects_ssrf_webhook(client):
     assert r.status_code == 422
 
 
+def test_bar_colors(client):
+    assert client.get("/api/settings").json()["bar_colors"] == {}
+    mine = {"met": "#4b678c", "below": "#d3aa7f", "today": "#edc662", "personal": "#7a5577"}
+    assert client.put("/api/settings", json={"bar_colors": mine}).json()["bar_colors"] == mine
+    assert client.get("/api/settings").json()["bar_colors"] == mine
+    for bad in ({"met": "red"}, {"met": "#fff"}, {"met": "#4b678c;color:red"}, {"met": "#4b678c\n"}, {"other": "#4b678c"}):
+        assert client.put("/api/settings", json={"bar_colors": bad}).status_code == 422, bad
+    assert client.put("/api/settings", json={"bar_colors": {}}).json()["bar_colors"] == {}
+
+
 def test_csv_export_escapes_formula_injection(client):
     at(client, 8, 0)
     client.patch("/api/day/2026-12-14", json={"tag": "=cmd|'/c calc'!A1"})

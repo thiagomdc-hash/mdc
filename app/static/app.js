@@ -38,7 +38,7 @@ const I = {
   plus: icon('<path d="M12 6v12M6 12h12"/>'),
 };
 const EV_LABEL = { start: "Início", pause: "Pausa", resume: "Retorno", stop: "Fim" };
-const APP_VERSION = "1.7.26";  // igual a APP_VERSION em main.py
+const APP_VERSION = "1.7.27";  // igual a APP_VERSION em main.py
 
 const ST_LABEL = { idle: "Fora da jornada", working: "Trabalhando", paused: "Em pausa", closed: "Jornada encerrada" };
 
@@ -1044,6 +1044,7 @@ async function renderReports() {
   $("#prev").onclick = () => shift(-1);
   $("#next").onclick = () => shift(1);
   $("#tag-filter").onchange = (ev) => { S.rep.tag = ev.target.value; renderReports(); };
+  freshSettings();  // as cores podem ter mudado em outro aparelho
 
   try {
     const tag = S.rep.tag ? `&tag=${encodeURIComponent(S.rep.tag)}` : "";
@@ -1055,12 +1056,55 @@ async function renderReports() {
     const more = list.length > 10;
     $("#rep-body").innerHTML = `<div class="ck pt-c rp">
       <section><header><h3>Resumo</h3></header><dl class="pt-d gde">${row("Média por dia", sm.average)}${row("Total", sm.total_worked)}${row("Banco de horas", hm(sm.bank_seconds, true), `class="${sign(sm.bank_seconds)}"`)}${row("Dias na meta", `${met} de ${worked.length}`)}${sm.days_on_off_days ? row("Dias em folga ou feriado", sm.days_on_off_days) : ""}</dl>${sm.missing_end ? `<p class="pt-n">Falta o fim de ${sm.missing_end} dia${sm.missing_end > 1 ? "s" : ""}, fora destas contas. Abra o dia no Histórico e informe a hora.</p>` : ""}${plansHTML(rep.plans)}</section>
-      <section class="pt-g"><header><h3>Horas por dia</h3><p><i class="a"></i>Na meta<i class="b"></i>Abaixo<i class="h"></i>Hoje${rep.days.some((d) => d.included && d.personal_seconds) ? '<i class="p"></i>Pessoal' : ""}</p></header>${chartHTML(rep.days, week)}</section>
+      <section class="pt-g"><header><h3>Horas por dia</h3><p><i class="a"></i>Na meta<i class="b"></i>Abaixo<i class="h"></i>Hoje${rep.days.some((d) => d.included && d.personal_seconds) ? '<i class="p"></i>Pessoal' : ""}</p><button class="pt-l" id="bar-colors" aria-label="Cores das barras">Cores</button></header>${chartHTML(rep.days, week)}</section>
       <section id="hist"><header><h3>Histórico</h3>${csv}</header>${list.length ? list.map(rowHTML).join("") : '<p>Nenhum registro neste período.</p>'}${more ? `<button class="pt-l" id="hist-all">Mostrar os outros ${list.length - 10} dias</button>` : ""}</section></div>`;
+    $("#bar-colors").onclick = barSheet;
     $("#hist").classList.toggle("cut", more);
     if (more) $("#hist-all").onclick = (ev) => { $("#hist").classList.remove("cut"); ev.target.remove(); };
     $$("#rep-body [data-date]").forEach((r) => r.onclick = () => (location.hash = `#/day/${r.dataset.date}`));
   } catch (err) { fail(err); if (turn === renderReports.turn && $("#rep-body p")) $("#rep-body p").textContent = err.message; }
+}
+
+// ---- cores das barras: ficam nos ajustes da conta, só com o que foi escolhido
+const BARS = { met: ["Na meta", "#567d68"], below: ["Abaixo da meta", "#b9c7be"], today: ["Hoje", "#edc662"], personal: ["Pessoal", "#2f7480"] };
+const BAR_COLORS = [["#567d68", "Verde"], ["#b9c7be", "Verde claro"], ["#edc662", "Dourado"], ["#d3aa7f", "Areia"], ["#bf846e", "Terracota"], ["#7a5577", "Ameixa"], ["#4b678c", "Azul"], ["#2f7480", "Petróleo"]];
+const paintBars = (el, colors = {}) => Object.keys(BARS).forEach((k) => (colors[k] ? el.style.setProperty(`--bar-${k}`, colors[k]) : el.style.removeProperty(`--bar-${k}`)));
+/** Guarda os ajustes e também a cópia do aparelho: sem internet, vale o que foi salvo por último. */
+function setSettings(st) {
+  S.settings = st;
+  try { localStorage.setItem(CACHE_KEY("/api/settings"), JSON.stringify(st)); } catch { /* cota cheia: ignora */ }
+  paintBars(document.documentElement, st.bar_colors);
+}
+/** Busca os ajustes em segundo plano; se algo foi salvo enquanto isso, a resposta já é antiga. */
+function freshSettings() {
+  const had = S.settings;
+  api("/api/settings").then((st) => { if (S.settings === had) setSettings(st); }).catch(() => {});
+}
+function barSheet() {
+  const std = Object.fromEntries(Object.entries(BARS).map(([k, [, c]]) => [k, c]));
+  let draft = { ...std, ...S.settings.bar_colors };
+  const row = ([k, [name]]) => {
+    const own = !BAR_COLORS.some(([c]) => c === draft[k]);
+    return `<fieldset class="cf br"><legend>${name}</legend>${BAR_COLORS.map(([c, n]) => `<label title="${n}"><input type="radio" name="bar-${k}" value="${c}" aria-label="${n}" ${c === draft[k] ? "checked" : ""}><i style="--c:${c}"></i></label>`).join("")}<label title="Outra cor" class="oc ${own ? "" : "em"}"><input type="radio" name="bar-${k}" tabindex="-1" aria-hidden="true" ${own ? "checked" : ""}><i style="--c:${own ? draft[k] : "transparent"}"></i><input type="color" data-bar="${k}" value="${draft[k]}" aria-label="Outra cor"></label></fieldset>`;
+  };
+  const sample = [["a", 84], ["a", 92, 1], ["b", 58], ["a", 80, 1], ["h", 66]].map(([c, h, p]) => `<div class="${c}"><i style="height:${h}%"></i>${p ? '<i class="p" style="height:22%"></i>' : ""}</div>`).join("");
+  sheet("Cores das barras", `<div class="br-m" aria-hidden="true"><span></span>${sample}</div><div id="bar-rows"></div>
+    <div class="row" style="margin-top:16px"><button type="button" class="btn" id="bar-std">Voltar ao padrão</button><span class="grow"></span><button type="button" class="btn" data-close>Cancelar</button><button type="button" class="btn go">Salvar</button></div>`, (el, close) => {
+    const rows = $("#bar-rows", el), go = $(".go", el), draw = () => { rows.innerHTML = Object.entries(BARS).map(row).join(""); paintBars(el, draft); };
+    draw();
+    rows.oninput = ({ target: t }) => {
+      const key = t.dataset.bar || t.name.slice(4), box = t.closest("label");
+      draft[key] = t.value;
+      if (t.dataset.bar) { box.classList.remove("em"); $("[type=radio]", box).checked = true; $("i", box).style.setProperty("--c", t.value); }
+      paintBars(el, draft);
+    };
+    $("#bar-std", el).onclick = () => { draft = { ...std }; draw(); };
+    go.onclick = async () => {
+      go.disabled = true;
+      const bar_colors = Object.keys(std).every((k) => draft[k] === std[k]) ? {} : draft;
+      try { setSettings(await api("/api/settings", { method: "PUT", body: { bar_colors } })); close(); toast("Cores salvas"); } catch (e) { fail(e); go.disabled = false; }
+    };
+  });
 }
 
 /** Horas por plano, com a empresa e o pessoal separados. */
@@ -1172,7 +1216,7 @@ async function renderSettings() {
   stopTimers();
   let st, hols, me;
   try { [st, hols, me] = await Promise.all([api("/api/settings"), api("/api/holidays"), api("/api/me")]); } catch (e) { return fail(e); }
-  S.settings = st;
+  setSettings(st);
   S.bank = null;  // carga e feriados mudam aqui; Hoje calcula de novo
   const isAdmin = me.via === "google" && me.admin;
   let users = [];
@@ -1214,7 +1258,7 @@ async function renderSettings() {
 
   const save = async (patch, msg = "Salvo") => {
     if (Object.values(patch).flat().some((v) => typeof v === "number" && Number.isNaN(v))) return toast("Use o formato HH:MM", true);
-    try { S.settings = await api("/api/settings", { method: "PUT", body: patch }); toast(msg); vibrate(); } catch (e) { fail(e); }
+    try { setSettings(await api("/api/settings", { method: "PUT", body: patch })); toast(msg); vibrate(); } catch (e) { fail(e); }
   };
   const week = () => $$("[data-wd]").map((x) => hhmmToMin(x.value)), kept = st.target_history?.length || 0;
   if (past) $("#wd-past").onclick = async (e) => {
@@ -1331,8 +1375,8 @@ async function route() {
   try {
     // com cópia guardada, abre na hora com ela e atualiza em segundo plano
     const cs = localStorage.getItem(CACHE_KEY("/api/settings"));
-    if (!S.settings && cs) { S.settings = JSON.parse(cs); api("/api/settings").then((v) => (S.settings = v)).catch(() => {}); }
-    if (!S.settings) S.settings = await api("/api/settings");
+    if (!S.settings && cs) { setSettings(JSON.parse(cs)); freshSettings(); }
+    if (!S.settings) setSettings(await api("/api/settings"));
     const ch = localStorage.getItem(CACHE_KEY("/api/days-off"));
     if (ch && !S.holidays.length) S.holidays = JSON.parse(ch);
     api("/api/days-off").then((h) => (S.holidays = h)).catch(() => {});

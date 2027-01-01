@@ -28,7 +28,7 @@ import urllib.request
 from contextlib import asynccontextmanager, contextmanager
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from typing import Any, Iterator, Literal, Optional
+from typing import Annotated, Any, Iterator, Literal, Optional
 from zoneinfo import ZoneInfo
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
@@ -123,7 +123,7 @@ TRANSITIONS: dict[str, dict[str, str]] = {
     "closed": {"resume": "working"},
 }
 # Versão do app. Ao mudar, atualize também APP_VERSION em static/app.js e o CACHE em static/sw.js.
-APP_VERSION = "1.7.26"
+APP_VERSION = "1.7.27"
 
 MAX_BODY_BYTES, MAX_IMPORT_BYTES = 1 << 20, 8 << 20  # 8 MB só para importar o Planner
 WEEKDAYS_PT = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"]
@@ -138,6 +138,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "max_continuous_minutes": 600,
     "tags": ["Presencial", "Home Office", "Viagem"],
     "default_tag": "",
+    "bar_colors": {},  # cores das barras do relatório; o que falta usa a padrão, que está em styles.css
     "webhook_url": os.getenv("WEBHOOK_URL", ""),
     "webhook_format": os.getenv("WEBHOOK_FORMAT", "ntfy"),  # ntfy | json
 }
@@ -1281,6 +1282,9 @@ class InviteIn(BaseModel):
         return v
 
 
+HexColor = Annotated[str, Field(pattern=r"^#[0-9a-fA-F]{6}$")]
+
+
 class SettingsIn(BaseModel):
     weekday_targets: Optional[list[int]] = None
     targets_for_past: bool = False  # a carga vale também para os dias já passados
@@ -1289,6 +1293,7 @@ class SettingsIn(BaseModel):
     max_continuous_minutes: Optional[int] = Field(None, ge=60, le=2880)
     tags: Optional[list[str]] = None
     default_tag: Optional[str] = None
+    bar_colors: Optional[dict[Literal["met", "below", "today", "personal"], HexColor]] = None
     webhook_url: Optional[str] = None
     webhook_format: Optional[Literal["ntfy", "json"]] = None
 

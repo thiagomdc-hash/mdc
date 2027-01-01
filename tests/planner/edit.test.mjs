@@ -65,7 +65,7 @@ test("editar, excluir e desfazer devolvem a data igual", opts, async () => {
   await page.waitForSelector("#toast:has-text('Data alterada.')");
   assert.deepEqual({ ...(await find("Visita da família")), id: 0 }, { ...old, id: 0, status: "unsure", note: "Trazer mala" });
   await page.click("#toast button"); await page.waitForSelector("#toast", { state: "hidden" });
-  await page.waitForFunction(async () => (await (await fetch("/api/planner/year/2026")).json()).events.some((e) => e.title === "Visita da família" && !e.note));
+  for (let i = 0; i < 100 && (await find("Visita da família")).note !== old.note; i++) await page.waitForTimeout(50); // o desfazer grava depois de o aviso sumir
   await page.click(".ln2 .lb"); await page.click("dialog [data-a=del]");
   await page.waitForSelector(".ln2 .vz0"); await page.click("#toast button"); await page.waitForSelector(".ln2 .lb");
   assert.deepEqual({ ...(await find("Visita da família")), id }, { ...old, id });
