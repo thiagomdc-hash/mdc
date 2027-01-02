@@ -237,7 +237,7 @@ Copie e use como base.
 }
 * { box-sizing: border-box; min-width: 0; }
 [hidden] { display: none !important; }
-html { overflow-y: scroll; -webkit-tap-highlight-color: transparent; }
+html { overflow-y: scroll; scrollbar-color: #77776f #f1f0ea; -webkit-tap-highlight-color: transparent; }
 body { margin: 0; background: var(--paper); color: var(--ink); font: 14px/1.45 var(--font); overflow-x: clip; }
 h1, h2, h3, p, dl, dd { margin: 0; }
 a { color: inherit; text-decoration: none; }

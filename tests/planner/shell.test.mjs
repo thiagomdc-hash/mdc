@@ -59,6 +59,14 @@ test("o menu fica no centro e não sai do lugar em nenhuma tela", opts, async ()
   }));
 });
 
+test("a barra de rolagem usa o creme do app, no computador, no celular e dentro das janelas", opts, async () => {
+  for (const [width, more] of [[1280, {}], [390, { isMobile: false, hasTouch: false }], [390, {}]]) {
+    const page = await app.open("#/", { width, scrollbars: true, ...more });
+    const colors = await page.evaluate(() => { const d = document.body.appendChild(document.createElement("dialog")); return [document.documentElement, d].map((e) => getComputedStyle(e).scrollbarColor); });
+    assert.deepEqual(colors, Array(2).fill("rgb(119, 119, 111) rgb(241, 240, 234)"), `${width}`);
+  }
+});
+
 test("no celular, a barra de baixo leva às cinco telas", opts, async () => {
   const page = await app.open("", { width: 390 });
   const boxes = await page.$$eval("#pb a", (a) => a.map((x) => [x.textContent.trim(), x.getBoundingClientRect().height, x.getBoundingClientRect().width]));
